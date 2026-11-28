@@ -1,65 +1,41 @@
-import type { Mission } from '@/types';
 import { Link } from 'react-router-dom';
+import { formatDistanceToNowStrict } from 'date-fns';
+import { Bot, Target, ArrowUpRight } from 'lucide-react';
+import type { Mission } from '@/types';
+import { MISSION_STATUS_TONE, tone } from '@/theme/semantic';
+import { Badge, Meter } from '@/components/ui/primitives';
 
-interface Props { mission: Mission }
-
-const STATUS_COLORS: Record<string, string> = {
-  draft: '#64748b', planned: '#38bdf8', active: '#22c55e',
-  paused: '#f59e0b', completed: '#a855f7', failed: '#ef4444', aborted: '#dc2626',
-};
-
-export function MissionCard({ mission }: Props) {
-  const c = STATUS_COLORS[mission.status] ?? '#6b7280';
+export function MissionCard({ mission }: { mission: Mission }) {
+  const t = MISSION_STATUS_TONE[mission.status] ?? 'neutral';
+  const done = mission.objectives.filter(o => o.completed).length;
 
   return (
-    <Link to={`/missions/${mission.id}`} style={{ textDecoration: 'none' }}>
-      <div
-        style={{
-          background: 'var(--surface)',
-          border: '1px solid var(--border)',
-          borderRadius: 10,
-          padding: 16,
-          cursor: 'pointer',
-        }}
-        onMouseEnter={e => (e.currentTarget.style.borderColor = 'var(--accent)')}
-        onMouseLeave={e => (e.currentTarget.style.borderColor = 'var(--border)')}
-      >
-        <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 10 }}>
-          <span style={{ fontWeight: 700, color: 'var(--text)', fontSize: 14 }}>{mission.name}</span>
-          <span style={{
-            background: c + '22',
-            color: c,
-            border: `1px solid ${c}55`,
-            fontSize: 10, padding: '2px 8px', borderRadius: 12,
-            fontWeight: 600, textTransform: 'uppercase',
-          }}>
-            {mission.status}
-          </span>
-        </div>
-
-        {mission.description && (
-          <p style={{ fontSize: 12, color: 'var(--text-muted)', margin: '0 0 10px 0' }}>
-            {mission.description}
-          </p>
-        )}
-
-        <div>
-          <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11, color: 'var(--text-faint)', marginBottom: 4 }}>
-            <span>{mission.objectives.length} objectives</span>
-            <span>{mission.progress_pct}%</span>
+    <Link to={`/missions/${mission.id}`} className="mission-card" style={tone(t)}>
+      <div style={{ display: 'flex', alignItems: 'flex-start', gap: 10 }}>
+        <div style={{ minWidth: 0, flex: 1 }}>
+          <div style={{ fontWeight: 650, fontSize: 14, color: 'var(--text)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+            {mission.name}
           </div>
-          <div style={{ background: 'var(--border)', borderRadius: 4, height: 4 }}>
-            <div style={{
-              width: `${mission.progress_pct}%`, height: '100%',
-              background: c, borderRadius: 4, transition: 'width 0.4s',
-            }} />
+          <div className="muted" style={{ fontSize: 11.5, marginTop: 2, minHeight: 17, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+            {mission.description || 'No description'}
           </div>
         </div>
+        <Badge tone={t}>{mission.status}</Badge>
+      </div>
 
-        <div style={{ marginTop: 10, fontSize: 11, color: 'var(--text-faint)', display: 'flex', gap: 16 }}>
-          <span>Rovers: {mission.rover_ids.length}</span>
-          <span>{new Date(mission.created_at).toLocaleDateString()}</span>
+      <div>
+        <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11, marginBottom: 5 }}>
+          <span className="muted">{done}/{mission.objectives.length} objectives</span>
+          <span className="mono" style={{ fontWeight: 600, color: 'var(--text)' }}>{mission.progress_pct}%</span>
         </div>
+        <Meter value={mission.progress_pct} tone={t} />
+      </div>
+
+      <div className="mono faint" style={{ display: 'flex', alignItems: 'center', gap: 14, fontSize: 10.5 }}>
+        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}><Bot size={12} /> {mission.rover_ids.length}</span>
+        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}><Target size={12} /> {mission.objectives.length}</span>
+        <span>{formatDistanceToNowStrict(new Date(mission.created_at), { addSuffix: true })}</span>
+        <ArrowUpRight size={14} className="mission-card-go" style={{ marginLeft: 'auto' }} />
       </div>
     </Link>
   );

@@ -1,23 +1,25 @@
-import { useState, useEffect, useRef, useMemo } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
+import { Play, Pause, SkipBack, SkipForward, StepBack, StepForward, History, SatelliteDish } from 'lucide-react';
 import { telemetryApi } from '@/services/api';
 import { useCommStatus } from '@/hooks/useComm';
+import { useHotkeys } from '@/hooks/useHotkeys';
+import { useThemeColors } from '@/hooks/useThemeColors';
+import { batteryTone, toneVar } from '@/theme/semantic';
+import { Button, EmptyState, Kbd, Segmented, Skeleton, Stat } from '@/components/ui/primitives';
 import { GridMap } from './GridMap';
 import type { Rover, Environment, TelemetryEvent } from '@/types';
 
-const BAND_SEGMENTS = 120;
+const BAND_SEGMENTS = 160;
 
-/** Comm window state at a given event's timestamp, computed client-side from the
- * same wall-clock schedule the backend uses (see services/comm_service/windows.py). */
+/** Comm window state at a timestamp, from the same wall-clock schedule the backend uses
+ * (see services/comm_service/windows.py). */
 function isWindowOpenAt(timestampMs: number, slotSeconds: number, windowDurationSeconds: number): boolean {
-  const phase = (timestampMs / 1000) % slotSeconds;
-  return phase < windowDurationSeconds;
+  return (timestampMs / 1000) % slotSeconds < windowDurationSeconds;
 }
 
-function CommWindowBands({
-  events, slotSeconds, windowDurationSeconds,
-}: {
-  events: TelemetryEvent[]; slotSeconds: number; windowDurationSeconds: number;
+function CommWindowBands({ events, slotSeconds, windowDurationSeconds, cursor }: {
+  events: TelemetryEvent[]; slotSeconds: number; windowDurationSeconds: number; cursor: number;
 }) {
   const buckets = useMemo(() => {
     if (events.length === 0) return [];
@@ -28,17 +30,14 @@ function CommWindowBands({
       return isWindowOpenAt(new Date(e.timestamp).getTime(), slotSeconds, windowDurationSeconds);
     });
   }, [events, slotSeconds, windowDurationSeconds]);
-
   if (buckets.length === 0) return null;
-
+  const pos = events.length > 1 ? (cursor / (events.length - 1)) * 100 : 0;
   return (
-    <div
-      title="Comm window state across this replay (green = uplink window open)"
-      style={{ display: 'flex', height: 6, borderRadius: 3, overflow: 'hidden', marginBottom: 6 }}
-    >
+    <div title="Uplink window state across the replay (green = window open)" style={{ position: 'relative', display: 'flex', height: 8, borderRadius: 4, overflow: 'hidden', gap: 1 }}>
       {buckets.map((open, i) => (
-        <div key={i} style={{ flex: 1, background: open ? '#22c55e' : '#f59e0b55' }} />
+        <div key={i} style={{ flex: 1, background: open ? 'var(--c-ok)' : 'color-mix(in srgb, var(--c-warn) 30%, transparent)' }} />
       ))}
+      <div style={{ position: 'absolute', top: 0, bottom: 0, left: `calc(${pos}% - 1px)`, width: 2, background: 'var(--text)' }} />
     </div>
   );
 }
@@ -52,207 +51,138 @@ interface Props {
 
 const SPEEDS = [
   { label: '0.5×', ms: 1000 },
-  { label: '1×',   ms: 500  },
-  { label: '2×',   ms: 250  },
-  { label: '5×',   ms: 100  },
+  { label: '1×', ms: 500 },
+  { label: '2×', ms: 250 },
+  { label: '5×', ms: 100 },
+  { label: '10×', ms: 50 },
 ];
 
 export function TimelinePlayer({ missionId, rovers, environment, targetCells = [] }: Props) {
   const [stepIdx, setStepIdx] = useState(0);
   const [playing, setPlaying] = useState(false);
-  const [speedMs, setSpeedMs] = useState(500);
-  const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const [speedMs, setSpeedMs] = useState(250);
+  const colors = useThemeColors();
 
   const { data: rawEvents = [], isLoading } = useQuery({
     queryKey: ['telemetry-timeline', missionId],
     queryFn: () => telemetryApi.getEvents(missionId, 5000),
     staleTime: 30_000,
   });
-
   const { data: commStatus } = useCommStatus();
 
-  // Only position events carry x/y; sort chronologically.
   const events = useMemo(
-    () =>
-      [...rawEvents]
-        .filter(e => e.x != null && e.y != null)
-        .sort((a, b) => a.timestamp.localeCompare(b.timestamp)),
+    () => [...rawEvents].filter(e => e.x != null && e.y != null).sort((a, b) => a.timestamp.localeCompare(b.timestamp)),
     [rawEvents],
   );
 
-  // Auto-play: advance one step every speedMs ms.
   useEffect(() => {
-    if (timerRef.current) clearInterval(timerRef.current);
     if (!playing) return;
-    timerRef.current = setInterval(() => {
+    const h = setInterval(() => {
       setStepIdx(i => {
         if (i >= events.length - 1) { setPlaying(false); return i; }
         return i + 1;
       });
     }, speedMs);
-    return () => { if (timerRef.current) clearInterval(timerRef.current); };
+    return () => clearInterval(h);
   }, [playing, speedMs, events.length]);
 
-  const cIdx = Math.min(stepIdx, Math.max(0, events.length - 1));
-  const currentEvent = events[cIdx] ?? null;
-  const currentRover = rovers.find(r => r.id === currentEvent?.rover_id);
+  const last = Math.max(0, events.length - 1);
+  const cIdx = Math.min(stepIdx, last);
+  const current = events[cIdx] ?? null;
+  const currentRover = rovers.find(r => r.id === current?.rover_id);
 
-  // Build virtual rover snapshots at cIdx: last-known position + traversed path.
+  const step = (d: number) => { setPlaying(false); setStepIdx(i => Math.max(0, Math.min(last, i + d))); };
+  useHotkeys({
+    ' ': () => setPlaying(p => !p),
+    arrowleft: () => step(-1),
+    arrowright: () => step(1),
+    home: () => step(-Infinity),
+    end: () => step(Infinity),
+  }, events.length > 0);
+
   const virtualRovers = useMemo((): Rover[] => {
     const slice = events.slice(0, cIdx + 1);
     return rovers.map(r => {
-      const rEvents = slice.filter(e => e.rover_id === r.id);
-      const last = rEvents[rEvents.length - 1];
-      // Deduplicate consecutive identical positions for the path overlay.
-      const pathHistory: [number, number][] = rEvents
+      const mine = slice.filter(e => e.rover_id === r.id);
+      const lastEv = mine[mine.length - 1];
+      const path: [number, number][] = mine
         .filter((e, i, arr) => i === 0 || e.x !== arr[i - 1].x || e.y !== arr[i - 1].y)
         .map(e => [e.x!, e.y!]);
       return {
         ...r,
-        x: last?.x ?? r.x,
-        y: last?.y ?? r.y,
-        battery: last?.battery ?? r.battery,
-        battery_pct: last?.battery_pct ?? r.battery_pct,
+        x: lastEv?.x ?? r.x,
+        y: lastEv?.y ?? r.y,
+        battery: lastEv?.battery ?? r.battery,
+        battery_pct: lastEv?.battery_pct ?? r.battery_pct,
         state: 'idle' as const,
-        path_history: pathHistory,
+        path_history: path,
       };
     });
   }, [rovers, events, cIdx]);
 
-  if (isLoading) {
-    return <p style={{ color: 'var(--text-muted)', fontSize: 12 }}>Loading telemetry…</p>;
-  }
+  if (isLoading) return <Skeleton height={320} />;
   if (events.length === 0) {
     return (
-      <p style={{ color: 'var(--text-muted)', fontSize: 12 }}>
-        No positional telemetry yet — execute a plan first.
-      </p>
+      <EmptyState icon={History} title="Nothing to replay yet">
+        Execute a plan; every rover move is recorded and can be replayed here.
+      </EmptyState>
     );
   }
 
-  const atStart = cIdx === 0;
-  const atEnd   = cIdx >= events.length - 1;
-
-  function ctrlBtn(label: string, onClick: () => void, disabled: boolean, accent = false) {
-    return (
-      <button
-        onClick={onClick}
-        disabled={disabled}
-        style={{
-          background: accent ? 'var(--btn-primary)' : disabled ? 'var(--border)' : 'var(--surface)',
-          color: accent ? '#fff' : disabled ? 'var(--text-muted)' : 'var(--text)',
-          border: `1px solid ${disabled ? 'var(--border)' : 'var(--border)'}`,
-          borderRadius: 5, padding: '5px 11px', fontSize: 14,
-          cursor: disabled ? 'not-allowed' : 'pointer',
-          fontFamily: 'inherit', fontWeight: accent ? 700 : 400,
-          minWidth: accent ? 72 : undefined,
-        }}
-      >
-        {label}
-      </button>
-    );
-  }
+  const open = current && commStatus
+    ? isWindowOpenAt(new Date(current.timestamp).getTime(), commStatus.slot_seconds, commStatus.window_duration_seconds)
+    : null;
+  const roverColors = Object.fromEntries(rovers.map((r, i) => [r.id, colors.rovers[i % 4]]));
 
   return (
-    <div>
-      {/* Info bar */}
-      <div style={{
-        display: 'flex', gap: 16, alignItems: 'center', flexWrap: 'wrap',
-        padding: '8px 12px', marginBottom: 12,
-        background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 8,
-        fontSize: 12,
-      }}>
-        <span style={{ color: 'var(--text-muted)' }}>
-          Step{' '}
-          <span style={{ color: 'var(--text)', fontWeight: 700 }}>{cIdx + 1}</span>
-          {' '}/ {events.length}
-        </span>
-        {currentEvent && (
-          <>
-            <span style={{ color: 'var(--text-muted)' }}>
-              {new Date(currentEvent.timestamp).toLocaleTimeString([], {
-                hour: '2-digit', minute: '2-digit', second: '2-digit',
-              })}
-            </span>
-            {currentRover && (
-              <span style={{ color: 'var(--accent)', fontWeight: 600 }}>{currentRover.name}</span>
-            )}
-            <span style={{ color: 'var(--text-sec)' }}>
-              ({currentEvent.x}, {currentEvent.y})
-            </span>
-            {currentEvent.battery_pct != null && (
-              <span style={{
-                fontWeight: 600,
-                color: currentEvent.battery_pct < 20 ? 'var(--accent-red)' : 'var(--accent-green)',
-              }}>
-                {currentEvent.battery_pct.toFixed(1)}% battery
-              </span>
-            )}
-            {commStatus && (
-              <span style={{
-                fontWeight: 600,
-                color: isWindowOpenAt(
-                  new Date(currentEvent.timestamp).getTime(),
-                  commStatus.slot_seconds, commStatus.window_duration_seconds,
-                ) ? '#22c55e' : '#f59e0b',
-              }}>
-                📡 {isWindowOpenAt(
-                  new Date(currentEvent.timestamp).getTime(),
-                  commStatus.slot_seconds, commStatus.window_duration_seconds,
-                ) ? 'uplink open' : 'uplink closed'}
-              </span>
-            )}
-          </>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+      <div className="card" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(110px, 1fr))', gap: 12 }}>
+        <Stat label="Step" value={<>{cIdx + 1}<span className="muted"> / {events.length}</span></>} />
+        <Stat label="Time" value={current ? new Date(current.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '—'} />
+        <Stat label="Rover" value={<span style={{ color: currentRover ? roverColors[currentRover.id] : undefined }}>{currentRover?.name ?? '—'}</span>} />
+        <Stat label="Position" value={current ? `${current.x}, ${current.y}` : '—'} />
+        <Stat label="Battery" value={current?.battery_pct != null
+          ? <span style={{ color: toneVar(batteryTone(current.battery_pct)) }}>{current.battery_pct.toFixed(1)}%</span> : '—'} />
+        {open !== null && (
+          <Stat label="Uplink" value={<span style={{ display: 'inline-flex', gap: 5, alignItems: 'center', color: open ? 'var(--c-ok)' : 'var(--c-warn)' }}><SatelliteDish size={13} />{open ? 'Open' : 'Closed'}</span>} />
         )}
       </div>
 
-      {/* Transport controls */}
-      <div style={{ display: 'flex', gap: 6, alignItems: 'center', marginBottom: 10, flexWrap: 'wrap' }}>
-        {ctrlBtn('⏮', () => { setPlaying(false); setStepIdx(0); }, atStart)}
-        {ctrlBtn('⏪', () => { setPlaying(false); setStepIdx(i => Math.max(0, i - 1)); }, atStart)}
-        {ctrlBtn(playing ? '⏸ Pause' : '▶ Play', () => setPlaying(p => !p), false, true)}
-        {ctrlBtn('⏩', () => { setPlaying(false); setStepIdx(i => Math.min(events.length - 1, i + 1)); }, atEnd)}
-        {ctrlBtn('⏭', () => { setPlaying(false); setStepIdx(events.length - 1); }, atEnd)}
-        <select
-          value={speedMs}
-          onChange={e => setSpeedMs(Number(e.target.value))}
-          style={{
-            marginLeft: 8, background: 'var(--surface)', border: '1px solid var(--border)',
-            borderRadius: 5, color: 'var(--text)', fontSize: 11,
-            padding: '5px 8px', fontFamily: 'inherit', cursor: 'pointer',
-          }}
-        >
-          {SPEEDS.map(s => <option key={s.ms} value={s.ms}>{s.label}</option>)}
-        </select>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+        <Button size="sm" variant="ghost" iconOnly icon={SkipBack} onClick={() => step(-Infinity)} disabled={cIdx === 0} aria-label="Jump to start" />
+        <Button size="sm" variant="ghost" iconOnly icon={StepBack} onClick={() => step(-1)} disabled={cIdx === 0} aria-label="Previous step" />
+        <Button variant="primary" icon={playing ? Pause : Play} onClick={() => setPlaying(p => !p)} style={{ minWidth: 92 }}>
+          {playing ? 'Pause' : cIdx >= last ? 'Replay' : 'Play'}
+        </Button>
+        <Button size="sm" variant="ghost" iconOnly icon={StepForward} onClick={() => step(1)} disabled={cIdx >= last} aria-label="Next step" />
+        <Button size="sm" variant="ghost" iconOnly icon={SkipForward} onClick={() => step(Infinity)} disabled={cIdx >= last} aria-label="Jump to end" />
+        <Segmented
+          value={String(speedMs)}
+          onChange={v => setSpeedMs(Number(v))}
+          options={SPEEDS.map(s => ({ value: String(s.ms), label: s.label }))}
+        />
+        <span className="muted" style={{ marginLeft: 'auto', fontSize: 11, display: 'flex', gap: 5, alignItems: 'center' }}>
+          <Kbd>space</Kbd> play · <Kbd>←</Kbd><Kbd>→</Kbd> step
+        </span>
       </div>
 
-      {/* Comm window bands */}
-      {commStatus && (
-        <CommWindowBands
-          events={events}
-          slotSeconds={commStatus.slot_seconds}
-          windowDurationSeconds={commStatus.window_duration_seconds}
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+        <input
+          type="range" min={0} max={last} value={cIdx}
+          onChange={e => { setPlaying(false); setStepIdx(Number(e.target.value)); }}
+          style={{ width: '100%', accentColor: 'var(--accent)' }}
+          aria-label="Timeline position"
         />
-      )}
+        {commStatus && (
+          <CommWindowBands events={events} cursor={cIdx}
+            slotSeconds={commStatus.slot_seconds} windowDurationSeconds={commStatus.window_duration_seconds} />
+        )}
+      </div>
 
-      {/* Scrubber */}
-      <input
-        type="range"
-        min={0}
-        max={events.length - 1}
-        value={cIdx}
-        onChange={e => { setPlaying(false); setStepIdx(Number(e.target.value)); }}
-        style={{ width: '100%', marginBottom: 16, accentColor: 'var(--accent)' }}
-      />
-
-      {/* Historical map */}
       {environment && (
-        <GridMap
-          environment={environment}
-          rovers={virtualRovers}
-          targetCells={targetCells}
-          cellSize={22}
-        />
+        <div className="map-surface">
+          <GridMap environment={environment} rovers={virtualRovers} targetCells={targetCells} roverColors={roverColors} maxCellSize={30} />
+        </div>
       )}
     </div>
   );

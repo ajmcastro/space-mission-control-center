@@ -33,6 +33,7 @@ It is designed as an educational and portfolio project exploring how software ar
 - 📊 Real-time telemetry over WebSockets
 - 🧠 Claude-powered mission, plan, and anomaly explanations
 - 🗺️ Interactive 2D and 3D mission visualization
+- 🎛️ Operations-console UI with dark/light themes, command palette (⌘K), keyboard shortcuts and live notifications
 - ⏱️ Timeline playback and mission debriefing
 - 🐳 Production-like local stack with Docker Compose, PostgreSQL, and Redis
 
@@ -40,9 +41,19 @@ It is designed as an educational and portfolio project exploring how software ar
 
 ## Mission Control UI
 
+The interface is designed as an operations console: realistic and data-dense, with restrained HUD accents. It ships with a **dark** and a **light** theme (plus *follow system*), both built from the same design tokens so every panel, badge, chart and map stays readable in either mode.
+
+**Workspace highlights**
+
+- **Global status bar** — live uplink-window countdown, DSN link health, UTC clock and the command palette are always visible.
+- **Mission workspace** — mission header with actions, a full-height tabbed view (Map, 3D, Telemetry, Charts, Timeline, Explain, Anomalies) and a resizable, collapsible side panel with rover cards, active anomalies and objectives. The active tab is part of the URL (`?tab=3d`), so views can be bookmarked and shared.
+- **Command palette (⌘K)** — jump to any mission, switch tabs, deploy rovers, plan or execute routes, toggle the theme.
+- **Keyboard shortcuts** — press `?` for the full list (`1`–`7` switch tabs, `\` toggles the side panel, `S` toggles the science overlay, `G D` / `G P` navigate, `⇧L` toggles the theme, `Space` / `←` `→` drive timeline playback).
+- **Notifications** — toasts for new anomalies, rovers entering safe mode, completed objectives, mission completion and commands queued behind a closed uplink window.
+
 ### Dashboard
 
-The main dashboard provides an operational overview of the current mission, rover state, objectives, telemetry, and environment.
+Fleet-wide KPIs, a filterable mission list, a fleet power summary and the live anomaly feed.
 
 <p align="center">
   <img src="images/01.Dashboard.png" alt="Enceladus Mission Control dashboard" width="950">
@@ -50,7 +61,7 @@ The main dashboard provides an operational overview of the current mission, rove
 
 ### Mission Planner
 
-Mission objectives can be translated into rover plans using classical A\* pathfinding or reinforcement-learning-based planning.
+Define the survey grid and objectives, auto-generate a balanced objective sequence, reorder it, and click the survey-grid preview to place targets.
 
 <p align="center">
   <img src="images/02.MissionPlanner.png" alt="Mission planner" width="950">
@@ -58,7 +69,7 @@ Mission objectives can be translated into rover plans using classical A\* pathfi
 
 ### Mission Map
 
-The mission map visualizes rover position, terrain, objectives, hazards, exploration state, and planned movement.
+Hill-shaded terrain, fog of war, live geyser eruptions, per-rover planned routes and traversed tracks, objectives, samples and an optional science-value heatmap. The map scales to the available width.
 
 <p align="center">
   <img src="images/03.MissionMap.png" alt="Mission map" width="950">
@@ -66,15 +77,23 @@ The mission map visualizes rover position, terrain, objectives, hazards, explora
 
 ### Real-Time Telemetry
 
-Mission execution produces a continuous telemetry stream that can be inspected during rover operations.
+Every telemetry event, filterable by rover and event type, with colour-coded event badges.
 
 <p align="center">
   <img src="images/04.MissionTelemetry.png" alt="Mission telemetry" width="950">
 </p>
 
+### Charts
+
+Per-rover distance, samples and fault counts, plus battery state of charge over time with the low-battery threshold.
+
+<p align="center">
+  <img src="images/09.MissionCharts.png" alt="Mission charts" width="950">
+</p>
+
 ### Timeline Playback
 
-Recorded mission events can be replayed to inspect how the rover, environment, telemetry, and autonomous decisions evolved over time.
+Replay recorded rover movement step by step, with uplink-window bands under the scrubber.
 
 <p align="center">
   <img src="images/05.MissionTimelinePlayBack.png" alt="Mission timeline playback" width="950">
@@ -82,7 +101,7 @@ Recorded mission events can be replayed to inspect how the rover, environment, t
 
 ### 3D Mission Plan
 
-The frontend uses Three.js and React Three Fiber to provide an interactive 3D representation of the simulated terrain and rover mission plan.
+Three.js and React Three Fiber render the terrain and rover positions in 3D.
 
 <p align="center">
   <img src="images/06.Mission3DPlan.png" alt="3D mission plan" width="950">
@@ -90,19 +109,36 @@ The frontend uses Three.js and React Three Fiber to provide an interactive 3D re
 
 ### Anomaly History
 
-Detected failures and autonomous recovery actions are recorded for operational inspection and mission analysis.
+Every detected fault with its autonomous or ground resolution, filterable by status, severity, type and rover.
 
 <p align="center">
   <img src="images/07.MissionAnomaliesHistory.png" alt="Mission anomaly history" width="950">
 </p>
 
-### AI-Assisted Debriefing
+### Plan Explanation and Claude Analysis
 
-Claude can produce natural-language explanations of mission plans, anomalies, and mission outcomes using the system's structured decision history.
+The full command sequence with per-step rationale and battery cost, side by side with a streamed Claude analysis of the plan (requires `ANTHROPIC_API_KEY`).
 
 <p align="center">
-  <img src="images/08.MissionDebriefingByClaude.png" alt="Claude mission debriefing" width="950">
+  <img src="images/08.MissionExplain.png" alt="Plan explanation and Claude analysis" width="950">
 </p>
+
+### Command Palette
+
+<p align="center">
+  <img src="images/10.CommandPalette.png" alt="Command palette" width="950">
+</p>
+
+### Light Theme
+
+<p align="center">
+  <img src="images/light/01.Dashboard.png" alt="Dashboard in light theme" width="470">
+  <img src="images/light/03.MissionMap.png" alt="Mission map in light theme" width="470">
+  <img src="images/light/09.MissionCharts.png" alt="Charts in light theme" width="470">
+  <img src="images/light/02.MissionPlanner.png" alt="Mission planner in light theme" width="470">
+</p>
+
+Light-theme versions of every screen are in [`images/light/`](images/light/).
 
 ---
 
@@ -451,6 +487,7 @@ Streaming explanations are delivered using Server-Sent Events.
 | Event streaming | Redis Streams |
 | Real-time communication | WebSockets, Server-Sent Events |
 | Frontend | React 18, TypeScript, Vite |
+| UI system | CSS design tokens (dark / light), Lucide icons, Inter + JetBrains Mono (self-hosted via Fontsource) |
 | 3D visualization | Three.js, React Three Fiber, Drei |
 | Frontend state/data | Zustand, TanStack Query |
 | Charts | Recharts |
@@ -625,17 +662,24 @@ space-mission-control-center/
 │
 ├── frontend/
 │   ├── src/
-│   │   ├── UI components
-│   │   ├── mission views
-│   │   ├── API integration
-│   │   └── 3D visualization
+│   │   ├── components/
+│   │   │   ├── ui/          design-system primitives (Button, Badge, Panel, Meter…)
+│   │   │   ├── shell/       app shell, command palette, toasts, shortcuts help
+│   │   │   └── …            GridMap, TerrainCanvas (3D), TimelinePlayer, charts
+│   │   ├── pages/
+│   │   │   ├── Dashboard.tsx, MissionPlanner.tsx
+│   │   │   └── mission/     mission workspace, side panel, one file per tab
+│   │   ├── theme/           semantic tones and terrain palette
+│   │   ├── styles/          design tokens (dark / light) and component styles
+│   │   ├── hooks/ store/ services/ types/
 │   └── package.json
 │
 ├── infra/
 │   └── docker-compose.yml
 │
 ├── images/
-│   └── README screenshots
+│   ├── README screenshots (dark theme)
+│   └── light/  light-theme screenshots
 │
 ├── Makefile
 ├── CLAUDE.md

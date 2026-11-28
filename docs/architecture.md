@@ -124,7 +124,34 @@ The frontend is built with React and TypeScript and uses:
 - Recharts for telemetry visualization;
 - Three.js / React Three Fiber / Drei for 3D terrain.
 
+- Lucide icons and self-hosted Inter / JetBrains Mono fonts (Fontsource).
+
 Major UI surfaces include the Dashboard, Mission Planner, Mission View, 2D map, 3D terrain, telemetry, charts, anomaly history, timeline playback, and explainability/debriefing.
+
+### Design system
+
+All colour comes from CSS custom properties defined per theme in `src/styles/globals.css` (`<html data-theme="dark|light">`). Components never hard-code a theme-specific colour:
+
+| Layer | Location | Purpose |
+|---|---|---|
+| Tokens | `styles/globals.css` | Surfaces, text, accent, semantic tones (`--c-ok`, `--c-warn`, `--c-danger`, …), rover palette (`--rover-1..4`), shadows; component classes (`.btn`, `.badge`, `.panel`, `.tabs`, `.dtable`, …) |
+| Semantic mapping | `theme/semantic.ts` | Maps domain states to tones: rover state, mission status, anomaly severity, autonomy level; anomaly and objective icons |
+| Terrain palette | `theme/terrain.ts` | Physical surface colours shared by the 2D and 3D maps (identical in both themes), hill shading, science heatmap |
+| Primitives | `components/ui/primitives.tsx` | `Button`, `Badge`, `Panel`, `Section`, `Field`, `Input`, `Select`, `Segmented`, `Meter`, `Stat`, `EmptyState`, `Callout`, `Pagination`, … |
+| Literal colours | `hooks/useThemeColors.ts` | Resolved token values for libraries that cannot read CSS variables (Recharts, SVG presentation attributes, WebGL) |
+
+`hooks/useTheme.ts` stores the preference (`dark`, `light` or `system`) in `localStorage`; `?theme=light|dark` in the URL overrides it without persisting (used for screenshots).
+
+### Application shell and UI state
+
+- `components/shell/AppShell.tsx` — navigation rail, top status bar (uplink window countdown, DSN link, UTC clock), global hotkeys and global commands.
+- `components/shell/CommandPalette.tsx` — ⌘K palette. Pages contribute context commands through `useUIStore().registerCommands(owner, commands)` and remove them on unmount.
+- `components/shell/Toaster.tsx` — toast stack; call `toast({...})` from `store/uiStore.ts` anywhere, including mutation callbacks.
+- `hooks/useHotkeys.ts` — global shortcuts; plain keys are ignored while typing in form fields.
+
+### Mission workspace
+
+`pages/mission/MissionView.tsx` owns data fetching and actions; presentation is split into `MissionHeader`, `SidePanel` (rover cards with plan controls, active anomalies, objectives) and one component per tab in `pages/mission/tabs/`. The active tab is stored in the URL (`?tab=`). `useMissionNotifications` turns new anomalies, safe-mode entries and completed objectives into toasts, and `useAnomalyActions` wraps anomaly resolution through the uplink gate.
 
 ## Real-Time Interfaces
 

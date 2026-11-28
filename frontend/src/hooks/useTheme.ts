@@ -1,33 +1,58 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useSyncExternalStore } from 'react';
 
+export type ThemePreference = 'dark' | 'light' | 'system';
 export type Theme = 'dark' | 'light';
 
 const STORAGE_KEY = 'mc-theme';
+const media = typeof window !== 'undefined' ? window.matchMedia('(prefers-color-scheme: light)') : null;
+const listeners = new Set<() => void>();
 
-function getInitial(): Theme {
+function readPreference(): ThemePreference {
+  // ?theme=light|dark overrides the stored preference (used for screenshots and shared links).
+  const forced = new URLSearchParams(window.location.search).get('theme');
+  if (forced === 'light' || forced === 'dark') return forced;
   try {
-    const stored = localStorage.getItem(STORAGE_KEY);
-    if (stored === 'light' || stored === 'dark') return stored;
-  } catch { /* ignore */ }
+    const v = localStorage.getItem(STORAGE_KEY);
+    if (v === 'light' || v === 'dark' || v === 'system') return v;
+  } catch { /* storage unavailable */ }
   return 'dark';
 }
 
-function apply(theme: Theme) {
-  document.documentElement.setAttribute('data-theme', theme);
+function resolve(pref: ThemePreference): Theme {
+  if (pref === 'system') return media?.matches ? 'light' : 'dark';
+  return pref;
 }
 
+let preference: ThemePreference = readPreference();
+
+function apply() {
+  document.documentElement.setAttribute('data-theme', resolve(preference));
+}
+
+function setPreference(next: ThemePreference) {
+  preference = next;
+  try { localStorage.setItem(STORAGE_KEY, next); } catch { /* storage unavailable */ }
+  apply();
+  listeners.forEach(l => l());
+}
+
+media?.addEventListener('change', () => {
+  if (preference === 'system') { apply(); listeners.forEach(l => l()); }
+});
+
+function subscribe(cb: () => void) {
+  listeners.add(cb);
+  return () => { listeners.delete(cb); };
+}
+
+/** Theme preference shared by every component; "system" follows macOS appearance. */
 export function useTheme() {
-  const [theme, setTheme] = useState<Theme>(getInitial);
+  const snapshot = useSyncExternalStore(subscribe, () => `${preference}:${resolve(preference)}`);
+  const [pref, theme] = snapshot.split(':') as [ThemePreference, Theme];
 
-  useEffect(() => {
-    apply(theme);
-    try { localStorage.setItem(STORAGE_KEY, theme); } catch { /* ignore */ }
-  }, [theme]);
+  useEffect(() => { apply(); }, []);
 
-  // Apply on first mount (before React paint) to avoid flash
-  useEffect(() => { apply(getInitial()); }, []);
+  const toggle = () => setPreference(theme === 'dark' ? 'light' : 'dark');
 
-  const toggle = () => setTheme(t => t === 'dark' ? 'light' : 'dark');
-
-  return { theme, toggle, isDark: theme === 'dark' };
+  return { preference: pref, theme, isDark: theme === 'dark', setPreference, toggle };
 }

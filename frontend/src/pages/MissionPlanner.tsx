@@ -1,6 +1,9 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { Wand2, Plus, X, Rocket, ListChecks, Settings2, Crosshair, ArrowUp, ArrowDown } from 'lucide-react';
 import { useCreateMission } from '@/hooks/useMissions';
+import { Button, Callout, EmptyState, Field, Input, Panel, PanelHeader, Select, Textarea } from '@/components/ui/primitives';
+import { OBJECTIVE_ICON, humanize } from '@/theme/semantic';
 import type { ObjectiveType } from '@/types';
 
 interface ObjectiveDraft {
@@ -15,14 +18,6 @@ const OBJECTIVE_TYPES: ObjectiveType[] = [
   'reach_waypoint', 'collect_sample', 'survey_area',
   'investigate_anomaly', 'return_to_base',
 ];
-
-const OBJECTIVE_ICONS: Record<ObjectiveType, string> = {
-  reach_waypoint:      '📍',
-  collect_sample:      '🧪',
-  survey_area:         '🔭',
-  investigate_anomaly: '⚠️',
-  return_to_base:      '🏠',
-};
 
 // ─── Auto-generation ─────────────────────────────────────────────────────────
 
@@ -95,90 +90,43 @@ function generateObjectives(gridW: number, gridH: number, count: number): Object
   return result;
 }
 
-// ─── Shared UI primitives ─────────────────────────────────────────────────────
 
-function Input({ label, ...props }: { label: string } & React.InputHTMLAttributes<HTMLInputElement>) {
-  return (
-    <div style={{ marginBottom: 14 }}>
-      <label style={{ display: 'block', fontSize: 12, color: 'var(--text-sec)', marginBottom: 4 }}>{label}</label>
-      <input
-        {...props}
-        style={{
-          width: '100%',
-          background: 'var(--surface)',
-          border: '1px solid var(--border)',
-          borderRadius: 6,
-          padding: '8px 12px',
-          color: 'var(--text)',
-          fontSize: 13,
-          fontFamily: 'inherit',
-          boxSizing: 'border-box',
-        }}
-      />
-    </div>
-  );
-}
+// ─── Target preview ──────────────────────────────────────────────────────────
 
-function Select({ label, children, ...props }: { label: string } & React.SelectHTMLAttributes<HTMLSelectElement> & { children: React.ReactNode }) {
-  return (
-    <div style={{ marginBottom: 14 }}>
-      <label style={{ display: 'block', fontSize: 12, color: 'var(--text-sec)', marginBottom: 4 }}>{label}</label>
-      <select
-        {...props}
-        style={{
-          width: '100%',
-          background: 'var(--surface)',
-          border: '1px solid var(--border)',
-          borderRadius: 6,
-          padding: '8px 12px',
-          color: 'var(--text)',
-          fontSize: 13,
-          fontFamily: 'inherit',
-        }}
-      >
-        {children}
-      </select>
-    </div>
-  );
-}
-
-function Btn({ children, onClick, variant = 'primary', disabled, title }: {
-  children: React.ReactNode;
-  onClick?: () => void;
-  variant?: 'primary' | 'secondary' | 'accent' | 'danger';
-  disabled?: boolean;
-  title?: string;
+/** Grid preview of the objective layout; clicking a cell sets the manual target. */
+function TargetPreview({ width, height, objectives, cursor, onPick }: {
+  width: number; height: number; objectives: ObjectiveDraft[]; cursor: [number, number]; onPick: (x: number, y: number) => void;
 }) {
-  const colors = {
-    primary:   { bg: 'var(--btn-primary)', text: '#fff' },
-    secondary: { bg: 'var(--border)', text: 'var(--text-sec)' },
-    accent:    { bg: 'var(--btn-accent)', text: 'var(--accent-green)' },
-    danger:    { bg: 'var(--btn-danger, #7f1d1d)', text: 'var(--accent-red)' },
-  };
-  const c = colors[variant];
+  const cell = Math.max(8, Math.min(18, Math.floor(420 / Math.max(width, height))));
+  const W = width * cell, H = height * cell;
+  const route = objectives.map(o => `${o.target_x * cell + cell / 2},${o.target_y * cell + cell / 2}`);
   return (
-    <button
-      onClick={onClick}
-      disabled={disabled}
-      title={title}
-      style={{
-        background: disabled ? 'var(--border)' : c.bg,
-        color: disabled ? 'var(--text-muted)' : c.text,
-        border: 'none',
-        borderRadius: 6,
-        padding: '8px 16px',
-        fontSize: 13,
-        cursor: disabled ? 'not-allowed' : 'pointer',
-        fontFamily: 'inherit',
-        fontWeight: 600,
-      }}
-    >
-      {children}
-    </button>
+    <div className="map-surface" style={{ padding: 12, display: 'flex', justifyContent: 'center' }}>
+      <svg width={W} height={H} style={{ display: 'block', cursor: 'crosshair' }}
+        onClick={e => {
+          const r = e.currentTarget.getBoundingClientRect();
+          onPick(Math.min(width - 1, Math.floor((e.clientX - r.left) / cell)), Math.min(height - 1, Math.floor((e.clientY - r.top) / cell)));
+        }}>
+        <rect width={W} height={H} rx={4} style={{ fill: 'var(--surface-2)' }} />
+        {Array.from({ length: width + 1 }, (_, i) => <line key={`x${i}`} x1={i * cell} y1={0} x2={i * cell} y2={H} style={{ stroke: 'var(--border)' }} strokeWidth={0.5} />)}
+        {Array.from({ length: height + 1 }, (_, i) => <line key={`y${i}`} x1={0} y1={i * cell} x2={W} y2={i * cell} style={{ stroke: 'var(--border)' }} strokeWidth={0.5} />)}
+        <rect x={0} y={0} width={cell} height={cell} style={{ fill: 'color-mix(in srgb, var(--c-ok) 35%, transparent)' }} />
+        {route.length > 0 && (
+          <polyline points={[`${cell / 2},${cell / 2}`, ...route].join(' ')} fill="none" style={{ stroke: 'var(--accent)' }} strokeWidth={1.5} strokeDasharray="4 3" opacity={0.7} />
+        )}
+        {objectives.map((o, i) => (
+          <g key={i} transform={`translate(${o.target_x * cell + cell / 2},${o.target_y * cell + cell / 2})`}>
+            <circle r={cell * 0.55} style={{ fill: 'var(--c-warn)' }} />
+            <text y={3.5} textAnchor="middle" fontSize={Math.max(7, cell * 0.55)} fontWeight={700} fill="#1a1205" fontFamily="var(--font-mono)">{i + 1}</text>
+          </g>
+        ))}
+        <rect x={cursor[0] * cell + 0.75} y={cursor[1] * cell + 0.75} width={cell - 1.5} height={cell - 1.5} rx={2} fill="none" style={{ stroke: 'var(--accent)' }} strokeWidth={1.5} />
+      </svg>
+    </div>
   );
 }
 
-// ─── Main component ───────────────────────────────────────────────────────────
+// ─── Page ────────────────────────────────────────────────────────────────────
 
 export function MissionPlanner() {
   const navigate = useNavigate();
@@ -188,247 +136,163 @@ export function MissionPlanner() {
   const [description, setDescription] = useState('');
   const [gridW, setGridW] = useState(20);
   const [gridH, setGridH] = useState(20);
-
   const [objectives, setObjectives] = useState<ObjectiveDraft[]>([]);
-
   const [objType, setObjType] = useState<ObjectiveType>('reach_waypoint');
   const [objX, setObjX] = useState(5);
   const [objY, setObjY] = useState(5);
   const [objDesc, setObjDesc] = useState('');
-  const [objPriority, setObjPriority] = useState(1);
-
   const [autoCount, setAutoCount] = useState(4);
 
+  const renumber = (list: ObjectiveDraft[]) => list.map((o, i) => ({ ...o, priority: i + 1 }));
+  const clampGrid = (v: number) => Math.max(5, Math.min(50, v || 5));
+
   const addObjective = () => {
-    const next = [...objectives, {
+    setObjectives(renumber([...objectives, {
       type: objType,
-      target_x: objX,
-      target_y: objY,
+      target_x: Math.min(gridW - 1, Math.max(0, objX)),
+      target_y: Math.min(gridH - 1, Math.max(0, objY)),
       description: objDesc,
-      priority: objPriority,
-    }];
-    setObjectives(next);
-    setObjPriority(objPriority + 1);
+      priority: objectives.length + 1,
+    }]));
     setObjDesc('');
   };
-
-  const removeObjective = (i: number) => {
-    const next = objectives.filter((_, idx) => idx !== i)
-      .map((o, idx) => ({ ...o, priority: idx + 1 }));
-    setObjectives(next);
-    setObjPriority(next.length + 1);
-  };
-
-  const handleAutoGenerate = () => {
-    const generated = generateObjectives(gridW, gridH, autoCount);
-    setObjectives(generated);
-    setObjPriority(generated.length + 1);
+  const move = (i: number, d: number) => {
+    const j = i + d;
+    if (j < 0 || j >= objectives.length) return;
+    const next = [...objectives];
+    [next[i], next[j]] = [next[j], next[i]];
+    setObjectives(renumber(next));
   };
 
   const handleCreate = async () => {
-    if (!name.trim()) return;
+    if (!name.trim() || objectives.length === 0) return;
     const mission = await createMission.mutateAsync({
-      name: name.trim(),
-      description,
-      grid_width: gridW,
-      grid_height: gridH,
-      objectives,
+      name: name.trim(), description, grid_width: gridW, grid_height: gridH, objectives,
     });
     navigate(`/missions/${mission.id}`);
   };
 
+  const missing = !name.trim() ? 'Give the mission a name.' : objectives.length === 0 ? 'Add at least one objective.' : null;
+
   return (
-    <div style={{ padding: '24px 32px', maxWidth: 960, margin: '0 auto' }}>
-      <h1 style={{ fontSize: 20, fontWeight: 800, color: 'var(--text)', marginBottom: 24 }}>
-        Mission Planner
-      </h1>
-
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 32, alignItems: 'start' }}>
-
-        {/* ── Left: Mission config ─────────────────────────────────────────── */}
+    <div className="page" style={{ maxWidth: 1320 }}>
+      <div className="page-head">
         <div>
-          <h2 style={{ fontSize: 14, color: 'var(--text-sec)', marginBottom: 16, fontWeight: 600 }}>
-            Mission Config
-          </h2>
-          <Input
-            label="Mission Name *"
-            value={name}
-            onChange={e => setName(e.target.value)}
-            placeholder="e.g. Alpha Geyser Survey"
-          />
-          <div style={{ marginBottom: 14 }}>
-            <label style={{ display: 'block', fontSize: 12, color: 'var(--text-sec)', marginBottom: 4 }}>Description</label>
-            <textarea
-              value={description}
-              onChange={e => setDescription(e.target.value)}
-              rows={3}
-              placeholder="Mission objectives and context..."
-              style={{
-                width: '100%',
-                background: 'var(--surface)',
-                border: '1px solid var(--border)',
-                borderRadius: 6,
-                padding: '8px 12px',
-                color: 'var(--text)',
-                fontSize: 13,
-                fontFamily: 'inherit',
-                resize: 'vertical',
-                boxSizing: 'border-box',
-              }}
-            />
-          </div>
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
-            <Input label="Grid Width"  type="number" value={gridW} onChange={e => setGridW(+e.target.value)} min={5} max={50} />
-            <Input label="Grid Height" type="number" value={gridH} onChange={e => setGridH(+e.target.value)} min={5} max={50} />
-          </div>
+          <div className="eyebrow" style={{ color: 'var(--accent)' }}>New mission</div>
+          <h1 style={{ marginTop: 4 }}>Mission planner</h1>
+          <p>Define the survey area and objectives. Rovers are deployed after the mission starts.</p>
+        </div>
+        <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 10 }}>
+          {missing && <span className="muted" style={{ fontSize: 12 }}>{missing}</span>}
+          <Button variant="primary" icon={Rocket} onClick={handleCreate} disabled={!!missing || createMission.isPending}>
+            {createMission.isPending ? 'Creating…' : `Create mission · ${objectives.length} objective${objectives.length === 1 ? '' : 's'}`}
+          </Button>
+        </div>
+      </div>
 
-          <div style={{ marginTop: 8, display: 'flex', flexDirection: 'column', gap: 8 }}>
-            <Btn
-              onClick={handleCreate}
-              disabled={!name.trim() || objectives.length === 0 || createMission.isPending}
-              title={objectives.length === 0 ? 'Add at least one objective before creating' : undefined}
-            >
-              {createMission.isPending ? 'Creating...' : `Create Mission (${objectives.length} objective${objectives.length !== 1 ? 's' : ''})`}
-            </Btn>
-            {objectives.length === 0 && (
-              <p style={{ fontSize: 11, color: 'var(--text-muted)', margin: 0 }}>
-                Add at least one objective on the right, or use Auto-generate.
+      {createMission.isError && (
+        <div style={{ marginBottom: 14 }}><Callout tone="danger">Could not create the mission. Check that the backend is running.</Callout></div>
+      )}
+
+      <div style={{ display: 'grid', gridTemplateColumns: 'minmax(300px, 360px) minmax(0, 1fr)', gap: 16, alignItems: 'start' }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+          <Panel>
+            <PanelHeader title="Mission" icon={Settings2} />
+            <div className="panel-body" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+              <Field label="Name" htmlFor="m-name">
+                <Input id="m-name" value={name} onChange={e => setName(e.target.value)} placeholder="e.g. Baghdad Sulcus geyser survey" autoFocus />
+              </Field>
+              <Field label="Description">
+                <Textarea value={description} onChange={e => setDescription(e.target.value)} rows={3} placeholder="Science goals and context" />
+              </Field>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+                <Field label="Grid width" hint="5 – 50 cells">
+                  <Input type="number" value={gridW} min={5} max={50} onChange={e => setGridW(clampGrid(+e.target.value))} />
+                </Field>
+                <Field label="Grid height" hint="5 – 50 cells">
+                  <Input type="number" value={gridH} min={5} max={50} onChange={e => setGridH(clampGrid(+e.target.value))} />
+                </Field>
+              </div>
+            </div>
+          </Panel>
+
+          <Panel>
+            <PanelHeader title="Auto-generate" icon={Wand2} />
+            <div className="panel-body" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+              <p className="muted" style={{ margin: 0, fontSize: 12 }}>
+                Spreads waypoints, samples and a science survey across the grid, ending with a return to base.
               </p>
-            )}
-            {createMission.isError && (
-              <p style={{ color: 'var(--accent-red)', fontSize: 12, margin: 0 }}>
-                Error creating mission. Check backend connection.
-              </p>
-            )}
-          </div>
+              <div style={{ display: 'flex', gap: 8, alignItems: 'flex-end' }}>
+                <Field label="Objectives">
+                  <Input type="number" value={autoCount} min={2} max={8} onChange={e => setAutoCount(Math.max(2, Math.min(8, +e.target.value)))} style={{ width: 90 }} />
+                </Field>
+                <Button tone="ok" icon={Wand2} onClick={() => setObjectives(generateObjectives(gridW, gridH, autoCount))}>Generate</Button>
+              </div>
+            </div>
+          </Panel>
         </div>
 
-        {/* ── Right: Objectives ────────────────────────────────────────────── */}
-        <div>
-          <h2 style={{ fontSize: 14, color: 'var(--text-sec)', marginBottom: 16, fontWeight: 600 }}>
-            Objectives
-          </h2>
-
-          {/* Auto-generate panel */}
-          <div style={{
-            background: 'var(--surface-alt)',
-            border: '1px solid var(--border-strong)',
-            borderRadius: 8,
-            padding: '12px 14px',
-            marginBottom: 20,
-          }}>
-            <div style={{ fontSize: 12, color: 'var(--accent)', fontWeight: 700, marginBottom: 10 }}>
-              Auto-generate
-            </div>
-            <div style={{ display: 'flex', gap: 10, alignItems: 'flex-end' }}>
-              <div style={{ flex: 1 }}>
-                <label style={{ display: 'block', fontSize: 11, color: 'var(--text-muted)', marginBottom: 4 }}>
-                  Number of objectives
-                </label>
-                <input
-                  type="number"
-                  value={autoCount}
-                  onChange={e => setAutoCount(Math.max(2, Math.min(8, +e.target.value)))}
-                  min={2}
-                  max={8}
-                  style={{
-                    width: '100%',
-                    background: 'var(--surface)',
-                    border: '1px solid var(--border)',
-                    borderRadius: 6,
-                    padding: '7px 10px',
-                    color: 'var(--text)',
-                    fontSize: 13,
-                    fontFamily: 'inherit',
-                    boxSizing: 'border-box',
-                  }}
-                />
-              </div>
-              <Btn variant="accent" onClick={handleAutoGenerate}>
-                ✦ Generate
-              </Btn>
-            </div>
-            <p style={{ fontSize: 13, color: 'var(--text-faint)', margin: '8px 0 0 0' }}>
-              Spreads waypoints, samples, and a science task across the grid.
-              Always ends with return-to-base. You can edit or add more below.
-            </p>
-          </div>
-
-          {/* Divider */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 16 }}>
-            <div style={{ flex: 1, height: 1, background: 'var(--border)' }} />
-            <span style={{ fontSize: 11, color: 'var(--text-faint)' }}>or add manually</span>
-            <div style={{ flex: 1, height: 1, background: 'var(--border)' }} />
-          </div>
-
-          {/* Manual-add form */}
-          <Select label="Type" value={objType} onChange={e => setObjType(e.target.value as ObjectiveType)}>
-            {OBJECTIVE_TYPES.map(t => (
-              <option key={t} value={t}>{OBJECTIVE_ICONS[t]} {t.replace(/_/g, ' ')}</option>
-            ))}
-          </Select>
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 8 }}>
-            <Input label="Target X"  type="number" value={objX}        onChange={e => setObjX(+e.target.value)}        min={0} max={gridW - 1} />
-            <Input label="Target Y"  type="number" value={objY}        onChange={e => setObjY(+e.target.value)}        min={0} max={gridH - 1} />
-            <Input label="Priority"  type="number" value={objPriority} onChange={e => setObjPriority(+e.target.value)} min={1} />
-          </div>
-          <Input label="Description (optional)" value={objDesc} onChange={e => setObjDesc(e.target.value)} placeholder="e.g. Collect ice core near geyser" />
-          <Btn variant="secondary" onClick={addObjective}>+ Add Objective</Btn>
-
-          {/* Objective list */}
-          <div style={{ marginTop: 16 }}>
-            {objectives.length === 0 && (
-              <p style={{ color: 'var(--text-faint)', fontSize: 12, fontStyle: 'italic' }}>
-                No objectives yet — auto-generate or add one above.
-              </p>
-            )}
-            {objectives.map((o, i) => (
-              <div
-                key={i}
-                style={{
-                  background: 'var(--surface)',
-                  border: '1px solid var(--border)',
-                  borderRadius: 6,
-                  padding: '8px 12px',
-                  marginBottom: 6,
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  alignItems: 'center',
-                  gap: 8,
-                }}
-              >
-                <div style={{ minWidth: 0 }}>
-                  <span style={{ fontSize: 12, color: 'var(--accent)', fontWeight: 600 }}>
-                    {OBJECTIVE_ICONS[o.type]} #{o.priority} {o.type.replace(/_/g, ' ')}
-                  </span>
-                  <span style={{ fontSize: 11, color: 'var(--text-muted)', marginLeft: 8 }}>
-                    ({o.target_x}, {o.target_y})
-                  </span>
-                  {o.description && (
-                    <div style={{ fontSize: 10, color: 'var(--text-muted)', marginTop: 2, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                      {o.description}
-                    </div>
-                  )}
+        <Panel>
+          <PanelHeader title="Objectives" icon={ListChecks} meta={`${objectives.length} planned`}
+            actions={objectives.length > 0 && <Button size="sm" variant="ghost" onClick={() => setObjectives([])}>Clear all</Button>} />
+          <div className="panel-body" style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) auto', gap: 16 }}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 12, minWidth: 0 }}>
+              <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                <div className="eyebrow">Add objective</div>
+                <Field label="Type">
+                  <Select value={objType} onChange={e => setObjType(e.target.value as ObjectiveType)}>
+                    {OBJECTIVE_TYPES.map(t => <option key={t} value={t}>{humanize(t)}</option>)}
+                  </Select>
+                </Field>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+                  <Field label="Target X"><Input type="number" value={objX} min={0} max={gridW - 1} onChange={e => setObjX(+e.target.value)} /></Field>
+                  <Field label="Target Y"><Input type="number" value={objY} min={0} max={gridH - 1} onChange={e => setObjY(+e.target.value)} /></Field>
                 </div>
-                <button
-                  onClick={() => removeObjective(i)}
-                  title="Remove objective"
-                  style={{ background: 'none', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', fontSize: 16, lineHeight: 1, flexShrink: 0 }}
-                >
-                  ×
-                </button>
+                <Field label="Description" hint={<><Crosshair size={11} style={{ verticalAlign: -1 }} /> Tip: click the grid to set the target.</>}>
+                  <Input value={objDesc} onChange={e => setObjDesc(e.target.value)} placeholder="Optional"
+                    onKeyDown={e => { if (e.key === 'Enter') addObjective(); }} />
+                </Field>
+                <Button icon={Plus} onClick={addObjective}>Add objective</Button>
               </div>
-            ))}
-            {objectives.length > 0 && (
-              <button
-                onClick={() => { setObjectives([]); setObjPriority(1); }}
-                style={{ background: 'none', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', fontSize: 11, marginTop: 4, padding: 0 }}
-              >
-                Clear all
-              </button>
-            )}
+
+              {objectives.length === 0 ? (
+                <EmptyState icon={ListChecks} title="No objectives yet">Auto-generate a sequence, or add objectives one at a time.</EmptyState>
+              ) : (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                  {objectives.map((o, i) => {
+                    const Icon = OBJECTIVE_ICON[o.type];
+                    return (
+                      <div key={i} className="card" style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '8px 10px' }}>
+                        <span className="count" style={{ ['--tone' as string]: 'var(--c-warn)', color: '#1a1205' }}>{i + 1}</span>
+                        <Icon size={15} className="muted" />
+                        <div style={{ minWidth: 0, flex: 1 }}>
+                          <div style={{ fontWeight: 600, textTransform: 'capitalize' }}>
+                            {humanize(o.type)} <span className="mono faint" style={{ fontWeight: 400, marginLeft: 4 }}>({o.target_x}, {o.target_y})</span>
+                          </div>
+                          {o.description && <div className="muted" style={{ fontSize: 11, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{o.description}</div>}
+                        </div>
+                        <Button size="sm" variant="ghost" iconOnly icon={ArrowUp} onClick={() => move(i, -1)} disabled={i === 0} aria-label="Move up" />
+                        <Button size="sm" variant="ghost" iconOnly icon={ArrowDown} onClick={() => move(i, 1)} disabled={i === objectives.length - 1} aria-label="Move down" />
+                        <Button size="sm" variant="ghost" iconOnly icon={X} onClick={() => setObjectives(renumber(objectives.filter((_, j) => j !== i)))} aria-label="Remove objective" />
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+              <div className="eyebrow">Survey grid · {gridW} × {gridH}</div>
+              <TargetPreview width={gridW} height={gridH} objectives={objectives} cursor={[objX, objY]}
+                onPick={(x, y) => { setObjX(x); setObjY(y); }} />
+              <div className="legend">
+                <span className="legend-item"><span className="swatch" style={{ background: 'color-mix(in srgb, var(--c-ok) 35%, transparent)' }} />Landing site</span>
+                <span className="legend-item"><span className="swatch" style={{ background: 'var(--c-warn)', borderRadius: '50%' }} />Objective</span>
+                <span className="legend-item"><span className="swatch" style={{ border: '1.5px solid var(--accent)', background: 'transparent' }} />Selected target</span>
+              </div>
+            </div>
           </div>
-        </div>
+        </Panel>
       </div>
     </div>
   );

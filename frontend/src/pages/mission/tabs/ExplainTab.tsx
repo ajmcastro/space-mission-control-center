@@ -1,0 +1,125 @@
+import { useMemo, useState } from 'react';
+import Markdown from 'react-markdown';
+import { Sparkles, Square, RefreshCw, Route, CircleCheck } from 'lucide-react';
+import { useLLMExplain } from '@/hooks/useExplain';
+import { Badge, Button, EmptyState, Pagination, Select, Stat } from '@/components/ui/primitives';
+import { humanize } from '@/theme/semantic';
+import type { Plan, Rover } from '@/types';
+
+const PAGE_SIZE = 30;
+
+export function ExplainTab({ rovers, plansByRover, roverId, setRoverId }: {
+  rovers: Rover[];
+  plansByRover: Record<string, Plan>;
+  roverId: string | null;
+  setRoverId: (id: string) => void;
+}) {
+  const rover = rovers.find(r => r.id === roverId) ?? rovers[0];
+  const plan = rover ? plansByRover[rover.id] ?? null : null;
+  const llm = useLLMExplain('plan', plan?.id ?? null);
+  const [typeFilter, setTypeFilter] = useState('all');
+  const [page, setPage] = useState(0);
+
+  const steps = plan?.steps ?? [];
+  const types = useMemo(() => Array.from(new Set(steps.map(s => s.command.type))).sort(), [steps]);
+  const filtered = typeFilter === 'all' ? steps : steps.filter(s => s.command.type === typeFilter);
+  const pageCount = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  const safe = Math.min(page, pageCount - 1);
+  const rows = filtered.slice(safe * PAGE_SIZE, (safe + 1) * PAGE_SIZE);
+
+  const header = (
+    <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 14px', borderBottom: '1px solid var(--border)', flexWrap: 'wrap' }}>
+      {rovers.length > 1 && (
+        <Select compact value={rover?.id ?? ''} onChange={e => { setRoverId(e.target.value); setPage(0); setTypeFilter('all'); }} style={{ width: 170 }} aria-label="Rover">
+          {rovers.map(r => <option key={r.id} value={r.id}>{r.name}</option>)}
+        </Select>
+      )}
+      {plan && (
+        <>
+          <Select compact value={typeFilter} onChange={e => { setTypeFilter(e.target.value); setPage(0); }} style={{ width: 160 }} aria-label="Command type">
+            <option value="all">All commands</option>
+            {types.map(t => <option key={t} value={t}>{humanize(t)}</option>)}
+          </Select>
+          <span className="mono muted" style={{ marginLeft: 'auto', fontSize: 11 }}>
+            {filtered.length} step{filtered.length === 1 ? '' : 's'}{typeFilter !== 'all' && ` of ${steps.length}`}
+          </span>
+        </>
+      )}
+    </div>
+  );
+
+  if (!plan) {
+    return (
+      <>
+        {rovers.length > 1 && header}
+        <EmptyState icon={Route} title={`No plan for ${rover?.name ?? 'this rover'} yet`}>
+          Generate a route from the rover card to see each step and why the planner chose it.
+        </EmptyState>
+      </>
+    );
+  }
+
+  return (
+    <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1.3fr) minmax(320px, 1fr)', minHeight: 0, height: '100%' }}>
+      <div style={{ display: 'flex', flexDirection: 'column', minHeight: 0, borderRight: '1px solid var(--border)' }}>
+        {header}
+        <div style={{ display: 'flex', gap: 24, padding: '12px 14px', borderBottom: '1px solid var(--border)' }}>
+          <Stat label="Planner" value={<Badge tone={plan.planner === 'rl' ? 'violet' : 'accent'}>{plan.planner}</Badge>} />
+          <Stat label="Commands" value={plan.total_commands} />
+          <Stat label="Est. battery" value={plan.estimated_total_battery.toFixed(1)} tone="warn" />
+          <Stat label="Waypoints" value={plan.waypoints.length} />
+        </div>
+        <div style={{ overflow: 'auto', flex: 1 }}>
+          <table className="dtable mono">
+            <thead><tr><th>#</th><th>Command</th><th>Target</th><th style={{ textAlign: 'right' }}>Cost</th><th>Rationale</th></tr></thead>
+            <tbody>
+              {rows.map(s => {
+                const major = s.command.type !== 'move';
+                return (
+                  <tr key={s.sequence} style={major ? { background: 'color-mix(in srgb, var(--c-warn) 7%, transparent)' } : undefined}>
+                    <td className="faint">{s.sequence}</td>
+                    <td><Badge tone={major ? 'warn' : 'accent'}>{humanize(s.command.type)}</Badge></td>
+                    <td>{s.command.target_x != null ? `${s.command.target_x},${s.command.target_y}` : ''}</td>
+                    <td style={{ textAlign: 'right' }}>{s.estimated_battery_cost > 0 ? s.estimated_battery_cost.toFixed(1) : ''}</td>
+                    <td className="truncate" style={{ color: major ? 'var(--text)' : undefined }} title={s.rationale}>{s.rationale}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+        <Pagination page={safe} pageCount={pageCount} onChange={setPage} />
+      </div>
+
+      <div style={{ display: 'flex', flexDirection: 'column', minHeight: 0 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '10px 14px', borderBottom: '1px solid var(--border)' }}>
+          <Sparkles size={15} style={{ color: 'var(--accent)' }} />
+          <span style={{ fontWeight: 650 }}>Claude analysis</span>
+          <span style={{ marginLeft: 'auto' }}>
+            {llm.loading
+              ? <Button size="sm" tone="warn" icon={Square} onClick={llm.reset}>Stop</Button>
+              : <Button size="sm" variant="primary" icon={llm.text ? RefreshCw : Sparkles} onClick={llm.trigger}>{llm.text ? 'Regenerate' : 'Analyze plan'}</Button>}
+          </span>
+        </div>
+        <div style={{ padding: 14, overflow: 'auto', flex: 1 }}>
+          {llm.error && <p style={{ color: 'var(--c-danger)', margin: 0, fontSize: 12 }}>{llm.error}</p>}
+          {!llm.text && !llm.loading && !llm.error && (
+            <EmptyState icon={Sparkles} title="Ask Claude to review this plan">
+              Claude reads the full step sequence, objectives and terrain state, then explains the route, its risks and its battery budget.
+            </EmptyState>
+          )}
+          {llm.text && (
+            <div className="prose">
+              <Markdown>{llm.text}</Markdown>
+              {llm.loading
+                ? <span style={{ color: 'var(--accent)' }}>▌</span>
+                : <div className="muted" style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 11, borderTop: '1px solid var(--border)', paddingTop: 8, marginTop: 10 }}>
+                    <CircleCheck size={13} style={{ color: 'var(--c-ok)' }} /> Analysis complete
+                  </div>}
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

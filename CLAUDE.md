@@ -37,6 +37,7 @@ space-missions-control-center/
 | New future work planned | `README.md` → Roadmap + CLAUDE.md → Possible future work |
 | New Make target added | `README.md` → Make Targets section |
 | Dev workflow changes | `README.md` → Quick Start or Development sections |
+| Visible UI change | Re-capture affected screenshots in `images/` (dark) and `images/light/` (light) at 1600×1000; use `?theme=light` and `?tab=<id>` URLs |
 
 Docs-only fixes (typos, clarifications) do not require code changes.
 
@@ -107,6 +108,12 @@ Never run backend commands outside the `backend/` directory — `uv` resolves th
 - Data fetching uses **React Query** hooks in `src/hooks/`.
 - Global state uses **Zustand** in `src/store/missionStore.ts`.
 - Direct API calls belong in `src/services/api.ts`, not in components.
+- **Design system, not ad-hoc styles** — colours come only from CSS tokens in `src/styles/globals.css` (both `[data-theme="dark"]` and `[data-theme="light"]` must be defined for any new token). Never hard-code a hex value for UI chrome; map domain states to tones in `src/theme/semantic.ts`. Terrain colours live in `src/theme/terrain.ts` and are shared by 2D and 3D.
+- Build UI from `src/components/ui/primitives.tsx` (`Button`, `Badge`, `Panel`, `Section`, `Field`, `Segmented`, `Meter`, `Stat`, `EmptyState`, …) and the CSS classes beside them. Libraries that need literal colours (Recharts, WebGL) read them via `useThemeColors()`.
+- Icons come from `lucide-react`; no emoji in the UI.
+- User feedback goes through `toast()` from `src/store/uiStore.ts`; new page actions should also be registered as command-palette commands (`registerCommands`) and, where useful, given a shortcut listed in `components/shell/ShortcutsHelp.tsx`.
+- Mission workspace code lives in `src/pages/mission/` — one file per tab in `tabs/`; keep `MissionView.tsx` for data and actions only.
+- Verify every UI change in **both** themes before considering it done.
 
 ---
 
@@ -166,7 +173,7 @@ The bus is `InMemoryEventBus` in V1. Do **not** hard-code Redis anywhere — use
 
 ---
 
-## Current Architecture State (V4 complete, V5 planned)
+## Current Architecture State (V4 complete, V6 UI/3D overhaul in progress, V5 planned)
 
 All V1–V4 features are shipped. The system runs as a single FastAPI process with SQLite (dev) or PostgreSQL (prod).
 
@@ -176,7 +183,8 @@ All V1–V4 features are shipped. The system runs as a single FastAPI process wi
 - **Planning** — A* (`astar.py`), greedy RL value-function (`rl_planner.py`), multi-agent objective distribution (`multi_agent_planner.py`)
 - **Physics** — elevation map per environment, slope-adjusted movement cost, temperature-aware anomaly probability
 - **Explainability** — structured logs + Claude API streaming SSE (`ANTHROPIC_API_KEY` optional)
-- **Frontend tabs** — Map (2D SVG) · Telemetry (filter by rover/type, paginated 50/page, up to 2 000 events, colour-coded event badges) · Charts · Timeline · Explain (command-type filter, 30-step pagination, battery cost column, non-MOVE step highlighting, Claude SSE analysis) · 3D (React Three Fiber) · Anomalies (full history, sort + filter)
+- **Frontend shell** — navigation rail + status bar (uplink countdown, DSN link, UTC clock), ⌘K command palette, `?` shortcuts overlay, toasts; dark / light / system themes from shared design tokens
+- **Frontend tabs** (mission workspace, `?tab=` in URL, keys `1`–`7`) — Map (hill-shaded 2D SVG, route lines, tracks, science overlay) · 3D (React Three Fiber) · Telemetry (filter by rover/type, paginated 50/page, up to 2 000 events) · Charts (per-rover stats + battery area chart) · Timeline (playback with uplink bands) · Explain (step table + Claude SSE analysis side by side) · Anomalies (full history, sort + filter); resizable side panel with rover cards, active anomalies and objectives
 
 ### V1 constraints still in force
 - All services (now 6: mission, planning, simulation, telemetry, explainability, comm) run in **one FastAPI process**. Do not split into microservices without discussion.
@@ -193,6 +201,12 @@ All V1–V4 features are shipped. The system runs as a single FastAPI process wi
 - **Science Value Map** — `Cell.science_value: float` field; `compute_science_scores(grid)` in `core/models/environment.py` computes per-cell scores from geyser proximity (Chebyshev decay, max 5.0), ice-water interface bonus (ICE adjacent to geyser, +3.0), and crater proximity (+2.0/+0.75); scores computed at environment generation time (`store.py`) and recomputed after every geyser eruption/dormancy event in `terrain_events.py`; `MultiAgentCoordinator.plan_all()` gains `optimize_science: bool` — when `True` uses science ROI (science_value / battery_cost) instead of travel cost for assignment; `MultiAgentPlanRequest` gains `optimize_science` field; metadata tag `"coordinator"` set to `"greedy_science_roi"` or `"greedy_distance"`; `GET /api/v1/planning/environments/{id}/science-heatmap` exposes raw scores; `GridMap` gains `showScienceOverlay` prop (teal→amber heat gradient); "Science overlay" toggle and "Maximize science" checkbox in MissionView
 - **AEGIS Autonomous Target Selection** — `AutonomyLevel` enum (`supervised` / `semi_autonomous` / `fully_autonomous`) on `Rover`; `aegis_objectives_generated` counter; `services/simulation_service/aegis.py` scores all passable cells (science_value 40%, unexplored 30%, sample 15%, geology 10%, distance 5%) and picks the highest-scoring reachable cell via A* reachability check; after plan exhaustion `_run_plan_loop` checks autonomy level: `fully_autonomous`/`semi_autonomous` call `_aegis_extend()` (appends auto `Objective` to mission + re-enters execution loop), `supervised` stores proposal in `_aegis_proposals[rover_id]` and emits `AEGIS_TARGET_PROPOSED`; `PATCH /api/v1/simulation/rovers/{id}/autonomy` · `GET /api/v1/simulation/rovers/{id}/aegis-proposal` · approve/reject endpoints; `AEGIS_MAX_AUTO_OBJECTIVES` env var caps self-generated objectives; `RoverStatus` component shows 3-button autonomy selector + inline proposal approval card polling every 3 s
 - **Communication Windows** — new `comm_service` (`services/comm_service/`): `windows.py` is a pure wall-clock schedule (`COMM_SLOT_SECONDS` apart, `COMM_WINDOW_DURATION_SECONDS` long), independent of any mission's sim tick so a queued command is always eventually delivered even if the triggering rover later enters safe mode; `CommWindowService.gate()` executes a ground-control action immediately if the window is open, otherwise queues it as an in-memory `UplinkCommand` (`core/models/comm.py`, keyed per mission) and publishes `UPLINK_QUEUED`; a background task in `main.py` (`_comm_uplink_flusher`, 1s poll) delivers queued commands via `flush_ready()` and publishes `UPLINK_DELIVERED`; gates exactly three ground-intervention endpoints — anomaly resolve/dismiss-all (`telemetry_service`), rover autonomy PATCH, AEGIS approve/reject (`simulation_service`) — all now return `UplinkResult` (`{delivered, uplink, result}`) instead of the bare resolved object; the onboard plan execution loop itself is never gated, only ground intervention on an already-running rover; anomaly-resolution side effects were extracted from the router into `services/telemetry_service/service.py::resolve_anomaly()` so both the direct endpoint and the uplink dispatcher share one implementation; `GET /api/v1/comm/status` and `GET /api/v1/comm/{mission_id}/queue` expose schedule + pending queue; frontend: `useCommStatus`/`useUplinkQueue` hooks, mission-header uplink badge, per-action "queued" notices in `RoverStatus`/`MissionView`, and comm-window bands + an open/closed indicator in the Timeline tab (computed client-side from the same schedule formula against each event's timestamp)
+
+### V6 — UI/UX and 3D overhaul (in progress)
+Staged; stop after each stage for the user to test, then commit and push to `main` only when the user says so. Full list in `docs/development.md` → Roadmap → V6.
+1. ~~Design system and layout~~ (done) — tokens, primitives, shell, command palette, shortcuts, toasts, mission workspace split, 2D map and planner redesign
+2. 3D terrain and atmosphere — heightfield terrain, Saturn/starfield sky, day/night lighting, geyser plumes, volumetric fog of war, draped routes and science heatmap
+3. 3D rover and camera modes — procedural rocker-bogie rover animated from telemetry, tracks, orbit/chase/mast cameras with HUD, click-to-target, 3D anomaly markers, 3D timeline scrubbing, quality presets for Apple Silicon
 
 ### V5 (to be implemented)
 Remaining Features Backlog items, in priority order — none started. Full descriptions in README.md → Roadmap → V5 and → Features Backlog; rationale in README.md → V5 Priority Summary.

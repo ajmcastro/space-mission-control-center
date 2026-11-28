@@ -1,96 +1,80 @@
-import type { Anomaly } from '@/types';
+import { formatDistanceToNowStrict } from 'date-fns';
+import { ShieldCheck } from 'lucide-react';
+import type { Anomaly, Rover } from '@/types';
+import {
+  ANOMALY_ICON, RESOLUTION_LABEL, SEVERITY_TONE, humanize, resolveActionLabel, tone, toneVar,
+} from '@/theme/semantic';
+import { Badge, Button, EmptyState } from '@/components/ui/primitives';
 
 interface Props {
   anomalies: Anomaly[];
   maxVisible?: number;
   onResolve?: (id: string) => void;
+  rovers?: Rover[];
+  compact?: boolean;
 }
 
-const SEVERITY_COLORS: Record<string, string> = {
-  low: '#4ade80', medium: '#fb923c', high: '#f87171', critical: '#dc2626',
-};
+export function AnomalyRow({ a, onResolve, roverName, compact }: {
+  a: Anomaly; onResolve?: (id: string) => void; roverName?: string; compact?: boolean;
+}) {
+  const t = SEVERITY_TONE[a.severity] ?? 'neutral';
+  const resolved = a.resolution !== 'pending';
+  const Icon = ANOMALY_ICON[a.type] ?? ANOMALY_ICON.unknown;
+  return (
+    <div
+      className="card"
+      style={{
+        ...tone(t),
+        display: 'flex', gap: 10, alignItems: 'flex-start',
+        borderLeft: `3px solid ${resolved ? 'var(--border-strong)' : toneVar(t)}`,
+        opacity: resolved ? 0.62 : 1,
+      }}
+    >
+      <div style={{
+        width: 28, height: 28, borderRadius: 7, flexShrink: 0, display: 'grid', placeItems: 'center',
+        color: resolved ? 'var(--text-muted)' : 'var(--tone)',
+        background: resolved ? 'var(--surface-hover)' : 'color-mix(in srgb, var(--tone) 14%, transparent)',
+      }}>
+        <Icon size={15} />
+      </div>
+      <div style={{ flex: 1, minWidth: 0 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+          <span style={{ fontWeight: 650, textTransform: 'capitalize' }}>{humanize(a.type)}</span>
+          <Badge tone={resolved ? 'neutral' : t}>{resolved ? RESOLUTION_LABEL[a.resolution] ?? a.resolution : a.severity}</Badge>
+        </div>
+        {!compact && <div className="sec" style={{ fontSize: 11.5, marginTop: 3 }}>{a.description}</div>}
+        <div className="mono faint" style={{ fontSize: 10.5, marginTop: 4 }}>
+          {roverName && <>{roverName} · </>}({a.x}, {a.y}) · {formatDistanceToNowStrict(new Date(a.detected_at), { addSuffix: true })}
+          {a.resolved_at && <> · resolved {new Date(a.resolved_at).toLocaleTimeString()}</>}
+        </div>
+      </div>
+      {!resolved && onResolve && (
+        <Button size="sm" onClick={() => onResolve(a.id)} style={{ flexShrink: 0 }}>
+          {resolveActionLabel(a.type)}
+        </Button>
+      )}
+    </div>
+  );
+}
 
-const ANOMALY_ICONS: Record<string, string> = {
-  wheel_stuck: '⚙', comm_loss: '📡', energy_spike: '⚡',
-  sensor_fault: '🔬', geyser_proximity: '🌋', low_battery: '🔋',
-  path_blocked: '🚧', unknown: '❓',
-};
-
-const RESOLUTION_LABELS: Record<string, string> = {
-  pending: 'Pending',
-  auto_recovered: 'Auto-recovered',
-  replanned: 'Replanned',
-  aborted: 'Aborted',
-  ignored: 'Dismissed',
-};
-
-export function AnomalyAlert({ anomalies, maxVisible = 5, onResolve }: Props) {
+export function AnomalyAlert({ anomalies, maxVisible = 5, onResolve, rovers = [], compact }: Props) {
   const visible = anomalies.slice(0, maxVisible);
-
   if (visible.length === 0) {
     return (
-      <div style={{ color: 'var(--text-faint)', fontSize: 12, textAlign: 'center', padding: '16px 0' }}>
-        No anomalies detected
-      </div>
+      <EmptyState icon={ShieldCheck} title="All systems nominal">
+        No active anomalies. Fault protection is monitoring every rover.
+      </EmptyState>
     );
   }
-
   return (
-    <div>
-      {visible.map((a) => {
-        const c = SEVERITY_COLORS[a.severity] ?? '#6b7280';
-        const resolved = a.resolution !== 'pending';
-        return (
-          <div key={a.id} style={{
-            background: 'var(--surface)',
-            border: `1px solid ${resolved ? 'var(--border)' : c + '40'}`,
-            borderLeft: `3px solid ${resolved ? 'var(--border)' : c}`,
-            borderRadius: 6,
-            padding: '8px 12px',
-            marginBottom: 6,
-            opacity: resolved ? 0.55 : 1,
-          }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--text)' }}>
-                {ANOMALY_ICONS[a.type] ?? '!'} {a.type.replace(/_/g, ' ')}
-              </span>
-              <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-                <span style={{ fontSize: 10, color: resolved ? 'var(--text-faint)' : c, fontWeight: 700, textTransform: 'uppercase' }}>
-                  {resolved ? RESOLUTION_LABELS[a.resolution] : a.severity}
-                </span>
-                {!resolved && onResolve && (
-                  <button
-                    onClick={() => onResolve(a.id)}
-                    title={
-                      a.type === 'comm_loss' ? 'Restore communication link' :
-                      a.type === 'low_battery' ? 'Emergency recharge to 100%' :
-                      'Dismiss anomaly'
-                    }
-                    style={{
-                      background: 'none',
-                      border: `1px solid var(--border)`,
-                      borderRadius: 4,
-                      color: 'var(--text-muted)',
-                      cursor: 'pointer',
-                      fontSize: 10,
-                      padding: '1px 6px',
-                      fontFamily: 'inherit',
-                    }}
-                  >
-                    {a.type === 'comm_loss' ? 'Restore comms' :
-                     a.type === 'low_battery' ? 'Recharge' :
-                     'Dismiss'}
-                  </button>
-                )}
-              </div>
-            </div>
-            <div style={{ fontSize: 11, color: 'var(--text-sec)', marginTop: 4 }}>{a.description}</div>
-            <div style={{ fontSize: 10, color: 'var(--text-muted)', marginTop: 3 }}>
-              ({a.x}, {a.y}) · {new Date(a.detected_at).toLocaleTimeString()}
-            </div>
-          </div>
-        );
-      })}
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+      {visible.map(a => (
+        <AnomalyRow key={a.id} a={a} onResolve={onResolve} compact={compact}
+          roverName={rovers.find(r => r.id === a.rover_id)?.name} />
+      ))}
+      {anomalies.length > maxVisible && (
+        <div className="muted" style={{ fontSize: 11, textAlign: 'center' }}>+{anomalies.length - maxVisible} more</div>
+      )}
     </div>
   );
 }

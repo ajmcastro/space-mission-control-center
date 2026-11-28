@@ -1,416 +1,314 @@
-import { useMemo, useState, useCallback } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Flame, Moon, Snowflake } from 'lucide-react';
 import type { Environment, Rover, TerrainType } from '@/types';
+import {
+  GEYSER_DORMANT_COLOR, TERRAIN_COLOR, TERRAIN_DESCRIPTION, TERRAIN_LABEL,
+  labelOn, scienceOverlayColor, shade,
+} from '@/theme/terrain';
+import { ROVER_STATE_TONE, batteryTone, humanize, toneVar } from '@/theme/semantic';
+import { useThemeColors } from '@/hooks/useThemeColors';
+import { Badge } from '@/components/ui/primitives';
+
+export interface MapPath {
+  key: string;
+  color: string;
+  points: [number, number][];
+}
 
 interface GridMapProps {
   environment: Environment;
   rovers?: Rover[];
+  /** Planned cells (union across rovers), used for hover details. */
   highlightPath?: [number, number][];
+  /** Per-rover planned routes drawn as lines. */
+  paths?: MapPath[];
   targetCells?: [number, number][];
+  /** Fixed cell size in px; omit to fit the container width. */
   cellSize?: number;
+  maxCellSize?: number;
   showScienceOverlay?: boolean;
+  showTerrainLabels?: boolean;
+  showLegend?: boolean;
+  /** Rover colours by rover id (falls back to the theme rover palette by index). */
+  roverColors?: Record<string, string>;
+  onCellClick?: (x: number, y: number) => void;
 }
 
-// Terrain colours intentionally stay fixed — they represent physical surface
-// properties and must remain readable regardless of UI theme.
-const TERRAIN_COLORS: Record<TerrainType, string> = {
-  flat:     '#1e3a4a',
-  rocky:    '#4a3728',
-  ice:      '#c8e8f0',
-  crater:   '#2d1f0e',
-  geyser:   '#7c3aed',
-  crevasse: '#0a0a0a',
-};
+interface Hover { clientX: number; clientY: number; x: number; y: number }
 
-// Dormant geysers are safe traversal targets — distinct muted colour.
-const GEYSER_DORMANT_COLOR = '#4a3060';
-
-// Science heatmap gradient: dark-teal (low) → gold (high), blended as rgba overlay.
-function scienceOverlayColor(value: number): string {
-  // value is 0–10; map to 0–1
-  const t = Math.min(1, value / 10);
-  // low=teal (#0d9488), mid=lime (#84cc16), high=amber (#f59e0b)
-  let r: number, g: number, b: number;
-  if (t < 0.5) {
-    const s = t * 2;
-    r = Math.round(13  + s * (132 - 13));
-    g = Math.round(148 + s * (204 - 148));
-    b = Math.round(136 + s * (22  - 136));
-  } else {
-    const s = (t - 0.5) * 2;
-    r = Math.round(132 + s * (245 - 132));
-    g = Math.round(204 + s * (158 - 204));
-    b = Math.round(22  + s * (11  - 22));
-  }
-  const alpha = 0.15 + t * 0.45;  // 0.15 at low, 0.60 at max
-  return `rgba(${r},${g},${b},${alpha})`;
-}
-
-// Surface frost — subtle blue tint during Enceladus night.
-const FROST_OVERLAY_COLOR = 'rgba(120,180,255,0.18)';
-
-const TERRAIN_LABELS: Record<TerrainType, string> = {
-  flat: 'F', rocky: 'R', ice: 'I', crater: 'C', geyser: 'G', crevasse: '█',
-};
-
-const TERRAIN_DESCRIPTIONS: Record<TerrainType, string> = {
-  flat:     'Flat terrain — easy traversal, standard movement cost',
-  rocky:    'Rocky terrain — rough surface, higher movement cost',
-  ice:      'Ice surface — slippery, moderate movement cost',
-  crater:   'Impact crater — difficult terrain, high movement cost',
-  geyser:   'Active geyser — hazardous, may halt rover',
-  crevasse: 'Crevasse — impassable, rover cannot cross',
-};
-
-interface TooltipInfo {
-  clientX: number;
-  clientY: number;
-  gridX: number;
-  gridY: number;
-  terrain: TerrainType;
-  elevation: number;
-  hasSample: boolean;
-  isPath: boolean;
-  isTarget: boolean;
-  isHistory: boolean;
-  fog: boolean;
-  geyserActive: boolean;
-  scienceValue: number;
-  rover?: Rover;
-}
+const AXIS = 18;
 
 export function GridMap({
   environment,
   rovers = [],
   highlightPath = [],
+  paths = [],
   targetCells = [],
-  cellSize = 28,
+  cellSize: fixedCell,
+  maxCellSize = 34,
   showScienceOverlay = false,
+  showTerrainLabels = false,
+  showLegend = true,
+  roverColors,
+  onCellClick,
 }: GridMapProps) {
   const { grid } = environment;
-  const [tooltip, setTooltip] = useState<TooltipInfo | null>(null);
+  const colors = useThemeColors();
+  const wrapRef = useRef<HTMLDivElement>(null);
+  const [width, setWidth] = useState(0);
+  const [hover, setHover] = useState<Hover | null>(null);
 
-  const pathSet = useMemo(
-    () => new Set(highlightPath.map(([x, y]) => `${x},${y}`)),
-    [highlightPath],
-  );
-  const targetSet = useMemo(
-    () => new Set(targetCells.map(([x, y]) => `${x},${y}`)),
-    [targetCells],
-  );
-  const roverMap = useMemo(() => {
+  useEffect(() => {
+    if (fixedCell || !wrapRef.current) return;
+    const ro = new ResizeObserver(([e]) => setWidth(e.contentRect.width));
+    ro.observe(wrapRef.current);
+    return () => ro.disconnect();
+  }, [fixedCell]);
+
+  const cell = fixedCell ?? Math.max(10, Math.min(maxCellSize, Math.floor((width - AXIS) / grid.width) || 20));
+
+  const pathSet = useMemo(() => new Set(highlightPath.map(([x, y]) => `${x},${y}`)), [highlightPath]);
+  const targetSet = useMemo(() => new Set(targetCells.map(([x, y]) => `${x},${y}`)), [targetCells]);
+  const roverAt = useMemo(() => {
     const m: Record<string, Rover> = {};
     rovers.forEach(r => { m[`${r.x},${r.y}`] = r; });
     return m;
   }, [rovers]);
-  const historySet = useMemo(() => {
-    const s = new Set<string>();
-    rovers.forEach(r => r.path_history.forEach(([hx, hy]) => s.add(`${hx},${hy}`)));
-    return s;
-  }, [rovers]);
+  const colorOf = useCallback(
+    (r: Rover) => roverColors?.[r.id] ?? colors.rovers[Math.max(0, rovers.indexOf(r)) % 4],
+    [roverColors, colors.rovers, rovers],
+  );
 
-  const svgW = grid.width  * cellSize;
-  const svgH = grid.height * cellSize;
+  const w = grid.width * cell;
+  const h = grid.height * cell;
+  const c = (v: number) => v * cell + cell / 2;
+  const line = (pts: [number, number][]) => pts.map(([x, y]) => `${c(x)},${c(y)}`).join(' ');
 
-  const handleMouseEnter = useCallback((
-    e: React.MouseEvent,
-    x: number, y: number,
-    terrain: TerrainType,
-    elevation: number,
-    hasSample: boolean,
-    isPath: boolean,
-    isTarget: boolean,
-    isHistory: boolean,
-    rover: Rover | undefined,
-    fog: boolean,
-    geyserActive: boolean,
-    scienceValue: number,
-  ) => {
-    setTooltip({ clientX: e.clientX, clientY: e.clientY, gridX: x, gridY: y, terrain, elevation, hasSample, isPath, isTarget, isHistory, fog, geyserActive, scienceValue, rover });
-  }, []);
+  const onMove = (e: React.MouseEvent<SVGSVGElement>) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    const x = Math.floor((e.clientX - rect.left - AXIS) / cell);
+    const y = Math.floor((e.clientY - rect.top - AXIS) / cell);
+    if (x < 0 || y < 0 || x >= grid.width || y >= grid.height) { setHover(null); return; }
+    setHover({ clientX: e.clientX, clientY: e.clientY, x, y });
+  };
 
-  const handleMouseMove = useCallback((e: React.MouseEvent) => {
-    setTooltip(t => t ? { ...t, clientX: e.clientX, clientY: e.clientY } : null);
-  }, []);
+  const hoveredCell = hover ? grid.cells[hover.y]?.[hover.x] : null;
 
   return (
-    <div style={{ overflowX: 'auto', overflowY: 'auto', position: 'relative' }}>
+    <div ref={wrapRef} style={{ position: 'relative', minWidth: 0 }}>
       <svg
-        width={svgW} height={svgH}
-        style={{ display: 'block', fontFamily: 'monospace', fontSize: 10 }}
-        onMouseLeave={() => setTooltip(null)}
-        onMouseMove={handleMouseMove}
+        width={w + AXIS} height={h + AXIS}
+        style={{ display: 'block', cursor: onCellClick ? 'pointer' : 'crosshair', userSelect: 'none' }}
+        onMouseMove={onMove}
+        onMouseLeave={() => setHover(null)}
+        onClick={() => hover && onCellClick?.(hover.x, hover.y)}
+        role="img"
+        aria-label={`Terrain map, ${grid.width} by ${grid.height} cells`}
       >
-        {grid.cells.map((row, y) =>
-          row.map((cell, x) => {
-            const key    = `${x},${y}`;
-            const isPath = pathSet.has(key);
-            const isTgt  = targetSet.has(key);
-            const isHist = historySet.has(key);
-            const rover  = roverMap[key];
-            const fog    = !cell.revealed;
-            const px = x * cellSize;
-            const py = y * cellSize;
+        <defs>
+          <pattern id="fog-hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+            <line x1="0" y1="0" x2="0" y2="6" style={{ stroke: 'var(--fog-hatch)' }} strokeWidth="2" />
+          </pattern>
+          <filter id="rover-glow" x="-50%" y="-50%" width="200%" height="200%">
+            <feGaussianBlur stdDeviation="2.2" />
+          </filter>
+        </defs>
 
-            // Dynamic terrain colours
-            const isDormantGeyser = !fog && cell.terrain === 'geyser' && !cell.geyser_active;
-            const baseFill = fog ? '#0d1117'
-              : isDormantGeyser ? GEYSER_DORMANT_COLOR
-              : TERRAIN_COLORS[cell.terrain];
-            const isFrosty = !fog && environment.is_night &&
-              (cell.terrain === 'flat' || cell.terrain === 'ice');
+        {/* Axis labels */}
+        {Array.from({ length: grid.width }, (_, x) => (x % (cell < 16 ? 5 : cell < 22 ? 2 : 1) === 0) && (
+          <text key={`ax${x}`} x={AXIS + c(x)} y={12} textAnchor="middle" fontSize={9} fill={colors['text-faint']} fontFamily="var(--font-mono)">{x}</text>
+        ))}
+        {Array.from({ length: grid.height }, (_, y) => (y % (cell < 16 ? 5 : cell < 22 ? 2 : 1) === 0) && (
+          <text key={`ay${y}`} x={AXIS - 5} y={AXIS + c(y) + 3} textAnchor="end" fontSize={9} fill={colors['text-faint']} fontFamily="var(--font-mono)">{y}</text>
+        ))}
 
+        <g transform={`translate(${AXIS},${AXIS})`}>
+          <rect width={w} height={h} rx={4} style={{ fill: 'var(--fog)' }} />
+
+          {/* Terrain */}
+          {grid.cells.map((row, y) => row.map((cl, x) => {
+            const px = x * cell, py = y * cell;
+            if (!cl.revealed) {
+              return <rect key={`${x},${y}`} x={px} y={py} width={cell} height={cell} fill="url(#fog-hatch)" />;
+            }
+            const dormant = cl.terrain === 'geyser' && !cl.geyser_active;
+            const base = dormant ? GEYSER_DORMANT_COLOR : TERRAIN_COLOR[cl.terrain];
+            const frosty = environment.is_night && (cl.terrain === 'flat' || cl.terrain === 'ice');
             return (
-              <g
-                key={key}
-                style={{ cursor: 'crosshair' }}
-                onMouseEnter={e => handleMouseEnter(e, x, y, cell.terrain, cell.elevation ?? 0, cell.has_sample, isPath, isTgt, isHist, rover, fog, cell.geyser_active ?? true, cell.science_value ?? 0)}
-              >
-                {/* Base fill — fog cells render as uniform near-black */}
-                <rect x={px} y={py} width={cellSize} height={cellSize}
-                  fill={baseFill}
-                  stroke={fog ? '#111827' : '#0d1b2a'}
-                  strokeWidth={0.5} />
-
-                {/* Subtle inner border gives fogged cells a tiled texture */}
-                {fog && (
-                  <rect x={px + 1} y={py + 1} width={cellSize - 2} height={cellSize - 2}
-                    fill="none" stroke="#1a2332" strokeWidth={0.3} />
+              <g key={`${x},${y}`}>
+                <rect x={px} y={py} width={cell} height={cell} fill={shade(base, cl.elevation ?? 0)} />
+                {frosty && <rect x={px} y={py} width={cell} height={cell} fill="rgba(170,210,255,0.22)" />}
+                {showScienceOverlay && cl.science_value > 0 && (
+                  <rect x={px} y={py} width={cell} height={cell} fill={scienceOverlayColor(cl.science_value)} />
                 )}
-
-                {/* Surface frost overlay during Enceladus night */}
-                {isFrosty && (
-                  <rect x={px} y={py} width={cellSize} height={cellSize}
-                    fill={FROST_OVERLAY_COLOR} />
+                {cl.terrain === 'geyser' && cl.geyser_active && (
+                  <circle cx={px + cell / 2} cy={py + cell / 2} r={cell * 0.36} fill="none" stroke="#e9d5ff" strokeOpacity={0.55} strokeWidth={1}>
+                    <animate attributeName="r" values={`${cell * 0.18};${cell * 0.46}`} dur="2.2s" repeatCount="indefinite" />
+                    <animate attributeName="stroke-opacity" values="0.8;0" dur="2.2s" repeatCount="indefinite" />
+                  </circle>
                 )}
-
-                {/* Science value heatmap overlay — shown on revealed cells only */}
-                {showScienceOverlay && !fog && (cell.science_value ?? 0) > 0 && (
-                  <rect x={px} y={py} width={cellSize} height={cellSize}
-                    fill={scienceOverlayColor(cell.science_value ?? 0)} />
+                {cl.has_sample && (
+                  <rect x={px + cell / 2 - 2.5} y={py + cell / 2 - 2.5} width={5} height={5} transform={`rotate(45 ${px + cell / 2} ${py + cell / 2})`} fill="#f5b544" stroke="rgba(0,0,0,0.35)" strokeWidth={0.6} />
                 )}
-
-                {/* Dormant geyser indicator — small pulsing dot */}
-                {isDormantGeyser && !rover && (
-                  <circle cx={px + cellSize / 2} cy={py + cellSize / 2} r={2.5}
-                    fill="#c4b5fd" opacity={0.7} />
-                )}
-
-                {/* Revealed-only overlays */}
-                {!fog && isHist && !rover && (
-                  <rect x={px} y={py} width={cellSize} height={cellSize}
-                    fill="rgba(56, 189, 248, 0.18)" />
-                )}
-                {!fog && isPath && !rover && (
-                  <rect x={px + 4} y={py + 4} width={cellSize - 8} height={cellSize - 8}
-                    rx={3} fill="rgba(99, 210, 130, 0.35)" stroke="#4ade80" strokeWidth={1} />
-                )}
-                {!fog && cell.has_sample && !rover && (
-                  <circle cx={px + cellSize / 2} cy={py + cellSize / 2} r={3} fill="#f59e0b" />
-                )}
-                {!fog && !rover && (
-                  <text x={px + cellSize / 2} y={py + cellSize / 2 + 3}
-                    textAnchor="middle"
-                    fill={cell.terrain === 'crevasse' ? '#333' : 'rgba(255,255,255,0.3)'}
-                    fontSize={9}>
-                    {TERRAIN_LABELS[cell.terrain]}
+                {showTerrainLabels && cell >= 20 && !cl.has_sample && (
+                  <text x={px + cell / 2} y={py + cell / 2 + 3} textAnchor="middle" fontSize={8.5} fill={labelOn(cl.terrain)} fontFamily="var(--font-mono)">
+                    {TERRAIN_LABEL[cl.terrain][0]}
                   </text>
-                )}
-
-                {/* Objectives visible even in fog — known from orbital survey data */}
-                {isTgt && (
-                  <rect x={px + 2} y={py + 2} width={cellSize - 4} height={cellSize - 4}
-                    rx={3} fill="none"
-                    stroke={fog ? '#92400e' : '#f59e0b'}
-                    strokeWidth={2} strokeDasharray="4 2" />
-                )}
-
-                {/* Rover always visible */}
-                {rover && (
-                  <g>
-                    <circle cx={px + cellSize / 2} cy={py + cellSize / 2}
-                      r={cellSize / 2 - 3} fill={roverStateColor(rover.state)}
-                      stroke="#fff" strokeWidth={1.5} />
-                    <text x={px + cellSize / 2} y={py + cellSize / 2 + 4}
-                      textAnchor="middle" fill="white" fontSize={10} fontWeight="bold">
-                      R
-                    </text>
-                  </g>
                 )}
               </g>
             );
-          }),
-        )}
+          }))}
 
-        {Array.from({ length: grid.width }, (_, x) => (
-          <text key={`xl-${x}`} x={x * cellSize + cellSize / 2} y={grid.height * cellSize + 12}
-            textAnchor="middle" fill="#475569" fontSize={8}>{x}</text>
-        ))}
-        {Array.from({ length: grid.height }, (_, y) => (
-          <text key={`yl-${y}`} x={-8} y={y * cellSize + cellSize / 2 + 3}
-            textAnchor="middle" fill="#475569" fontSize={8}>{y}</text>
-        ))}
+          {/* Subtle cell grid */}
+          <g stroke="rgba(0,0,0,0.18)" strokeWidth={0.5}>
+            {Array.from({ length: grid.width - 1 }, (_, i) => <line key={`gx${i}`} x1={(i + 1) * cell} y1={0} x2={(i + 1) * cell} y2={h} />)}
+            {Array.from({ length: grid.height - 1 }, (_, i) => <line key={`gy${i}`} x1={0} y1={(i + 1) * cell} x2={w} y2={(i + 1) * cell} />)}
+          </g>
+
+          {/* Traversed tracks */}
+          {rovers.map(r => r.path_history.length > 1 && (
+            <polyline key={`trk-${r.id}`} points={line(r.path_history)} fill="none"
+              stroke={colorOf(r)} strokeOpacity={0.45} strokeWidth={Math.max(2, cell * 0.16)} strokeLinecap="round" strokeLinejoin="round" />
+          ))}
+
+          {/* Planned routes */}
+          {paths.map(p => p.points.length > 1 && (
+            <g key={`plan-${p.key}`}>
+              <polyline points={line(p.points)} fill="none" stroke="rgba(0,0,0,0.45)" strokeWidth={3.5} strokeLinecap="round" strokeLinejoin="round" />
+              <polyline points={line(p.points)} fill="none" stroke={p.color} strokeWidth={1.8} strokeDasharray="5 4" strokeLinecap="round" strokeLinejoin="round">
+                <animate attributeName="stroke-dashoffset" from="18" to="0" dur="1.2s" repeatCount="indefinite" />
+              </polyline>
+            </g>
+          ))}
+
+          {/* Objectives: known from orbital survey, visible through fog */}
+          {targetCells.map(([x, y], i) => {
+            const fog = !grid.cells[y]?.[x]?.revealed;
+            const s = cell * 0.78, o = (cell - s) / 2;
+            return (
+              <g key={`tgt-${i}`}>
+                <rect x={x * cell + o} y={y * cell + o} width={s} height={s} rx={3} fill="none"
+                  stroke={fog ? '#b98a2e' : '#f5b544'} strokeWidth={1.6} strokeDasharray="3 2" />
+                {cell >= 18 && (
+                  <text x={x * cell + cell - 3} y={y * cell + 9} textAnchor="end" fontSize={8} fontWeight={700} fill="#f5b544" fontFamily="var(--font-mono)">{i + 1}</text>
+                )}
+              </g>
+            );
+          })}
+
+          {/* Rovers */}
+          {rovers.map((r, i) => {
+            const col = colorOf(r);
+            const st = toneVar(ROVER_STATE_TONE[r.state] ?? 'neutral');
+            const rr = Math.max(5, cell * 0.36);
+            return (
+              <g key={`rv-${r.id}`} transform={`translate(${c(r.x)},${c(r.y)})`} style={{ transition: 'transform 300ms ease' }}>
+                <circle r={rr + 3} fill={col} opacity={0.45} filter="url(#rover-glow)" />
+                <circle r={rr} fill={colors['bg-elev']} stroke={col} strokeWidth={2.2} />
+                <circle r={rr * 0.42} style={{ fill: st }} />
+                {cell >= 22 && (
+                  <text y={-rr - 4} textAnchor="middle" fontSize={9} fontWeight={700} fill={col} fontFamily="var(--font-mono)"
+                    paintOrder="stroke" stroke={colors['bg-elev']} strokeWidth={3}>
+                    R{i + 1}
+                  </text>
+                )}
+              </g>
+            );
+          })}
+
+          {hover && (
+            <rect x={hover.x * cell} y={hover.y * cell} width={cell} height={cell} fill="none" stroke={colors.accent} strokeWidth={1.5} pointerEvents="none" />
+          )}
+        </g>
       </svg>
 
-      {/* Hover tooltip */}
-      {tooltip && (
-        <div style={{
-          position: 'fixed',
-          left: tooltip.clientX + 14,
-          top: tooltip.clientY + 14,
-          background: '#0f172a',
-          border: '1px solid #1e3a5f',
-          borderRadius: 8,
-          padding: '8px 12px',
-          fontSize: 12,
-          color: '#e2e8f0',
-          pointerEvents: 'none',
-          zIndex: 9999,
-          minWidth: 180,
-          maxWidth: 240,
-          boxShadow: '0 4px 16px rgba(0,0,0,0.5)',
-        }}>
-          <div style={{ fontWeight: 700, marginBottom: 4, color: '#38bdf8' }}>
-            ({tooltip.gridX}, {tooltip.gridY})
-          </div>
-
-          {tooltip.fog && !tooltip.rover ? (
-            <>
-              <div style={{ color: '#475569', fontSize: 11, fontStyle: 'italic', marginBottom: 4 }}>
-                Unknown territory — deploy a rover to reveal
-              </div>
-              {tooltip.isTarget && <Tag color="#92400e">objective (uncharted)</Tag>}
-            </>
-          ) : (
-            <>
-              {tooltip.rover && (
-                <div style={{ marginBottom: 6, paddingBottom: 6, borderBottom: '1px solid #1e293b' }}>
-                  <div style={{ fontWeight: 600, color: roverStateColor(tooltip.rover.state) }}>
-                    {tooltip.rover.name}
-                  </div>
-                  <div style={{ color: '#94a3b8', fontSize: 11 }}>
-                    State: {tooltip.rover.state.replace('_', ' ')} · Battery: {tooltip.rover.battery_pct.toFixed(1)}%
-                  </div>
-                  <div style={{ color: '#94a3b8', fontSize: 11 }}>
-                    Steps: {tooltip.rover.steps_taken} · Samples: {tooltip.rover.samples_collected}
-                  </div>
-                </div>
-              )}
-
-              <div style={{ color: '#94a3b8', fontSize: 11, marginBottom: 2 }}>
-                Terrain: <span style={{ color: '#e2e8f0', fontWeight: 600 }}>{tooltip.terrain}</span>
-              </div>
-              {tooltip.elevation !== 0 && (
-                <div style={{ color: '#94a3b8', fontSize: 11, marginBottom: 2 }}>
-                  Elevation: <span style={{ color: '#e2e8f0' }}>{tooltip.elevation.toFixed(2)}</span>
-                  <span style={{ color: '#64748b' }}> ({tooltip.elevation > 0 ? 'ridge' : 'depression'})</span>
-                </div>
-              )}
-              <div style={{ color: '#64748b', fontSize: 10, marginBottom: 4 }}>
-                {TERRAIN_DESCRIPTIONS[tooltip.terrain]}
-              </div>
-
-              {tooltip.terrain === 'geyser' && (
-                <div style={{ fontSize: 10, color: tooltip.geyserActive ? '#c084fc' : '#86efac', marginBottom: 4 }}>
-                  {tooltip.geyserActive
-                    ? '🌋 Erupting — hazardous traversal'
-                    : '💤 Dormant — safe, high science value'}
-                </div>
-              )}
-              {tooltip.scienceValue > 0 && (
-                <div style={{ fontSize: 10, color: '#fbbf24', marginBottom: 4 }}>
-                  Science value:{' '}
-                  <span style={{ fontWeight: 700 }}>{tooltip.scienceValue.toFixed(1)}</span>
-                  <span style={{ color: '#64748b' }}> / 10</span>
-                </div>
-              )}
-              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 4 }}>
-                {tooltip.hasSample && <Tag color="#f59e0b">sample</Tag>}
-                {tooltip.isTarget && <Tag color="#f59e0b">objective</Tag>}
-                {tooltip.isPath && <Tag color="#4ade80">planned path</Tag>}
-                {tooltip.isHistory && !tooltip.rover && <Tag color="#38bdf8">traversed</Tag>}
-                {environment.is_night && (tooltip.terrain === 'flat' || tooltip.terrain === 'ice') && (
-                  <Tag color="#93c5fd">frost active</Tag>
-                )}
-              </div>
-            </>
-          )}
+      {hover && hoveredCell && (
+        <div className="hovercard" style={{ left: hover.clientX + 16, top: hover.clientY + 16 }}>
+          <CellDetails
+            x={hover.x} y={hover.y}
+            terrain={hoveredCell.terrain}
+            revealed={hoveredCell.revealed}
+            elevation={hoveredCell.elevation ?? 0}
+            geyserActive={hoveredCell.geyser_active}
+            science={hoveredCell.science_value ?? 0}
+            sample={hoveredCell.has_sample}
+            isTarget={targetSet.has(`${hover.x},${hover.y}`)}
+            isPath={pathSet.has(`${hover.x},${hover.y}`)}
+            night={environment.is_night}
+            rover={roverAt[`${hover.x},${hover.y}`]}
+            roverColor={roverAt[`${hover.x},${hover.y}`] ? colorOf(roverAt[`${hover.x},${hover.y}`]) : undefined}
+          />
         </div>
       )}
 
-      {/* Legend */}
-      <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginTop: 8, fontSize: 11, color: 'var(--text-muted)' }}>
-        {(Object.entries(TERRAIN_COLORS) as [TerrainType, string][]).map(([t, c]) => (
-          <span key={t} style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-            <span style={{ width: 12, height: 12, background: c, border: '1px solid #333', display: 'inline-block' }} />
-            {t}
-          </span>
-        ))}
-        <span style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-          <span style={{ width: 12, height: 12, background: GEYSER_DORMANT_COLOR, border: '1px solid #333', display: 'inline-block' }} />
-          geyser (dormant)
-        </span>
-        <span style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-          <span style={{ width: 12, height: 12, background: 'rgba(99,210,130,0.35)', border: '1px solid #4ade80', display: 'inline-block' }} />
-          planned path
-        </span>
-        <span style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-          <span style={{ width: 12, height: 12, background: 'rgba(56,189,248,0.18)', border: '1px solid #38bdf8', display: 'inline-block' }} />
-          traversed
-        </span>
-        <span style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-          <span style={{ width: 12, height: 12, border: '2px dashed #f59e0b', display: 'inline-block' }} />
-          objective
-        </span>
-        {environment.is_night && (
-          <span style={{
-            display: 'flex', alignItems: 'center', gap: 4,
-            background: 'rgba(120,180,255,0.15)', border: '1px solid rgba(120,180,255,0.4)',
-            borderRadius: 4, padding: '1px 6px', color: '#93c5fd', fontWeight: 600,
-          }}>
-            🌙 Night frost active — movement costs ↑
-          </span>
-        )}
-        {showScienceOverlay && (
-          <span style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-            <span style={{
-              width: 40, height: 12, display: 'inline-block', borderRadius: 2,
-              background: 'linear-gradient(to right, rgba(13,148,136,0.6), rgba(132,204,22,0.6), rgba(245,158,11,0.75))',
-              border: '1px solid #44444466',
-            }} />
-            science value (low → high)
-          </span>
-        )}
-      </div>
+      {showLegend && <MapLegend night={environment.is_night} science={showScienceOverlay} />}
     </div>
   );
 }
 
-function Tag({ color, children }: { color: string; children: React.ReactNode }) {
+function CellDetails(p: {
+  x: number; y: number; terrain: TerrainType; revealed: boolean; elevation: number; geyserActive: boolean;
+  science: number; sample: boolean; isTarget: boolean; isPath: boolean; night: boolean; rover?: Rover; roverColor?: string;
+}) {
+  const tags: ReactNode[] = [];
+  if (p.sample) tags.push(<Badge key="s" tone="warn">sample</Badge>);
+  if (p.isTarget) tags.push(<Badge key="t" tone="warn">objective</Badge>);
+  if (p.isPath) tags.push(<Badge key="p" tone="ok">planned</Badge>);
+  if (p.night && (p.terrain === 'flat' || p.terrain === 'ice')) tags.push(<Badge key="f" tone="info" icon={Snowflake}>frost</Badge>);
+
   return (
-    <span style={{
-      background: color + '22',
-      color,
-      border: `1px solid ${color}55`,
-      borderRadius: 4,
-      padding: '1px 6px',
-      fontSize: 10,
-      fontWeight: 600,
-    }}>
-      {children}
-    </span>
+    <>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 6 }}>
+        <span className="mono" style={{ fontWeight: 700, color: 'var(--accent)' }}>({p.x}, {p.y})</span>
+        {p.revealed && <span className="sec" style={{ fontWeight: 600 }}>{TERRAIN_LABEL[p.terrain]}</span>}
+      </div>
+      {p.rover && (
+        <div style={{ paddingBottom: 6, marginBottom: 6, borderBottom: '1px solid var(--border)' }}>
+          <div style={{ fontWeight: 650, color: p.roverColor }}>{p.rover.name}</div>
+          <div className="muted" style={{ fontSize: 11 }}>
+            {humanize(p.rover.state)} · <span style={{ color: toneVar(batteryTone(p.rover.battery_pct)) }}>{p.rover.battery_pct.toFixed(1)}%</span> · {p.rover.samples_collected} samples
+          </div>
+        </div>
+      )}
+      {!p.revealed ? (
+        <div className="muted" style={{ fontSize: 11, fontStyle: 'italic' }}>Uncharted. Deploy a rover nearby to reveal it.</div>
+      ) : (
+        <>
+          <div className="muted" style={{ fontSize: 11 }}>{TERRAIN_DESCRIPTION[p.terrain]}</div>
+          <div className="mono sec" style={{ fontSize: 10.5, marginTop: 4 }}>
+            elev {p.elevation >= 0 ? '+' : ''}{p.elevation.toFixed(2)}
+            {p.science > 0 && <> · science <span style={{ color: 'var(--c-warn)', fontWeight: 700 }}>{p.science.toFixed(1)}</span>/10</>}
+          </div>
+          {p.terrain === 'geyser' && (
+            <div style={{ fontSize: 11, marginTop: 4, color: p.geyserActive ? 'var(--c-violet)' : 'var(--c-ok)' }}>
+              {p.geyserActive ? 'Erupting: hazardous traversal' : 'Dormant: safe, high science value'}
+            </div>
+          )}
+        </>
+      )}
+      {tags.length > 0 && <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', marginTop: 6 }}>{tags}</div>}
+    </>
   );
 }
 
-function roverStateColor(state: string): string {
-  switch (state) {
-    case 'idle':      return '#22c55e';
-    case 'moving':    return '#3b82f6';
-    case 'sampling':  return '#f59e0b';
-    case 'charging':  return '#a855f7';
-    case 'stuck':     return '#ef4444';
-    case 'comm_lost': return '#f97316';
-    case 'error':     return '#dc2626';
-    case 'safe_mode': return '#06b6d4';  // cyan — standby / waiting for ground contact
-    default:          return '#6b7280';
-  }
+export function MapLegend({ night, science }: { night?: boolean; science?: boolean }) {
+  return (
+    <div className="legend" style={{ marginTop: 10 }}>
+      {(Object.keys(TERRAIN_COLOR) as TerrainType[]).map(t => (
+        <span key={t} className="legend-item"><span className="swatch" style={{ background: TERRAIN_COLOR[t] }} />{TERRAIN_LABEL[t]}</span>
+      ))}
+      <span className="legend-item"><span className="swatch" style={{ background: GEYSER_DORMANT_COLOR }} />Dormant geyser</span>
+      <span className="legend-item"><span className="swatch" style={{ background: '#f5b544', transform: 'rotate(45deg) scale(0.6)' }} />Sample</span>
+      <span className="legend-item"><span className="swatch" style={{ border: '1.5px dashed #f5b544', background: 'transparent' }} />Objective</span>
+      <span className="legend-item"><span className="swatch" style={{ background: 'repeating-linear-gradient(45deg, var(--fog) 0 3px, color-mix(in srgb, var(--fog) 80%, var(--text)) 3px 5px)' }} />Uncharted</span>
+      {night && <span className="legend-item" style={{ color: 'var(--c-info)' }}><Moon size={12} /> Night frost: movement cost ↑</span>}
+      {science && (
+        <span className="legend-item">
+          <span className="swatch" style={{ width: 40, background: 'linear-gradient(90deg, rgba(13,148,136,.7), rgba(132,204,22,.7), rgba(245,158,11,.85))' }} />
+          Science value
+        </span>
+      )}
+      <span className="legend-item"><Flame size={12} style={{ color: TERRAIN_COLOR.geyser }} /> Rings = active eruption</span>
+    </div>
+  );
 }
