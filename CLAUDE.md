@@ -112,6 +112,7 @@ Never run backend commands outside the `backend/` directory — `uv` resolves th
 - Build UI from `src/components/ui/primitives.tsx` (`Button`, `Badge`, `Panel`, `Section`, `Field`, `Segmented`, `Meter`, `Stat`, `EmptyState`, …) and the CSS classes beside them. Libraries that need literal colours (Recharts, WebGL) read them via `useThemeColors()`.
 - Icons come from `lucide-react`; no emoji in the UI.
 - User feedback goes through `toast()` from `src/store/uiStore.ts`; new page actions should also be registered as command-palette commands (`registerCommands`) and, where useful, given a shortcut listed in `components/shell/ShortcutsHelp.tsx`.
+- 3D code lives in `src/components/three/`; terrain shape and placement must go through `TerrainField` (`heightAt`, `cellToWorld`) so everything stays on the surface. Avoid GLSL reserved words (`active`, `input`, `output`, …) as identifiers.
 - Mission workspace code lives in `src/pages/mission/` — one file per tab in `tabs/`; keep `MissionView.tsx` for data and actions only.
 - Verify every UI change in **both** themes before considering it done.
 
@@ -184,7 +185,7 @@ All V1–V4 features are shipped. The system runs as a single FastAPI process wi
 - **Physics** — elevation map per environment, slope-adjusted movement cost, temperature-aware anomaly probability
 - **Explainability** — structured logs + Claude API streaming SSE (`ANTHROPIC_API_KEY` optional)
 - **Frontend shell** — navigation rail + status bar (uplink countdown, DSN link, UTC clock), ⌘K command palette, `?` shortcuts overlay, toasts; dark / light / system themes from shared design tokens
-- **Frontend tabs** (mission workspace, `?tab=` in URL, keys `1`–`7`) — Map (hill-shaded 2D SVG, route lines, tracks, science overlay) · 3D (React Three Fiber) · Telemetry (filter by rover/type, paginated 50/page, up to 2 000 events) · Charts (per-rover stats + battery area chart) · Timeline (playback with uplink bands) · Explain (step table + Claude SSE analysis side by side) · Anomalies (full history, sort + filter); resizable side panel with rover cards, active anomalies and objectives
+- **Frontend tabs** (mission workspace, `?tab=` in URL, keys `1`–`7`) — Map (hill-shaded 2D SVG, route lines, tracks, science overlay) · 3D (React Three Fiber heightfield scene with Saturn sky, plumes, fog of war, camera presets) · Telemetry (filter by rover/type, paginated 50/page, up to 2 000 events) · Charts (per-rover stats + battery area chart) · Timeline (playback with uplink bands) · Explain (step table + Claude SSE analysis side by side) · Anomalies (full history, sort + filter); resizable side panel with rover cards, active anomalies and objectives
 
 ### V1 constraints still in force
 - All services (now 6: mission, planning, simulation, telemetry, explainability, comm) run in **one FastAPI process**. Do not split into microservices without discussion.
@@ -205,8 +206,8 @@ All V1–V4 features are shipped. The system runs as a single FastAPI process wi
 ### V6 — UI/UX and 3D overhaul (in progress)
 Staged; stop after each stage for the user to test, then commit and push to `main` only when the user says so. Full list in `docs/development.md` → Roadmap → V6.
 1. ~~Design system and layout~~ (done) — tokens, primitives, shell, command palette, shortcuts, toasts, mission workspace split, 2D map and planner redesign
-2. 3D terrain and atmosphere — heightfield terrain, Saturn/starfield sky, day/night lighting, geyser plumes, volumetric fog of war, draped routes and science heatmap
-3. 3D rover and camera modes — procedural rocker-bogie rover animated from telemetry, tracks, orbit/chase/mast cameras with HUD, click-to-target, 3D anomaly markers, 3D timeline scrubbing, quality presets for Apple Silicon
+2. ~~3D terrain and atmosphere~~ (done) — `components/three/`: heightfield terrain, Saturn/starfield sky, day/night lighting with Saturnshine, geyser plumes, shader fog of war, draped routes, beacons and science heatmap, camera presets
+3. 3D rover and camera modes — procedural rocker-bogie rover animated from telemetry (replaces interim `RoverMarkers` in `three/Overlays.tsx`), tracks, chase/mast cameras with HUD, click-to-target, 3D anomaly markers, 3D timeline scrubbing, quality presets for Apple Silicon
 
 ### V5 (to be implemented)
 Remaining Features Backlog items, in priority order — none started. Full descriptions in README.md → Roadmap → V5 and → Features Backlog; rationale in README.md → V5 Priority Summary.

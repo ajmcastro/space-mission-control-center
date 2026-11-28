@@ -48,7 +48,7 @@ The interface is designed as an operations console: realistic and data-dense, wi
 - **Global status bar** — live uplink-window countdown, DSN link health, UTC clock and the command palette are always visible.
 - **Mission workspace** — mission header with actions, a full-height tabbed view (Map, 3D, Telemetry, Charts, Timeline, Explain, Anomalies) and a resizable, collapsible side panel with rover cards, active anomalies and objectives. The active tab is part of the URL (`?tab=3d`), so views can be bookmarked and shared.
 - **Command palette (⌘K)** — jump to any mission, switch tabs, deploy rovers, plan or execute routes, toggle the theme.
-- **Keyboard shortcuts** — press `?` for the full list (`1`–`7` switch tabs, `\` toggles the side panel, `S` toggles the science overlay, `G D` / `G P` navigate, `⇧L` toggles the theme, `Space` / `←` `→` drive timeline playback).
+- **Keyboard shortcuts** — press `?` for the full list (`1`–`7` switch tabs, `O` / `T` / `V` switch 3D cameras, `\` toggles the side panel, `S` toggles the science overlay, `G D` / `G P` navigate, `⇧L` toggles the theme, `Space` / `←` `→` drive timeline playback).
 - **Notifications** — toasts for new anomalies, rovers entering safe mode, completed objectives, mission completion and commands queued behind a closed uplink window.
 
 ### Dashboard
@@ -99,12 +99,24 @@ Replay recorded rover movement step by step, with uplink-window bands under the 
   <img src="images/05.MissionTimelinePlayBack.png" alt="Mission timeline playback" width="950">
 </p>
 
-### 3D Mission Plan
+### 3D Surface View
 
-Three.js and React Three Fiber render the terrain and rover positions in 3D.
+A real-time Three.js / React Three Fiber scene of the operating area:
+
+- **Continuous terrain** — a smoothed heightfield built from the simulation's elevation map, with terrain-specific relief (crevasse trenches, crater bowls with rims, vent mounds, rubble fields) and blended, frost-aware surface materials.
+- **Enceladus sky** — no atmosphere, so the sky stays black with stars; the Sun skims the horizon casting long shadows, and Saturn with its rings hangs low on the horizon. At local night Saturn is near full phase and lights the ice with Saturnshine.
+- **Live geology** — particle plumes over erupting geysers, faint vapour over dormant vents.
+- **Fog of war** — drifting cloud banks over uncharted ground that thin out as rovers reveal terrain.
+- **Overlays** — animated per-rover route ribbons and tracks draped on the surface, objective beacons, sample crystals and a draped science heatmap; hover any point for cell details.
+- **Cameras** — Overview, Top-down and Horizon presets with smooth transitions (`O`, `T`, `V`), layer toggles (`R`, `H`, `F`).
 
 <p align="center">
-  <img src="images/06.Mission3DPlan.png" alt="3D mission plan" width="950">
+  <img src="images/06.Mission3DPlan.png" alt="3D surface overview" width="950">
+</p>
+
+<p align="center">
+  <img src="images/11.Mission3DHorizon.png" alt="3D horizon view with Saturn" width="470">
+  <img src="images/12.Mission3DScience.png" alt="3D science heatmap" width="470">
 </p>
 
 ### Anomaly History
@@ -136,6 +148,8 @@ The full command sequence with per-step rationale and battery cost, side by side
   <img src="images/light/03.MissionMap.png" alt="Mission map in light theme" width="470">
   <img src="images/light/09.MissionCharts.png" alt="Charts in light theme" width="470">
   <img src="images/light/02.MissionPlanner.png" alt="Mission planner in light theme" width="470">
+  <img src="images/light/06.Mission3DPlan.png" alt="3D view in light theme" width="470">
+  <img src="images/light/11.Mission3DHorizon.png" alt="3D horizon view in light theme" width="470">
 </p>
 
 Light-theme versions of every screen are in [`images/light/`](images/light/).
@@ -665,7 +679,8 @@ space-mission-control-center/
 │   │   ├── components/
 │   │   │   ├── ui/          design-system primitives (Button, Badge, Panel, Meter…)
 │   │   │   ├── shell/       app shell, command palette, toasts, shortcuts help
-│   │   │   └── …            GridMap, TerrainCanvas (3D), TimelinePlayer, charts
+│   │   │   ├── three/       3D scene: heightfield terrain, sky, plumes, fog, overlays
+│   │   │   └── …            GridMap, TimelinePlayer, charts
 │   │   ├── pages/
 │   │   │   ├── Dashboard.tsx, MissionPlanner.tsx
 │   │   │   └── mission/     mission workspace, side panel, one file per tab

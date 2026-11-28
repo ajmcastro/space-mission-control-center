@@ -149,6 +149,22 @@ All colour comes from CSS custom properties defined per theme in `src/styles/glo
 - `components/shell/Toaster.tsx` — toast stack; call `toast({...})` from `store/uiStore.ts` anywhere, including mutation callbacks.
 - `hooks/useHotkeys.ts` — global shortcuts; plain keys are ignored while typing in form fields.
 
+### 3D scene
+
+`components/three/` renders the 3D tab (lazy-loaded through `components/TerrainCanvas.tsx` so Three.js ships in its own chunk):
+
+| File | Responsibility |
+|---|---|
+| `heightfield.ts` | `createTerrainField(grid)` — continuous height function from cell elevations plus per-terrain relief and procedural noise; surroundings beyond the grid; `buildSurface` / `paintTerrain` (blended vertex colours, night frost, darkened uncharted ground); `drapePath` for surface-following lines. Cell `(x, y)` sits at world `(x − W/2 + 0.5, h, y − H/2 + 0.5)`, matching the 2D map orientation. |
+| `Terrain.tsx` | Terrain mesh (geometry rebuilt only when terrain shape changes; colours repainted when fog, vents or night change), tileable bump texture, operating-area boundary, pointer → cell picking |
+| `Sky.tsx` | Black sky, stars, procedural Saturn and rings, Sun with shadows, Saturnshine and hemisphere fill, eased day/night transitions |
+| `Geysers.tsx` | GPU particle plumes (one draw call) for active and dormant vents |
+| `FogOfWar.tsx` | Two shader cloud shells over uncharted cells, driven by a per-cell reveal mask texture |
+| `Overlays.tsx` | Science heatmap drape, animated route ribbons and tracks, objective beacons, instanced samples, rover markers, hover cursor |
+| `TerrainScene.tsx` | Canvas, camera presets and orbit controls, layer toggles, HUD and hover card |
+
+Shaders share the GLSL noise in `noise.ts`. The scene uses a fixed bright rover palette in both UI themes because it is always lit like space.
+
 ### Mission workspace
 
 `pages/mission/MissionView.tsx` owns data fetching and actions; presentation is split into `MissionHeader`, `SidePanel` (rover cards with plan controls, active anomalies, objectives) and one component per tab in `pages/mission/tabs/`. The active tab is stored in the URL (`?tab=`). `useMissionNotifications` turns new anomalies, safe-mode entries and completed objectives into toasts, and `useAnomalyActions` wraps anomaly resolution through the uplink gate.

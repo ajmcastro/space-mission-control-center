@@ -18,7 +18,18 @@ export const SHORTCUTS: { group: string; items: { keys: string[]; label: string 
     items: [
       { keys: ['1', '–', '7'], label: 'Switch tab (Map, 3D, Telemetry, Charts, Timeline, Explain, Anomalies)' },
       { keys: ['\\'], label: 'Show / hide the side panel' },
-      { keys: ['S'], label: 'Toggle science overlay' },
+      { keys: ['S'], label: 'Toggle science overlay (2D map)' },
+    ],
+  },
+  {
+    group: '3D view',
+    items: [
+      { keys: ['O'], label: 'Overview camera' },
+      { keys: ['T'], label: 'Top-down camera' },
+      { keys: ['V'], label: 'Horizon camera (looking towards Saturn)' },
+      { keys: ['R'], label: 'Toggle routes and tracks' },
+      { keys: ['H'], label: 'Toggle science heatmap' },
+      { keys: ['F'], label: 'Toggle fog of war' },
     ],
   },
 ];

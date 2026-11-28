@@ -246,7 +246,7 @@ export function GridMap({
   );
 }
 
-function CellDetails(p: {
+export function CellDetails(p: {
   x: number; y: number; terrain: TerrainType; revealed: boolean; elevation: number; geyserActive: boolean;
   science: number; sample: boolean; isTarget: boolean; isPath: boolean; night: boolean; rover?: Rover; roverColor?: string;
 }) {

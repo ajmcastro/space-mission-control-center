@@ -1,23 +1,29 @@
 import React, { Suspense } from 'react';
 import { Box } from 'lucide-react';
 import { EmptyState, Skeleton } from '@/components/ui/primitives';
-import type { Environment, Rover } from '@/types';
+import type { MapPath } from '@/components/GridMap';
+import type { Environment, Objective, Rover } from '@/types';
+
+const SCENE_ROVER_COLORS = ['#5cc8ff', '#3ddc97', '#fb923c', '#f472b6'];
 
 const TerrainCanvas = React.lazy(() =>
   import('@/components/TerrainCanvas').then(m => ({ default: m.TerrainCanvas })),
 );
 
-export function ThreeDTab({ env, rovers, allWaypoints, targetCells }: {
+export function ThreeDTab({ env, rovers, paths, objectives }: {
   env: Environment | undefined;
   rovers: Rover[];
-  allWaypoints: [number, number][];
-  targetCells: [number, number][];
+  paths: MapPath[];
+  objectives: Objective[];
 }) {
+  // The scene is always lit like space, so routes use the bright palette in either UI theme.
+  const sceneColors = Object.fromEntries(rovers.map((r, i) => [r.id, SCENE_ROVER_COLORS[i % 4]]));
+  const scenePaths = paths.map(p => ({ ...p, color: sceneColors[p.key] ?? p.color }));
   if (!env) return <div style={{ padding: 16 }}><Skeleton height="100%" /></div>;
   return (
     <div style={{ height: '100%', minHeight: 520, position: 'relative' }}>
       <Suspense fallback={<EmptyState icon={Box} title="Loading 3D renderer…" />}>
-        <TerrainCanvas environment={env} rovers={rovers} highlightPath={allWaypoints} targetCells={targetCells} />
+        <TerrainCanvas environment={env} rovers={rovers} paths={scenePaths} objectives={objectives} roverColors={sceneColors} />
       </Suspense>
     </div>
   );
