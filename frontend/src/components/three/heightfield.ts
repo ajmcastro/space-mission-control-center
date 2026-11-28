@@ -131,8 +131,8 @@ export function buildSurface(field: TerrainField, x0: number, x1: number, z0: nu
   return geo;
 }
 
-export function buildTerrainGeometry(field: TerrainField): THREE.BufferGeometry {
-  const geo = buildSurface(field, -field.spanX / 2, field.spanX / 2, -field.spanZ / 2, field.spanZ / 2);
+export function buildTerrainGeometry(field: TerrainField, maxSegments = 330): THREE.BufferGeometry {
+  const geo = buildSurface(field, -field.spanX / 2, field.spanX / 2, -field.spanZ / 2, field.spanZ / 2, 0, resolution(field, maxSegments));
   geo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(geo.attributes.position.count * 3), 3));
   return geo;
 }

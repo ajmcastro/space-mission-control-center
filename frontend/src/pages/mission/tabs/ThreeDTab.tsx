@@ -2,7 +2,7 @@ import React, { Suspense } from 'react';
 import { Box } from 'lucide-react';
 import { EmptyState, Skeleton } from '@/components/ui/primitives';
 import type { MapPath } from '@/components/GridMap';
-import type { Environment, Objective, Rover } from '@/types';
+import type { Anomaly, Environment, Objective, Rover } from '@/types';
 
 const SCENE_ROVER_COLORS = ['#5cc8ff', '#3ddc97', '#fb923c', '#f472b6'];
 
@@ -10,11 +10,14 @@ const TerrainCanvas = React.lazy(() =>
   import('@/components/TerrainCanvas').then(m => ({ default: m.TerrainCanvas })),
 );
 
-export function ThreeDTab({ env, rovers, paths, objectives }: {
+export function ThreeDTab({ missionId, env, rovers, paths, objectives, anomalies, onResolveAnomaly }: {
+  missionId: string;
   env: Environment | undefined;
   rovers: Rover[];
   paths: MapPath[];
   objectives: Objective[];
+  anomalies: Anomaly[];
+  onResolveAnomaly: (id: string) => void;
 }) {
   // The scene is always lit like space, so routes use the bright palette in either UI theme.
   const sceneColors = Object.fromEntries(rovers.map((r, i) => [r.id, SCENE_ROVER_COLORS[i % 4]]));
@@ -23,7 +26,8 @@ export function ThreeDTab({ env, rovers, paths, objectives }: {
   return (
     <div style={{ height: '100%', minHeight: 520, position: 'relative' }}>
       <Suspense fallback={<EmptyState icon={Box} title="Loading 3D renderer…" />}>
-        <TerrainCanvas environment={env} rovers={rovers} paths={scenePaths} objectives={objectives} roverColors={sceneColors} />
+        <TerrainCanvas missionId={missionId} environment={env} rovers={rovers} paths={scenePaths} objectives={objectives}
+          roverColors={sceneColors} anomalies={anomalies} onResolveAnomaly={onResolveAnomaly} />
       </Suspense>
     </div>
   );

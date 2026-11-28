@@ -4,6 +4,7 @@ import type { ThreeEvent } from '@react-three/fiber';
 import { Line } from '@react-three/drei';
 import type { Grid } from '@/types';
 import { buildTerrainGeometry, paintSignature, paintTerrain, type TerrainField } from './heightfield';
+import { useQuality } from './quality';
 
 /** Value noise on a lattice that wraps every `period` cells, so the texture tiles seamlessly. */
 function periodicNoise(x: number, y: number, period: number, seed: number): number {
@@ -46,16 +47,18 @@ function makeGrainTexture(): THREE.Texture {
 
 let grain: THREE.Texture | null = null;
 
-export function Terrain({ field, grid, isNight, shapeKey, onHoverCell, onLeave }: {
+export function Terrain({ field, grid, isNight, shapeKey, onHoverCell, onLeave, onPick }: {
   field: TerrainField;
   grid: Grid;
   isNight: boolean;
   shapeKey: string;
   onHoverCell: (cell: [number, number] | null, clientX: number, clientY: number) => void;
   onLeave: () => void;
+  onPick?: (cell: [number, number]) => void;
 }) {
   // Geometry depends only on terrain shape; it is rebuilt when fractures or vents change it.
-  const geometry = useMemo(() => buildTerrainGeometry(field), [shapeKey]);
+  const { terrainSegments } = useQuality();
+  const geometry = useMemo(() => buildTerrainGeometry(field, terrainSegments), [shapeKey, terrainSegments]);
   useEffect(() => () => geometry.dispose(), [geometry]);
 
   const paintKey = paintSignature(grid, isNight);
@@ -97,7 +100,16 @@ export function Terrain({ field, grid, isNight, shapeKey, onHoverCell, onLeave }
 
   return (
     <group>
-      <mesh geometry={geometry} material={material} receiveShadow castShadow onPointerMove={move} onPointerOut={onLeave} />
+      <mesh
+        geometry={geometry} material={material} receiveShadow castShadow
+        onPointerMove={move} onPointerOut={onLeave}
+        onClick={e => {
+          // Ignore the click that ends an orbit drag.
+          if (!onPick || e.delta > 4) return;
+          const cell = field.worldToCell(e.point.x, e.point.z);
+          if (cell) { e.stopPropagation(); onPick(cell); }
+        }}
+      />
       <Line points={boundary} color="#7cc7ff" lineWidth={1.2} transparent opacity={0.35} dashed dashSize={0.6} gapSize={0.4} />
     </group>
   );

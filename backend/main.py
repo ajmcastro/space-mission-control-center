@@ -41,7 +41,7 @@ async def _telemetry_ws_listener(bus: EventBus) -> None:
             })
 
 
-async def _event_persist_listener(bus: EventBus) -> None:
+async def _event_persist_listener(bus: EventBus, inflight: set[asyncio.Task]) -> None:
     """
     Persist key bus events to the telemetry DB so they appear in the REST endpoint.
 
@@ -51,6 +51,10 @@ async def _event_persist_listener(bus: EventBus) -> None:
 
     TELEMETRY_EMITTED and CELLS_REVEALED are intentionally skipped (already
     persisted by the executor and too noisy respectively).
+
+    Each write runs as its own task tracked in `inflight` and is shielded, so
+    cancelling the listener at shutdown never interrupts a DB write half-way
+    (a forced connection close mid-write can hang the event loop's teardown).
     """
     from core.events.types import EventType
     from core.models.telemetry import TelemetryEvent, TelemetryType
@@ -88,6 +92,14 @@ async def _event_persist_listener(bus: EventBus) -> None:
     repo = TelemetryRepository()
     streams = [settings.telemetry_stream, settings.anomaly_stream, settings.mission_stream]
 
+    async def _persist(telem: TelemetryEvent, event_type: str) -> None:
+        try:
+            async with AsyncSessionLocal() as session:
+                await repo.append(session, telem)
+                await session.commit()
+        except Exception as exc:
+            log.warning("event_persist_failed", event_type=event_type, error=str(exc))
+
     async def _listen(stream: str) -> None:
         async for event in bus.subscribe(stream, group="persist", consumer="persist"):
             if event.type in _SKIP:
@@ -99,12 +111,10 @@ async def _event_persist_listener(bus: EventBus) -> None:
                 rover_id=event.rover_id or "",
                 payload={"event_type": event.type.value, **event.payload},
             )
-            try:
-                async with AsyncSessionLocal() as session:
-                    await repo.append(session, telem)
-                    await session.commit()
-            except Exception as exc:
-                log.warning("event_persist_failed", event_type=event.type.value, error=str(exc))
+            write = asyncio.create_task(_persist(telem, event.type.value))
+            inflight.add(write)
+            write.add_done_callback(inflight.discard)
+            await asyncio.shield(write)
 
     await asyncio.gather(*[_listen(s) for s in streams])
 
@@ -166,8 +176,9 @@ async def lifespan(app: FastAPI):
     ws_task = asyncio.create_task(
         _telemetry_ws_listener(bus), name="telemetry-ws-listener"
     )
+    persist_writes: set[asyncio.Task] = set()
     persist_task = asyncio.create_task(
-        _event_persist_listener(bus), name="event-persist-listener"
+        _event_persist_listener(bus, persist_writes), name="event-persist-listener"
     )
     uplink_task = asyncio.create_task(
         _comm_uplink_flusher(app.state.comm_service), name="comm-uplink-flusher"
@@ -176,9 +187,16 @@ async def lifespan(app: FastAPI):
     log.info("services_ready", bus=bus.__class__.__name__)
     yield
 
-    ws_task.cancel()
-    persist_task.cancel()
-    uplink_task.cancel()
+    # Cancel background work and wait for it to unwind while this event loop is still
+    # running; leaving cancelled tasks pending lets them release DB sessions only at
+    # loop teardown, which deadlocks the shared SQLite connection.
+    await app.state.simulation_service.shutdown()
+    background = [ws_task, persist_task, uplink_task]
+    for task in background:
+        task.cancel()
+    await asyncio.gather(*background, return_exceptions=True)
+    if persist_writes:
+        await asyncio.gather(*persist_writes, return_exceptions=True)
     await bus.disconnect()
     log.info("shutdown")
 

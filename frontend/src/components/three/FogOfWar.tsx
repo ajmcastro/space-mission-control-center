@@ -4,6 +4,7 @@ import { useFrame } from '@react-three/fiber';
 import type { Grid } from '@/types';
 import { buildSurface, type TerrainField } from './heightfield';
 import { GLSL_NOISE } from './noise';
+import { useQuality } from './quality';
 
 const vertex = /* glsl */ `
   uniform vec2 uSize;
@@ -50,6 +51,7 @@ const fragment = /* glsl */ `
  */
 export function FogOfWar({ field, grid }: { field: TerrainField; grid: Grid }) {
   const W = grid.width, H = grid.height;
+  const { fogLayers } = useQuality();
 
   const mask = useMemo(() => {
     const t = new THREE.DataTexture(new Uint8Array(W * H * 4), W, H, THREE.RGBAFormat);
@@ -76,7 +78,7 @@ export function FogOfWar({ field, grid }: { field: TerrainField; grid: Grid }) {
   const layers = useMemo(() => [
     { geo: buildSurface(field, -W / 2, W / 2, -H / 2, H / 2, 0.25, 2), density: 0.72, low: '#3c4a5a', high: '#8494a6' },
     { geo: buildSurface(field, -W / 2, W / 2, -H / 2, H / 2, 0.85, 1), density: 0.42, low: '#6d7c8e', high: '#c3cfdc' },
-  ], [field, W, H]);
+  ].slice(0, fogLayers), [field, W, H, fogLayers]);
   useEffect(() => () => layers.forEach(l => l.geo.dispose()), [layers]);
 
   const materials = useMemo(() => layers.map(l => new THREE.ShaderMaterial({

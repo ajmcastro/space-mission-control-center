@@ -10,6 +10,7 @@ class UplinkKind(str, Enum):
     SET_AUTONOMY = "set_autonomy"
     AEGIS_APPROVE = "aegis_approve"
     AEGIS_REJECT = "aegis_reject"
+    GROUND_TARGET = "ground_target"
 
 
 class UplinkCommand(BaseModel):

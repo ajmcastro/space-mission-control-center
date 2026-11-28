@@ -177,7 +177,7 @@ export interface TelemetryEvent {
 
 // ─── Communication Windows (V4) ────────────────────────────────────────────
 
-export type UplinkKind = 'resolve_anomaly' | 'set_autonomy' | 'aegis_approve' | 'aegis_reject';
+export type UplinkKind = 'resolve_anomaly' | 'set_autonomy' | 'aegis_approve' | 'aegis_reject' | 'ground_target';
 
 export interface UplinkCommand {
   id: string;

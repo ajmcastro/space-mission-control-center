@@ -6,7 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from core.models.rover import Rover, RoverState, AutonomyLevel
 from core.models.command import Command, CommandType
 from core.models.anomaly import Anomaly, AnomalyResolution
-from core.models.mission import Objective, ObjectiveType
+from core.models.mission import MissionStatus, Objective, ObjectiveType
 from core.models.plan import Plan, PlanStep, PlannerType
 from core.events import EventBus, MissionEvent, EventType
 from core.config import settings
@@ -21,6 +21,9 @@ from .terrain_events import TerrainEventEngine
 from .aegis import select_target, AegisTarget
 
 log = structlog.get_logger(__name__)
+
+# States in which a rover is already carrying out (or recovering from) a plan.
+_BUSY_STATES = {RoverState.MOVING, RoverState.SAMPLING, RoverState.STUCK, RoverState.SAFE_MODE}
 
 
 class SimulationService:
@@ -89,6 +92,19 @@ class SimulationService:
         if mission_id:
             return await self._rovers.list_for_mission(session, mission_id)
         return await self._rovers.list_all(session)
+
+    async def shutdown(self) -> None:
+        """Cancel running plan executions and wait for them to unwind.
+
+        Awaiting matters: a cancelled task left pending would release its DB session
+        only when the event loop is torn down, which can deadlock the connection pool.
+        """
+        tasks = [t for t in self._running.values() if not t.done()]
+        for t in tasks:
+            t.cancel()
+        if tasks:
+            await asyncio.gather(*tasks, return_exceptions=True)
+        log.info("simulation_shutdown", cancelled_plans=len(tasks))
 
     async def run_plan(self, mission_id: str, plan_id: str) -> None:
         """Start executing a plan in a background asyncio task with its own DB session."""
@@ -188,6 +204,64 @@ class SimulationService:
         plan_repo = PlanRepository()
         await plan_repo.save(session, plan)
         await session.commit()
+        await self.run_plan(mission_id, plan.id)
+        return True
+
+    async def validate_ground_target(
+        self, session: AsyncSession, rover_id: str, x: int, y: int
+    ) -> str | None:
+        """Return why a ground-selected target is not acceptable, or None if it is."""
+        rover = await self._rovers.get(session, rover_id)
+        if not rover or not rover.mission_id:
+            return "Rover not found"
+        mission = await self._missions.get(session, rover.mission_id)
+        if not mission or mission.status != MissionStatus.ACTIVE:
+            return "Mission is not active"
+        if rover.state in _BUSY_STATES:
+            return f"Rover is {rover.state.value.replace('_', ' ')}; wait until it is idle"
+        env = await EnvironmentRepository().get(session, mission.environment_id)
+        cell = env.grid.get_cell(x, y) if env else None
+        if cell is None:
+            return "Target is outside the operating area"
+        if not cell.passable:
+            return "Target cell is impassable"
+        if (x, y) == (rover.x, rover.y):
+            return "Rover is already at the target"
+        return None
+
+    async def send_to_ground_target(
+        self, session: AsyncSession, mission_id: str, rover_id: str, x: int, y: int
+    ) -> bool:
+        """Plan and start a route to a ground-selected cell, recorded as a mission objective."""
+        if await self.validate_ground_target(session, rover_id, x, y):
+            return False
+        rover = await self._rovers.get(session, rover_id)
+        mission = await self._missions.get(session, mission_id)
+        env = await EnvironmentRepository().get(session, mission.environment_id) if mission else None
+        if not rover or not mission or not env:
+            return False
+
+        target = AegisTarget(x=x, y=y, score=0.0, reason="ground-selected target")
+        steps = self._build_aegis_steps(rover, target, mission_id, env)
+        if not steps:
+            return False
+        for step in steps:
+            step.rationale = step.rationale.replace("AEGIS: ", "Ground target: ")
+
+        mission.objectives.append(Objective(
+            type=ObjectiveType.REACH_WAYPOINT,
+            target_x=x,
+            target_y=y,
+            description="Ground-selected target",
+            priority=90,
+        ))
+        await self._missions.save(session, mission)
+        plan = Plan(mission_id=mission_id, rover_id=rover_id, planner=PlannerType.ASTAR)
+        plan.steps = steps
+        plan.estimated_steps = len(steps)
+        await PlanRepository().save(session, plan)
+        await session.commit()
+        log.info("ground_target_set", mission_id=mission_id, rover_id=rover_id, x=x, y=y, steps=len(steps))
         await self.run_plan(mission_id, plan.id)
         return True
 

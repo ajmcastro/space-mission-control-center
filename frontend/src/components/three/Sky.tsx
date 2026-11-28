@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { useFrame, useThree } from '@react-three/fiber';
 import { Stars } from '@react-three/drei';
 import { fbm } from './noise';
+import { useQuality } from './quality';
 
 /**
  * Enceladus has no atmosphere: the sky stays black by day and stars are always out.
@@ -124,6 +125,7 @@ function Lighting({ isNight, shadowExtent, day }: { isNight: boolean; shadowExte
   const hemi = useRef<THREE.HemisphereLight>(null);
   const sunSprite = useRef<THREE.Sprite>(null);
   const glow = useMemo(glowTexture, []);
+  const { shadows, shadowMapSize } = useQuality();
   const dir = useMemo(() => new THREE.Vector3(), []);
 
   useFrame((_, dt) => {
@@ -148,8 +150,8 @@ function Lighting({ isNight, shadowExtent, day }: { isNight: boolean; shadowExte
     <>
       <directionalLight
         ref={sun}
-        castShadow
-        shadow-mapSize={[2048, 2048]}
+        castShadow={shadows}
+        shadow-mapSize={[shadowMapSize, shadowMapSize]}
         shadow-bias={-0.0004}
         shadow-normalBias={0.03}
         shadow-camera-left={-shadowExtent}
@@ -173,6 +175,7 @@ export function Sky({ isNight, shadowExtent, fogNear, fogFar }: {
 }) {
   const { scene } = useThree();
   const day = useRef(isNight ? 0 : 1);
+  const { stars } = useQuality();
   useEffect(() => {
     scene.background = new THREE.Color('#020409');
     scene.fog = new THREE.Fog('#03060c', fogNear, fogFar);
@@ -181,7 +184,7 @@ export function Sky({ isNight, shadowExtent, fogNear, fogFar }: {
 
   return (
     <>
-      <Stars radius={900} depth={120} count={6000} factor={5} saturation={0.15} fade speed={0.2} />
+      <Stars key={stars} radius={900} depth={120} count={stars} factor={5} saturation={0.15} fade speed={0.2} />
       <Saturn day={day} />
       <Lighting isNight={isNight} shadowExtent={shadowExtent} day={day} />
     </>

@@ -7,7 +7,7 @@ from api.deps import get_simulation_service, get_session, get_comm_service
 from services.comm_service.service import CommWindowService
 from services.comm_service.schemas import UplinkResult
 from .service import SimulationService
-from .schemas import SpawnRoverRequest, RunPlanRequest, SetAutonomyRequest
+from .schemas import SpawnRoverRequest, RunPlanRequest, SetAutonomyRequest, GroundTargetRequest
 
 router = APIRouter(prefix="/simulation", tags=["simulation"])
 
@@ -85,6 +85,28 @@ async def set_autonomy(
         raise HTTPException(404, f"Rover {rover_id} not found")
     result = await comm.gate(
         session, rover.mission_id, rover_id, UplinkKind.SET_AUTONOMY, {"level": req.level.value}
+    )
+    await session.commit()
+    return result
+
+
+@router.post("/rovers/{rover_id}/target", response_model=UplinkResult)
+async def send_to_target(
+    rover_id: str,
+    req: GroundTargetRequest,
+    svc: SimulationService = Depends(get_simulation_service),
+    session: AsyncSession = Depends(get_session),
+    comm: CommWindowService = Depends(get_comm_service),
+) -> UplinkResult:
+    """Send a rover to a ground-selected cell. Validated now, delivered through the uplink gate."""
+    rover = await svc.get_rover(session, rover_id)
+    if not rover or not rover.mission_id:
+        raise HTTPException(404, f"Rover {rover_id} not found")
+    problem = await svc.validate_ground_target(session, rover_id, req.x, req.y)
+    if problem:
+        raise HTTPException(409, problem)
+    result = await comm.gate(
+        session, rover.mission_id, rover_id, UplinkKind.GROUND_TARGET, {"x": req.x, "y": req.y}
     )
     await session.commit()
     return result

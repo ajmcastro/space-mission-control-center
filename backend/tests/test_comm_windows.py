@@ -133,3 +133,71 @@ class TestCommGate:
 
         r = await client.get(f"/api/v1/comm/{mission_id}/queue")
         assert r.json() == []
+
+
+# ─── Ground-selected targets (V6) ─────────────────────────────────────────────
+
+class TestGroundTarget:
+    async def _active_mission_with_rover(self, client: AsyncClient) -> tuple[str, str, dict]:
+        r = await client.post("/api/v1/missions/", json={"name": "Ground Target Test", "grid_width": 12, "grid_height": 12})
+        mission_id = r.json()["id"]
+        await client.post(f"/api/v1/missions/{mission_id}/start")
+        r = await client.post(
+            "/api/v1/simulation/rovers",
+            json={"mission_id": mission_id, "name": "Pathfinder", "start_x": 0, "start_y": 0},
+        )
+        env = (await client.get(f"/api/v1/missions/{mission_id}/environment")).json()
+        return mission_id, r.json()["id"], env
+
+    @staticmethod
+    def _find_cell(env: dict, passable: bool) -> tuple[int, int] | None:
+        for row in env["grid"]["cells"]:
+            for c in row:
+                if (c["x"], c["y"]) == (0, 0):
+                    continue
+                if (c["terrain"] != "crevasse") == passable:
+                    return c["x"], c["y"]
+        return None
+
+    async def test_target_queued_when_window_closed_then_delivered(self, client: AsyncClient, monkeypatch):
+        monkeypatch.setattr(settings, "comm_window_duration_seconds", 0.0)
+        mission_id, rover_id, env = await self._active_mission_with_rover(client)
+        target = self._find_cell(env, True)
+        assert target is not None
+        x, y = target
+
+        r = await client.post(f"/api/v1/simulation/rovers/{rover_id}/target", json={"x": x, "y": y})
+        assert r.status_code == 200
+        data = r.json()
+        assert data["delivered"] is False
+        assert data["uplink"]["kind"] == "ground_target"
+
+        monkeypatch.setattr(settings, "comm_window_duration_seconds", settings.comm_slot_seconds)
+        await app.state.comm_service.flush_ready()
+
+        r = await client.get(f"/api/v1/comm/{mission_id}/queue")
+        assert r.json() == []
+        mission = (await client.get(f"/api/v1/missions/{mission_id}")).json()
+        assert any(o["target_x"] == x and o["target_y"] == y and o["description"] == "Ground-selected target"
+                   for o in mission["objectives"])
+
+    async def test_target_rejected_for_impassable_or_outside_cell(self, client: AsyncClient):
+        mission_id, rover_id, env = await self._active_mission_with_rover(client)
+
+        r = await client.post(f"/api/v1/simulation/rovers/{rover_id}/target", json={"x": 99, "y": 99})
+        assert r.status_code == 409
+        assert "outside" in r.json()["detail"]
+
+        blocked = self._find_cell(env, False)
+        if blocked:
+            r = await client.post(f"/api/v1/simulation/rovers/{rover_id}/target", json={"x": blocked[0], "y": blocked[1]})
+            assert r.status_code == 409
+
+    async def test_target_rejected_when_mission_not_active(self, client: AsyncClient):
+        r = await client.post("/api/v1/missions/", json={"name": "Draft mission"})
+        mission_id = r.json()["id"]
+        r = await client.post("/api/v1/simulation/rovers", json={"mission_id": mission_id, "name": "Idle"})
+        rover_id = r.json()["id"]
+        r = await client.post(f"/api/v1/simulation/rovers/{rover_id}/target", json={"x": 1, "y": 1})
+        assert r.status_code == 409
+        assert "not active" in r.json()["detail"]

@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { useFrame } from '@react-three/fiber';
 import type { Grid } from '@/types';
 import type { TerrainField } from './heightfield';
+import { useQuality } from './quality';
 
 const ACTIVE_PARTICLES = 900;
 const DORMANT_PARTICLES = 40;
@@ -51,6 +52,7 @@ const fragment = /* glsl */ `
 
 /** Cryovolcanic plumes: tall icy jets over erupting vents, faint wisps over dormant ones. */
 export function Geysers({ field, grid }: { field: TerrainField; grid: Grid }) {
+  const { particles } = useQuality();
   const vents = useMemo(() => {
     const out: { x: number; y: number; active: boolean }[] = [];
     grid.cells.forEach((row, y) => row.forEach((c, x) => {
@@ -61,14 +63,15 @@ export function Geysers({ field, grid }: { field: TerrainField; grid: Grid }) {
   const key = vents.map(v => `${v.x},${v.y},${v.active ? 1 : 0}`).join('|');
 
   const geometry = useMemo(() => {
-    const count = vents.reduce((n, v) => n + (v.active ? ACTIVE_PARTICLES : DORMANT_PARTICLES), 0);
+    const perVent = (active: boolean) => Math.round((active ? ACTIVE_PARTICLES : DORMANT_PARTICLES) * particles);
+    const count = vents.reduce((n, v) => n + perVent(v.active), 0);
     const origin = new Float32Array(count * 3);
     const params = new Float32Array(count * 3);
     let i = 0;
     for (const v of vents) {
       const base = field.cellToWorld(v.x, v.y);
       base.y -= 0.15;
-      const n = v.active ? ACTIVE_PARTICLES : DORMANT_PARTICLES;
+      const n = perVent(v.active);
       for (let k = 0; k < n; k++, i++) {
         origin.set([base.x, base.y, base.z], i * 3);
         params.set([Math.random(), v.active ? 1 : 0, Math.random() * Math.PI * 2], i * 3);
@@ -81,7 +84,7 @@ export function Geysers({ field, grid }: { field: TerrainField; grid: Grid }) {
     // Particles are placed in the shader; give the culler a generous box.
     g.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 4, 0), Math.max(field.spanX, field.spanZ));
     return g;
-  }, [key, field]);
+  }, [key, field, particles]);
   useEffect(() => () => geometry.dispose(), [geometry]);
 
   const material = useMemo(() => new THREE.ShaderMaterial({

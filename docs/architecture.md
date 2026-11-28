@@ -160,10 +160,13 @@ All colour comes from CSS custom properties defined per theme in `src/styles/glo
 | `Sky.tsx` | Black sky, stars, procedural Saturn and rings, Sun with shadows, Saturnshine and hemisphere fill, eased day/night transitions |
 | `Geysers.tsx` | GPU particle plumes (one draw call) for active and dormant vents |
 | `FogOfWar.tsx` | Two shader cloud shells over uncharted cells, driven by a per-cell reveal mask texture |
-| `Overlays.tsx` | Science heatmap drape, animated route ribbons and tracks, objective beacons, instanced samples, rover markers, hover cursor |
-| `TerrainScene.tsx` | Canvas, camera presets and orbit controls, layer toggles, HUD and hover card |
+| `Overlays.tsx` | Science heatmap drape, animated route ribbons, wheel-rut ribbons, objective beacons, instanced samples, hover cursor |
+| `Rover3D.tsx` | Procedural rocker-bogie rover (shared materials, primitives only) and its telemetry-driven animation: driving and steering, terrain pitch/roll, wheel spin, arm deployment while sampling, high-gain antenna tracking Saturn during uplink windows, state beacon, safe-mode ring, night headlight |
+| `Markers.tsx` | Floating anomaly markers with inspect/resolve labels (drei `Html`), queued ground-target markers |
+| `quality.ts` | Low / Medium / High presets (pixel ratio, shadows and map size, terrain resolution, particle and fog budgets, stars, rover lights); High is the default when the WebGL renderer reports an Apple GPU |
+| `TerrainScene.tsx` | Canvas, quality context, camera rig (presets, chase, mast camera), layer toggles, send-to-target flow, 3D replay, HUDs, FPS readout and hover card |
 
-Shaders share the GLSL noise in `noise.ts`. The scene uses a fixed bright rover palette in both UI themes because it is always lit like space.
+Shaders share the GLSL noise in `noise.ts`. Replay frames come from `lib/replay.ts`, shared with the 2D Timeline tab. The scene uses a fixed bright rover palette in both UI themes because it is always lit like space.
 
 ### Mission workspace
 

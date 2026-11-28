@@ -1,7 +1,8 @@
 """Communication window gate + uplink queue (V4).
 
 Ground-control actions that intervene on an already-running rover (resolving
-an anomaly, changing autonomy level, approving/rejecting an AEGIS proposal)
+an anomaly, changing autonomy level, approving/rejecting an AEGIS proposal,
+sending a rover to a ground-selected target)
 are only delivered immediately if a comm window is open; otherwise they are
 held in an in-memory uplink queue and delivered the next time `flush_ready`
 finds a window open. The onboard plan execution loop is never gated — rovers
@@ -146,6 +147,11 @@ class CommWindowService:
         if kind == UplinkKind.AEGIS_APPROVE:
             ok = await self._simulation.approve_aegis_proposal(session, mission_id, rover_id)
             return {"approved": ok}
+        if kind == UplinkKind.GROUND_TARGET:
+            ok = await self._simulation.send_to_ground_target(
+                session, mission_id, rover_id, int(payload["x"]), int(payload["y"])
+            )
+            return {"started": ok, "x": payload["x"], "y": payload["y"]}
         if kind == UplinkKind.AEGIS_REJECT:
             ok = await self._simulation.reject_aegis_proposal(rover_id)
             return {"rejected": ok}

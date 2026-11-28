@@ -70,7 +70,10 @@ Examples of gated actions include:
 - manual anomaly resolution;
 - changing rover autonomy level;
 - approving an AEGIS proposal;
-- rejecting an AEGIS proposal.
+- rejecting an AEGIS proposal;
+- sending a rover to a ground-selected target (`POST /api/v1/simulation/rovers/{rover_id}/target`, kind `ground_target`), as used by **Send to target** in the 3D view.
+
+Ground targets are validated when submitted (mission active, rover idle, cell inside the grid and passable; otherwise `409`), then delivered through the gate. On delivery the backend plans an A* route, records a `Ground-selected target` objective on the mission and starts execution.
 
 These actions use a consistent delivered/queued response concept.
 

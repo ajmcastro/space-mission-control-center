@@ -228,7 +228,8 @@ function MissionWorkspace({ missionId }: { missionId: string }) {
                   roverColors={roverColors} scienceOverlay={scienceOverlay} setScienceOverlay={setScienceOverlay}
                   terrainLabels={terrainLabels} setTerrainLabels={setTerrainLabels} />
               )}
-              {tab === '3d' && <ThreeDTab env={env} rovers={rovers} paths={paths} objectives={mission.objectives} />}
+              {tab === '3d' && <ThreeDTab missionId={missionId} env={env} rovers={rovers} paths={paths} objectives={mission.objectives}
+                anomalies={anomalies} onResolveAnomaly={id => resolve.mutate(id)} />}
               {tab === 'telemetry' && <TelemetryTab events={telemetryEvents} rovers={rovers} roverColors={roverColors} />}
               {tab === 'charts' && <ChartsTab rovers={rovers} events={telemetryEvents} buffer={telemetryBuffer} roverColors={roverColors} />}
               {tab === 'timeline' && (

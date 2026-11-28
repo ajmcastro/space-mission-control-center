@@ -48,7 +48,7 @@ The interface is designed as an operations console: realistic and data-dense, wi
 - **Global status bar** — live uplink-window countdown, DSN link health, UTC clock and the command palette are always visible.
 - **Mission workspace** — mission header with actions, a full-height tabbed view (Map, 3D, Telemetry, Charts, Timeline, Explain, Anomalies) and a resizable, collapsible side panel with rover cards, active anomalies and objectives. The active tab is part of the URL (`?tab=3d`), so views can be bookmarked and shared.
 - **Command palette (⌘K)** — jump to any mission, switch tabs, deploy rovers, plan or execute routes, toggle the theme.
-- **Keyboard shortcuts** — press `?` for the full list (`1`–`7` switch tabs, `O` / `T` / `V` switch 3D cameras, `\` toggles the side panel, `S` toggles the science overlay, `G D` / `G P` navigate, `⇧L` toggles the theme, `Space` / `←` `→` drive timeline playback).
+- **Keyboard shortcuts** — press `?` for the full list (`1`–`7` switch tabs, `O` / `T` / `V` / `C` / `M` switch 3D cameras, `X` sends a rover to a clicked cell, `B` replays in 3D, `\` toggles the side panel, `S` toggles the science overlay, `G D` / `G P` navigate, `⇧L` toggles the theme, `Space` / `←` `→` drive timeline playback).
 - **Notifications** — toasts for new anomalies, rovers entering safe mode, completed objectives, mission completion and commands queued behind a closed uplink window.
 
 ### Dashboard
@@ -107,16 +107,26 @@ A real-time Three.js / React Three Fiber scene of the operating area:
 - **Enceladus sky** — no atmosphere, so the sky stays black with stars; the Sun skims the horizon casting long shadows, and Saturn with its rings hangs low on the horizon. At local night Saturn is near full phase and lights the ice with Saturnshine.
 - **Live geology** — particle plumes over erupting geysers, faint vapour over dormant vents.
 - **Fog of war** — drifting cloud banks over uncharted ground that thin out as rovers reveal terrain.
-- **Overlays** — animated per-rover route ribbons and tracks draped on the surface, objective beacons, sample crystals and a draped science heatmap; hover any point for cell details.
-- **Cameras** — Overview, Top-down and Horizon presets with smooth transitions (`O`, `T`, `V`), layer toggles (`R`, `H`, `F`).
+- **Procedural rovers** — six-wheel rocker-bogie rovers built entirely in code (warm electronics box, radioisotope power source, remote-sensing mast with camera head, high-gain antenna, robotic arm). They are animated from telemetry: they drive and steer between cells, pitch and roll with the terrain, spin their wheels, deploy the arm while sampling, point the high-gain antenna at Saturn while the uplink window is open, and show their state on a mast beacon (with a pulsing ring in safe mode). Wheel ruts are pressed into the frost along each traverse.
+- **Cameras** — Overview, Top-down and Horizon presets (`O`, `T`, `V`), a **chase camera** that follows the selected rover (`C`) and a **mast camera** with a live HUD showing heading, pitch, roll, position, state and battery (`M`).
+- **Operations from 3D** — **Send to target** (`X`): click any cell to send the selected rover there. The command goes through the uplink gate, so it is queued (and shown as a pulsing marker) while the comm window is closed. Unresolved anomalies float above their cells; click a label to inspect or resolve it.
+- **3D replay** (`B`) — scrub or play back the recorded traverse with the rovers driving their recorded routes.
+- **Overlays** — animated route ribbons, objective beacons, sample crystals and a draped science heatmap; hover any point for cell details.
+- **Quality presets** — Low / Medium / High with a live FPS readout. High (Retina resolution, 2048 px soft shadows, full particle counts) is the default on Apple Silicon.
 
 <p align="center">
   <img src="images/06.Mission3DPlan.png" alt="3D surface overview" width="950">
 </p>
 
 <p align="center">
+  <img src="images/13.Mission3DChaseCam.png" alt="Chase camera following a rover" width="470">
+  <img src="images/14.Mission3DMastcam.png" alt="Mast camera with HUD" width="470">
   <img src="images/11.Mission3DHorizon.png" alt="3D horizon view with Saturn" width="470">
   <img src="images/12.Mission3DScience.png" alt="3D science heatmap" width="470">
+</p>
+
+<p align="center">
+  <img src="images/15.Mission3DReplay.png" alt="3D replay of a recorded traverse" width="950">
 </p>
 
 ### Anomaly History
@@ -150,6 +160,8 @@ The full command sequence with per-step rationale and battery cost, side by side
   <img src="images/light/02.MissionPlanner.png" alt="Mission planner in light theme" width="470">
   <img src="images/light/06.Mission3DPlan.png" alt="3D view in light theme" width="470">
   <img src="images/light/11.Mission3DHorizon.png" alt="3D horizon view in light theme" width="470">
+  <img src="images/light/13.Mission3DChaseCam.png" alt="Chase camera in light theme" width="470">
+  <img src="images/light/14.Mission3DMastcam.png" alt="Mast camera in light theme" width="470">
 </p>
 
 Light-theme versions of every screen are in [`images/light/`](images/light/).
@@ -679,13 +691,14 @@ space-mission-control-center/
 │   │   ├── components/
 │   │   │   ├── ui/          design-system primitives (Button, Badge, Panel, Meter…)
 │   │   │   ├── shell/       app shell, command palette, toasts, shortcuts help
-│   │   │   ├── three/       3D scene: heightfield terrain, sky, plumes, fog, overlays
+│   │   │   ├── three/       3D scene: terrain, sky, plumes, fog, rovers, cameras, markers
 │   │   │   └── …            GridMap, TimelinePlayer, charts
 │   │   ├── pages/
 │   │   │   ├── Dashboard.tsx, MissionPlanner.tsx
 │   │   │   └── mission/     mission workspace, side panel, one file per tab
 │   │   ├── theme/           semantic tones and terrain palette
 │   │   ├── styles/          design tokens (dark / light) and component styles
+│   │   ├── lib/             shared logic (telemetry replay)
 │   │   ├── hooks/ store/ services/ types/
 │   └── package.json
 │
@@ -776,7 +789,7 @@ The backend exposes several types of interfaces.
 
 ### REST
 
-Mission creation, planning, simulation control, rover state, anomalies, communications, and related operations are exposed through versioned FastAPI endpoints.
+Mission creation, planning, simulation control, rover state, anomalies, communications, and related operations are exposed through versioned FastAPI endpoints. V6 adds `POST /api/v1/simulation/rovers/{rover_id}/target` (send a rover to a ground-selected cell, gated by the uplink window); see [API Workflows](docs/api-workflows.md).
 
 Run the backend and open:
 

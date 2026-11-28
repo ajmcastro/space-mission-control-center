@@ -171,6 +171,18 @@ Supported conceptual levels are:
 - `semi_autonomous`
 - `fully_autonomous`
 
+### Send a rover to a ground-selected target
+
+Validated immediately (`409` with a reason if the mission is not active, the rover is busy, or the cell is outside the grid or impassable), then delivered through the communication-window gate.
+
+```bash
+curl -s -X POST $BASE/simulation/rovers/$ROVER_ID/target \
+  -H "Content-Type: application/json" \
+  -d '{"x": 12, "y": 10}' | python3 -m json.tool
+```
+
+The response is an `UplinkResult`: `delivered: true` when the route started now, or `delivered: false` with the queued `ground_target` uplink.
+
 ### Inspect communication status and queued uplinks
 
 ```bash

@@ -16,3 +16,8 @@ class RunPlanRequest(BaseModel):
 
 class SetAutonomyRequest(BaseModel):
     level: AutonomyLevel
+
+
+class GroundTargetRequest(BaseModel):
+    x: int
+    y: int

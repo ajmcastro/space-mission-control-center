@@ -132,7 +132,10 @@ PATCH /api/v1/simulation/rovers/{rover_id}/autonomy
 GET   /api/v1/simulation/rovers/{rover_id}/aegis-proposal
 POST  /api/v1/simulation/rovers/{rover_id}/aegis-proposal/approve
 POST  /api/v1/simulation/rovers/{rover_id}/aegis-proposal/reject
+POST  /api/v1/simulation/rovers/{rover_id}/target        # ground-selected target (V6)
 ```
+
+A ground-selected target is the manual counterpart to an AEGIS proposal: the operator picks a cell in the 3D view and the rover plans and drives there once the uplink delivers the command.
 
 Ground-control autonomy changes and proposal decisions are subject to communication-window gating. Onboard execution itself is not.
 

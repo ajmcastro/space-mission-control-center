@@ -80,6 +80,9 @@ export const simulationApi = {
     }).then(r => r.data),
   rejectAegisProposal: (roverId: string) =>
     http.post<UplinkResult>(`/simulation/rovers/${roverId}/aegis-proposal/reject`).then(r => r.data),
+  /** Send a rover to a ground-selected cell; gated by the uplink window (V6). */
+  sendToTarget: (roverId: string, x: number, y: number) =>
+    http.post<UplinkResult>(`/simulation/rovers/${roverId}/target`, { x, y }).then(r => r.data),
 };
 
 // ─── Telemetry ───────────────────────────────────────────────────────────────

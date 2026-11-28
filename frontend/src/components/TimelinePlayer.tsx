@@ -8,6 +8,7 @@ import { useThemeColors } from '@/hooks/useThemeColors';
 import { batteryTone, toneVar } from '@/theme/semantic';
 import { Button, EmptyState, Kbd, Segmented, Skeleton, Stat } from '@/components/ui/primitives';
 import { GridMap } from './GridMap';
+import { positionalEvents, replayRovers } from '@/lib/replay';
 import type { Rover, Environment, TelemetryEvent } from '@/types';
 
 const BAND_SEGMENTS = 160;
@@ -70,10 +71,7 @@ export function TimelinePlayer({ missionId, rovers, environment, targetCells = [
   });
   const { data: commStatus } = useCommStatus();
 
-  const events = useMemo(
-    () => [...rawEvents].filter(e => e.x != null && e.y != null).sort((a, b) => a.timestamp.localeCompare(b.timestamp)),
-    [rawEvents],
-  );
+  const events = useMemo(() => positionalEvents(rawEvents), [rawEvents]);
 
   useEffect(() => {
     if (!playing) return;
@@ -100,25 +98,11 @@ export function TimelinePlayer({ missionId, rovers, environment, targetCells = [
     end: () => step(Infinity),
   }, events.length > 0);
 
-  const virtualRovers = useMemo((): Rover[] => {
-    const slice = events.slice(0, cIdx + 1);
-    return rovers.map(r => {
-      const mine = slice.filter(e => e.rover_id === r.id);
-      const lastEv = mine[mine.length - 1];
-      const path: [number, number][] = mine
-        .filter((e, i, arr) => i === 0 || e.x !== arr[i - 1].x || e.y !== arr[i - 1].y)
-        .map(e => [e.x!, e.y!]);
-      return {
-        ...r,
-        x: lastEv?.x ?? r.x,
-        y: lastEv?.y ?? r.y,
-        battery: lastEv?.battery ?? r.battery,
-        battery_pct: lastEv?.battery_pct ?? r.battery_pct,
-        state: 'idle' as const,
-        path_history: path,
-      };
-    });
-  }, [rovers, events, cIdx]);
+  // The 2D replay shows positions only, so every rover is drawn as idle.
+  const virtualRovers = useMemo(
+    () => replayRovers(rovers, events, cIdx).map(r => ({ ...r, state: 'idle' as const })),
+    [rovers, events, cIdx],
+  );
 
   if (isLoading) return <Skeleton height={320} />;
   if (events.length === 0) {

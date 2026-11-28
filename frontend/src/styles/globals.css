@@ -730,3 +730,42 @@ h1, h2, h3, h4 { margin: 0; letter-spacing: -0.01em; }
 }
 .chip:hover { color: var(--text); background: var(--surface-hover); }
 .chip[aria-pressed="true"] { color: var(--tone, var(--accent)); background: color-mix(in srgb, var(--tone, var(--accent)) 14%, transparent); border-color: color-mix(in srgb, var(--tone, var(--accent)) 35%, transparent); }
+
+/* 3D in-scene labels (anomaly markers, queued targets) */
+.anomaly-pin {
+  font-family: var(--font-ui);
+  min-width: max-content;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--surface) 88%, transparent);
+  backdrop-filter: blur(6px);
+  border: 1px solid color-mix(in srgb, var(--tone) 55%, transparent);
+  box-shadow: var(--shadow-md);
+  color: var(--text);
+  user-select: none;
+}
+.anomaly-pin[data-open="true"] { width: 240px; min-width: 0; }
+.anomaly-pin-head {
+  display: inline-flex; align-items: center; gap: 5px;
+  padding: 3px 8px; border: 0; background: transparent; cursor: pointer;
+  color: var(--tone); font-size: 11px; font-weight: 650; text-transform: capitalize; white-space: nowrap;
+}
+.anomaly-pin-body { padding: 0 9px 8px; font-size: 11px; color: var(--text-sec); white-space: normal; }
+
+/* Mast-camera HUD */
+.mastcam { position: absolute; inset: 0; z-index: 4; pointer-events: none; color: #bfe8ff; font-family: var(--font-mono); }
+.mastcam::before {
+  content: ''; position: absolute; inset: 0;
+  background: radial-gradient(ellipse at center, transparent 55%, rgba(0, 0, 0, 0.55) 100%);
+}
+.mastcam-cross { position: absolute; left: 50%; top: 50%; width: 64px; height: 64px; transform: translate(-50%, -50%); }
+.mastcam-cross::before, .mastcam-cross::after { content: ''; position: absolute; background: rgba(191, 232, 255, 0.7); }
+.mastcam-cross::before { left: 0; right: 0; top: 50%; height: 1px; }
+.mastcam-cross::after { top: 0; bottom: 0; left: 50%; width: 1px; }
+.mastcam-frame { position: absolute; inset: 64px 28px 88px; border: 1px solid rgba(191, 232, 255, 0.22); }
+.mastcam-label { position: absolute; font-size: 11px; letter-spacing: 0.08em; text-shadow: 0 1px 2px #000; }
+.mastcam-rec { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: #ff6161; margin-right: 6px; animation: pulse 1.6s infinite; --tone: #ff6161; }
+.scene.targeting canvas { cursor: crosshair; }
+.scene-hud.br { bottom: 40px; right: 12px; }
+.scene-hud.tc { top: 60px; left: 50%; transform: translateX(-50%); padding: 6px 6px 6px 10px; }
+.scene-hud.bc { bottom: 60px; left: 50%; transform: translateX(-50%); padding: 6px 10px; gap: 10px; }
+.chip:disabled { opacity: 0.4; cursor: not-allowed; }

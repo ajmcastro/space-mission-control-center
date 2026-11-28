@@ -285,3 +285,19 @@ class TestScienceValueMap:
         plans = plans_r.json()
         coordinators = {p["metadata"]["coordinator"] for p in plans}
         assert coordinators == {"greedy_distance"}
+
+
+class TestGroundTargetEndpoint:
+    async def test_target_outside_grid_is_rejected(self, client: AsyncClient):
+        r = await client.post("/api/v1/missions/", json={"name": "Target endpoint", "grid_width": 10, "grid_height": 10})
+        mission_id = r.json()["id"]
+        await client.post(f"/api/v1/missions/{mission_id}/start")
+        r = await client.post("/api/v1/simulation/rovers", json={"mission_id": mission_id, "name": "Spirit"})
+        rover_id = r.json()["id"]
+
+        r = await client.post(f"/api/v1/simulation/rovers/{rover_id}/target", json={"x": 10, "y": 0})
+        assert r.status_code == 409
+
+    async def test_target_unknown_rover_is_404(self, client: AsyncClient):
+        r = await client.post("/api/v1/simulation/rovers/does-not-exist/target", json={"x": 1, "y": 1})
+        assert r.status_code == 404

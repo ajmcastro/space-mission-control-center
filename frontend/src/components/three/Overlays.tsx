@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
-import { useFrame, type ThreeEvent } from '@react-three/fiber';
+import { useFrame } from '@react-three/fiber';
 import { Line } from '@react-three/drei';
 import type { Line2 } from 'three-stdlib';
 import type { Grid, Objective, Rover } from '@/types';
@@ -63,24 +63,66 @@ function AnimatedRoute({ points, color }: { points: THREE.Vector3[]; color: stri
   );
 }
 
-export function Routes({ field, plans, rovers, colors }: {
+export function Routes({ field, plans }: {
   field: TerrainField;
   plans: { key: string; color: string; points: [number, number][] }[];
-  rovers: Rover[];
-  colors: Record<string, string>;
 }) {
   const planned = useMemo(
     () => plans.filter(p => p.points.length > 1).map(p => ({ ...p, pts: drapePath(field, p.points, 0.14) })),
     [plans, field],
   );
-  const tracks = useMemo(
-    () => rovers.filter(r => r.path_history.length > 1).map(r => ({ id: r.id, pts: drapePath(field, r.path_history, 0.07) })),
-    [rovers, field],
+  return <group>{planned.map(p => <AnimatedRoute key={`p-${p.key}`} points={p.pts} color={p.color} />)}</group>;
+}
+
+// ─── Wheel tracks ────────────────────────────────────────────────────────────
+
+const TRACK_OFFSET = 0.31;
+const TRACK_WIDTH = 0.075;
+const trackMaterial = new THREE.MeshBasicMaterial({
+  color: '#1e2833', transparent: true, opacity: 0.42, depthWrite: false,
+  polygonOffset: true, polygonOffsetFactor: -3,
+});
+
+/** Twin wheel ruts pressed into the frost along each rover's traversed path. */
+function trackGeometry(field: TerrainField, cells: [number, number][]): THREE.BufferGeometry | null {
+  const pts = drapePath(field, cells, 0, 0.12);
+  if (pts.length < 2) return null;
+  const pos: number[] = [];
+  const idx: number[] = [];
+  for (const side of [1, -1]) {
+    const base = pos.length / 3;
+    for (let i = 0; i < pts.length; i++) {
+      const a = pts[Math.max(0, i - 1)], b = pts[Math.min(pts.length - 1, i + 1)];
+      const tx = b.x - a.x, tz = b.z - a.z;
+      const len = Math.hypot(tx, tz) || 1;
+      const lx = tz / len, lz = -tx / len;
+      for (const e of [-TRACK_WIDTH / 2, TRACK_WIDTH / 2]) {
+        const o = TRACK_OFFSET * side + e;
+        const x = pts[i].x + lx * o, z = pts[i].z + lz * o;
+        pos.push(x, field.heightAt(x, z) + 0.025, z);
+      }
+      if (i > 0) {
+        const v = base + i * 2;
+        idx.push(v - 2, v - 1, v, v - 1, v + 1, v);
+      }
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setIndex(idx);
+  return g;
+}
+
+export function WheelTracks({ field, rovers }: { field: TerrainField; rovers: Rover[] }) {
+  const key = rovers.map(r => `${r.id}:${r.path_history.length}`).join('|');
+  const geos = useMemo(
+    () => rovers.map(r => ({ id: r.id, geo: trackGeometry(field, r.path_history) })).filter(t => t.geo),
+    [key, field],
   );
+  useEffect(() => () => geos.forEach(t => t.geo!.dispose()), [geos]);
   return (
     <group>
-      {tracks.map(t => <Line key={`t-${t.id}`} points={t.pts} color={colors[t.id] ?? '#ffffff'} lineWidth={4} transparent opacity={0.4} depthWrite={false} />)}
-      {planned.map(p => <AnimatedRoute key={`p-${p.key}`} points={p.pts} color={p.color} />)}
+      {geos.map(t => <mesh key={t.id} geometry={t.geo!} material={trackMaterial} renderOrder={1} raycast={() => null} />)}
     </group>
   );
 }
@@ -123,8 +165,9 @@ function Beacon({ position, color, index, done, uncharted }: {
 
   return (
     <group position={position}>
-      <mesh material={material} position={[0, 2.6, 0]} raycast={() => null}>
-        <cylinderGeometry args={[0.07, 0.26, 5.2, 16, 1, true]} />
+      {/* The beam starts above rover height so a rover parked on the objective stays visible. */}
+      <mesh material={material} position={[0, 3.5, 0]} raycast={() => null}>
+        <cylinderGeometry args={[0.05, 0.16, 5, 16, 1, true]} />
       </mesh>
       <mesh ref={ring} rotation-x={-Math.PI / 2} position={[0, 0.12, 0]} raycast={() => null}>
         <ringGeometry args={[0.42, 0.5, 48]} />
@@ -167,9 +210,9 @@ export function Samples({ field, grid }: { field: TerrainField; grid: Grid }) {
     const o = new THREE.Object3D();
     cells.forEach(([x, y], i) => {
       const p = field.cellToWorld(x, y);
-      o.position.set(p.x + 0.18, p.y + 0.18, p.z - 0.12);
+      o.position.set(p.x + 0.22, p.y + 0.09, p.z - 0.18);
       o.rotation.set(0.3, i * 1.7, 0.2);
-      o.scale.set(0.16, 0.3, 0.16);
+      o.scale.set(0.07, 0.13, 0.07);
       o.updateMatrix();
       m.setMatrixAt(i, o.matrix);
     });
@@ -188,54 +231,6 @@ export function Samples({ field, grid }: { field: TerrainField; grid: Grid }) {
       <octahedronGeometry args={[1, 0]} />
       <meshStandardMaterial color="#f5c46a" emissive="#f5a524" emissiveIntensity={1} roughness={0.25} metalness={0.1} />
     </instancedMesh>
-  );
-}
-
-// ─── Rovers (interim markers; Stage 3 replaces them with full rover models) ─────
-
-function RoverMarker({ rover, field, color, onHover, onLeave }: {
-  rover: Rover; field: TerrainField; color: string;
-  onHover: (r: Rover, e: ThreeEvent<PointerEvent>) => void; onLeave: () => void;
-}) {
-  const group = useRef<THREE.Group>(null);
-  const target = useMemo(() => field.cellToWorld(rover.x, rover.y), [field, rover.x, rover.y]);
-  useFrame((_, dt) => {
-    const g = group.current;
-    if (!g) return;
-    // Glide between telemetry updates instead of teleporting.
-    g.position.lerp(target, Math.min(1, dt * 3));
-    g.position.y = field.heightAt(g.position.x, g.position.z);
-  });
-  return (
-    <group ref={group} position={target} onPointerMove={e => { e.stopPropagation(); onHover(rover, e); }} onPointerOut={onLeave}>
-      <mesh position={[0, 0.32, 0]} castShadow>
-        <boxGeometry args={[0.62, 0.26, 0.82]} />
-        <meshStandardMaterial color="#d9dde2" roughness={0.45} metalness={0.55} />
-      </mesh>
-      <mesh position={[0, 0.47, 0.05]} castShadow>
-        <boxGeometry args={[0.7, 0.03, 0.6]} />
-        <meshStandardMaterial color="#1d2a4a" roughness={0.3} metalness={0.7} />
-      </mesh>
-      <mesh position={[0.18, 0.75, -0.3]} castShadow>
-        <cylinderGeometry args={[0.03, 0.03, 0.5, 8]} />
-        <meshStandardMaterial color="#c9ccd1" metalness={0.6} roughness={0.4} />
-      </mesh>
-      <mesh rotation-x={-Math.PI / 2} position={[0, 0.06, 0]} raycast={() => null}>
-        <ringGeometry args={[0.6, 0.72, 48]} />
-        <meshBasicMaterial color={color} transparent opacity={0.85} toneMapped={false} depthWrite={false} />
-      </mesh>
-    </group>
-  );
-}
-
-export function RoverMarkers({ field, rovers, colors, onHover, onLeave }: {
-  field: TerrainField; rovers: Rover[]; colors: Record<string, string>;
-  onHover: (r: Rover, e: ThreeEvent<PointerEvent>) => void; onLeave: () => void;
-}) {
-  return (
-    <group>
-      {rovers.map(r => <RoverMarker key={r.id} rover={r} field={field} color={colors[r.id] ?? '#5cc8ff'} onHover={onHover} onLeave={onLeave} />)}
-    </group>
   );
 }
 
