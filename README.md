@@ -749,6 +749,7 @@ Streaming explanations are delivered using Server-Sent Events.
 | Charts | Recharts |
 | Infrastructure | Docker Compose |
 | Python tooling | uv, pytest, pytest-asyncio (Ruff and mypy optional) |
+| Frontend tooling | ESLint (typescript-eslint, React hooks), TypeScript strict mode |
 
 ---
 
@@ -970,7 +971,7 @@ The repository exposes common development tasks through `make`.
 | `make test` | Run backend tests |
 | `make test-unit` | Run unit tests |
 | `make test-api` | Run API integration tests |
-| `make lint` | Run Ruff on the backend (optional dev tool) |
+| `make lint` | Lint the backend (Ruff, optional) and the frontend (ESLint) |
 | `make build` | Type-check and build the frontend |
 | `make docker-up-d` | Start the Docker stack |
 | `make docker-down` | Stop the Docker stack |

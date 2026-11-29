@@ -8,7 +8,7 @@
         install install-backend install-frontend \
         dev dev-backend dev-frontend stop restart \
         test test-unit test-api test-astar test-sim test-verbose \
-        lint lint-backend \
+        lint lint-backend lint-frontend \
         build build-frontend \
         docker-up docker-down docker-logs docker-ps docker-rebuild \
         clean clean-backend clean-frontend clean-all \
@@ -139,11 +139,15 @@ test-watch: ## Re-run tests on file change (requires pytest-watch)
 # LINTING / TYPE CHECKING
 # ──────────────────────────────────────────────────────────────────────────────
 
-lint: lint-backend ## Run all linters
+lint: lint-backend lint-frontend ## Run all linters
 
 lint-backend: ## Lint backend with ruff (if installed)
 	@printf '$(BOLD)→ Linting backend$(RESET)\n'
 	cd $(BACKEND) && uv run ruff check . || true
+
+lint-frontend: ## Lint frontend with ESLint (eslint.config.js)
+	@printf '$(BOLD)→ Linting frontend$(RESET)\n'
+	cd $(FRONTEND) && npm run lint
 
 typecheck: ## Type-check backend with mypy (if installed)
 	cd $(BACKEND) && uv run mypy . || true

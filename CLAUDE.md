@@ -67,10 +67,10 @@ Do NOT use `pip install`, `pip freeze`, `pipenv`, or `poetry`.
 
 ```bash
 cd frontend && npm install <package>
-cd frontend && npm run dev | build   # build runs the strict TypeScript check
+cd frontend && npm run dev | build | lint   # build runs the strict TypeScript check
 ```
 
-`npm run lint` needs an ESLint flat config (`eslint.config.js`), which the frontend does not have yet.
+`npm run lint` uses the flat config in `frontend/eslint.config.js` (typescript-eslint recommended, React hooks, React refresh). Keep it free of errors; `react-hooks/exhaustive-deps` warnings are reviewed case by case, since some effects deliberately depend on less than they read (for example 3D geometry rebuilt only when the terrain shape changes).
 
 ---
 

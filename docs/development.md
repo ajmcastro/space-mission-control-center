@@ -65,7 +65,7 @@ Swagger:  http://localhost:8000/docs
 | `make test-astar` | A\* pathfinding tests only |
 | `make test-sim` | Simulation and anomaly-engine tests only |
 | `make test-watch` | Re-run tests on file change (needs `pytest-watch`: `cd backend && uv add --dev pytest-watch`) |
-| `make lint` | Lint the backend with Ruff (needs `cd backend && uv add --dev ruff`; findings do not fail the target) |
+| `make lint` | Lint the backend with Ruff and the frontend with ESLint (`lint-backend` / `lint-frontend` for one side; Ruff needs `cd backend && uv add --dev ruff`, and its findings do not fail the target) |
 | `make typecheck` | Type-check the backend with mypy (needs `cd backend && uv add --dev mypy`) |
 | `make build` | Build the frontend for production (`tsc` type check, then `vite build`) |
 | `make docker-up` | Start the Docker stack in the foreground |
@@ -134,6 +134,7 @@ Lint and type-check (Ruff and mypy are optional dev tools, see the table above):
 ```bash
 make lint
 make typecheck
+cd frontend && npm run lint    # ESLint: typescript-eslint, React hooks, React refresh (eslint.config.js)
 cd frontend && npm run build   # TypeScript strict-mode check + production build
 ```
 
