@@ -963,3 +963,35 @@ h1, h2, h3, h4 { margin: 0; letter-spacing: -0.01em; }
 .compare-tag { display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 5px; font-family: var(--font-mono); font-weight: 700; font-size: 11px; color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); flex-shrink: 0; }
 .compare-table td:first-child { color: var(--text); }
 .compare-table td, .compare-table th { padding-left: 8px; padding-right: 8px; }
+
+/* V6 stage 4: V5 operations in the 3D scene */
+.rover-hud {
+  top: 62px; left: 12px; flex-direction: column; align-items: stretch; gap: 5px;
+  padding: 8px 10px; width: 236px; font-size: 11.5px; color: var(--text);
+}
+.rover-hud-row { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.rover-hud-row svg { color: var(--text-muted); flex-shrink: 0; }
+.rover-hud-dot { width: 9px; height: 9px; border-radius: 2px; flex-shrink: 0; }
+.rover-hud-bar { position: relative; flex: 1; height: 5px; border-radius: 3px; background: var(--surface-2); overflow: visible; }
+.rover-hud-bar > span { position: absolute; inset: 0 auto 0 0; border-radius: 3px; }
+.rover-hud-bar > i { position: absolute; top: -2px; bottom: -2px; width: 2px; border-radius: 1px; background: var(--c-violet); }
+.rover-hud-inst { display: inline-flex; align-items: center; gap: 3px; flex: 1; }
+.rover-hud-inst svg { color: inherit; }
+.replay-hud { flex-direction: column; align-items: stretch; gap: 6px; width: min(640px, calc(100% - 520px)); min-width: 420px; }
+.replay-controls { display: flex; align-items: center; gap: 10px; }
+.replay-hud .sol-lane { grid-template-columns: 84px 1fr; }
+.replay-checkpoint { display: flex; align-items: center; gap: 8px; font-size: 11.5px; }
+.replay-checkpoint .truncate { flex: 1; min-width: 0; }
+.mastcam-noise {
+  position: absolute; inset: 0; mix-blend-mode: screen; pointer-events: none;
+  background-image: repeating-linear-gradient(0deg, rgba(255,255,255,0.24) 0 1px, transparent 1px 3px),
+    repeating-linear-gradient(90deg, rgba(255,255,255,0.1) 0 2px, transparent 2px 5px);
+  animation: mastcam-static 0.18s steps(3) infinite;
+}
+@keyframes mastcam-static { 0% { transform: translate(0, 0); } 33% { transform: translate(-3px, 2px); } 66% { transform: translate(2px, -1px); } 100% { transform: translate(0, 0); } }
+@media (prefers-reduced-motion: reduce) { .mastcam-noise { animation: none; } }
+.mastcam-offline {
+  position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px;
+  background: #05070b; color: #ff8a8a; letter-spacing: 0.1em; font-size: 13px; text-align: center;
+}
+.mastcam-offline span { color: #bfe8ff; letter-spacing: 0.02em; font-size: 11.5px; opacity: 0.8; }

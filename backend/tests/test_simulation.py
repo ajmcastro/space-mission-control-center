@@ -250,3 +250,10 @@ async def test_fps_replan_stays_within_the_rovers_assignment(monkeypatch):
                 assert (o["target_x"], o["target_y"]) not in visited
             mission = (await client.get(f"/api/v1/missions/{m['id']}")).json()
             assert all(o["completed"] for o in mission["objectives"])
+
+
+def test_rover_is_idle_after_collecting_a_sample():
+    from core.models.rover import Rover, RoverState
+    rover = Rover(name="R", state=RoverState.SAMPLING)
+    rover.collect_sample()
+    assert rover.state == RoverState.IDLE and rover.samples_collected == 1

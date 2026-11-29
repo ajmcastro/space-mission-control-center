@@ -77,8 +77,12 @@ async def telemetry_ws(ws: WebSocket, mission_id: str) -> None:
 async def get_telemetry(
     mission_id: str,
     limit: int = Query(default=100, le=10000),
+    types: str | None = Query(default=None, description="Comma-separated telemetry types; returns the latest matching events"),
     session: AsyncSession = Depends(get_session),
 ) -> list[TelemetryEvent]:
+    """Telemetry for a mission, oldest first. With `types`, only the newest `limit` events of those types."""
+    if types:
+        return await _telemetry_repo.get_latest(session, mission_id, [t.strip() for t in types.split(",") if t.strip()], limit)
     return await _telemetry_repo.get_for_mission(session, mission_id, limit=limit)
 
 

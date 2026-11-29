@@ -112,4 +112,6 @@ class Rover(BaseModel):
     def collect_sample(self) -> None:
         self.battery -= self.spec.sample_cost
         self.samples_collected += 1
+        # Done sampling: without this a plan that ends on a sample left the rover "sampling" forever.
+        self.state = RoverState.IDLE
         self.state = RoverState.IDLE

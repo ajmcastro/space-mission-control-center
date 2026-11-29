@@ -51,6 +51,18 @@ class TelemetryRepository:
         )
         return [_to_domain(r) for r in result.scalars().all()]
 
+    async def get_latest(
+        self, session: AsyncSession, mission_id: str, types: list[str], limit: int = 100
+    ) -> list[TelemetryEvent]:
+        """The newest `limit` events of the given types, returned oldest first."""
+        result = await session.execute(
+            select(TelemetryEventRow)
+            .where(TelemetryEventRow.mission_id == mission_id, TelemetryEventRow.type.in_(types))
+            .order_by(TelemetryEventRow.timestamp.desc())
+            .limit(limit)
+        )
+        return [_to_domain(r) for r in reversed(result.scalars().all())]
+
     async def get_of_type(
         self, session: AsyncSession, mission_id: str, event_type: str, rover_id: str | None = None
     ) -> list[TelemetryEvent]:

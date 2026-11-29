@@ -90,7 +90,8 @@ function MissionWorkspace({ missionId }: { missionId: string }) {
   const { data: hazardMap } = useHazardMap(missionId);
   const clearHazards = useClearHazards(missionId);
   const { data: checkpoints = [] } = useCheckpoints(missionId);
-  const [checkpointId, setCheckpointId] = useState<string | null>(null);
+  // `?checkpoint=<id>` (e.g. "Branch from here" in the 3D replay) preselects a checkpoint on the Timeline.
+  const [checkpointId, setCheckpointId] = useState<string | null>(() => new URLSearchParams(window.location.search).get('checkpoint'));
   const [cursorTime, setCursorTime] = useState<string | null>(null);
   const telemetryBuffer = useMissionStore(s => s.telemetryBuffer);
   useTelemetrySocket(missionId);
@@ -260,7 +261,7 @@ function MissionWorkspace({ missionId }: { missionId: string }) {
                   onClearHazards={handleClearHazards} clearingHazards={clearHazards.isPending}
                   terrainLabels={terrainLabels} setTerrainLabels={setTerrainLabels} />
               )}
-              {tab === '3d' && <ThreeDTab missionId={missionId} env={env} rovers={rovers} paths={paths} objectives={mission.objectives}
+              {tab === '3d' && <ThreeDTab missionId={missionId} env={env} rovers={rovers} paths={paths} objectives={mission.objectives} branchOf={mission.branch_of ?? null}
                 anomalies={anomalies} onResolveAnomaly={id => resolve.mutate(id)} />}
               {tab === 'telemetry' && <TelemetryTab events={telemetryEvents} rovers={rovers} roverColors={roverColors} />}
               {tab === 'charts' && <ChartsTab rovers={rovers} events={telemetryEvents} buffer={telemetryBuffer} roverColors={roverColors} />}

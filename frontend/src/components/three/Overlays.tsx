@@ -324,3 +324,97 @@ export function CellCursor({ field, cell }: { field: TerrainField; cell: [number
   if (!pts) return null;
   return <Line points={pts} color="#7cd4ff" lineWidth={2} toneMapped={false} depthTest={false} renderOrder={10} />;
 }
+
+// ─── Live onboard decisions (V6 stage 4) ─────────────────────────────────────
+
+/** An opportunistic detour or a hazard reroute, drawn for a few seconds after it happens. */
+export interface DecisionMark {
+  id: string;
+  kind: 'detour' | 'reroute';
+  from: [number, number];
+  target?: [number, number];        // detour target
+  rejoin?: [number, number];        // where a detour rejoins the route
+  end?: [number, number];           // where a reroute rejoins the plan
+  avoided?: [number, number][];     // cells a reroute steered around
+  fade: number;                     // 0 = just happened, 1 = gone
+}
+
+const DETOUR_COLOR = '#a78bfa';
+const REROUTE_COLOR = '#fb923c';
+
+function PulseRing({ position, color, opacity }: { position: THREE.Vector3; color: string; opacity: number }) {
+  const ring = useRef<THREE.Mesh>(null);
+  useFrame(({ clock }) => {
+    if (!ring.current) return;
+    const p = (clock.elapsedTime * 0.9) % 1;
+    ring.current.scale.setScalar(0.5 + p * 0.9);
+    (ring.current.material as THREE.MeshBasicMaterial).opacity = (1 - p) * opacity;
+  });
+  return (
+    <mesh ref={ring} position={[position.x, position.y + 0.1, position.z]} rotation-x={-Math.PI / 2} raycast={() => null}>
+      <ringGeometry args={[0.36, 0.44, 40]} />
+      <meshBasicMaterial color={color} transparent depthWrite={false} toneMapped={false} />
+    </mesh>
+  );
+}
+
+function CrossMark({ position, opacity }: { position: THREE.Vector3; opacity: number }) {
+  return (
+    <group position={[position.x, position.y + 0.12, position.z]} raycast={() => null}>
+      {[Math.PI / 4, -Math.PI / 4].map(r => (
+        <mesh key={r} rotation-y={r} raycast={() => null}>
+          <boxGeometry args={[0.6, 0.03, 0.07]} />
+          <meshBasicMaterial color={REROUTE_COLOR} transparent opacity={opacity} depthWrite={false} toneMapped={false} />
+        </mesh>
+      ))}
+    </group>
+  );
+}
+
+/** Detours as a violet out-and-back line with a pulsing target; reroutes as an orange line with the avoided cells crossed out. */
+export function DecisionMarks({ field, marks }: { field: TerrainField; marks: DecisionMark[] }) {
+  return (
+    <group>
+      {marks.map(m => {
+        const opacity = Math.max(0, 1 - m.fade);
+        if (opacity <= 0) return null;
+        if (m.kind === 'detour' && m.target) {
+          const pts = drapePath(field, [m.from, m.target, m.rejoin ?? m.target], 0.18);
+          return (
+            <group key={m.id}>
+              <Line points={pts} color={DETOUR_COLOR} lineWidth={2.4} dashed dashSize={0.25} gapSize={0.15} transparent opacity={opacity} toneMapped={false} />
+              <PulseRing position={field.cellToWorld(m.target[0], m.target[1])} color={DETOUR_COLOR} opacity={opacity} />
+            </group>
+          );
+        }
+        if (m.kind === 'reroute' && m.end) {
+          const pts = drapePath(field, [m.from, m.end], 0.18);
+          return (
+            <group key={m.id}>
+              <Line points={pts} color={REROUTE_COLOR} lineWidth={2.4} dashed dashSize={0.25} gapSize={0.15} transparent opacity={opacity} toneMapped={false} />
+              {(m.avoided ?? []).map(([x, y]) => <CrossMark key={`${x},${y}`} position={field.cellToWorld(x, y)} opacity={opacity} />)}
+            </group>
+          );
+        }
+        return null;
+      })}
+    </group>
+  );
+}
+
+// ─── What-if branches (V6 stage 4) ───────────────────────────────────────────
+
+/** The original mission's rover tracks, drawn translucent over a what-if branch for comparison. */
+export function GhostTracks({ field, tracks }: { field: TerrainField; tracks: { key: string; color: string; cells: [number, number][] }[] }) {
+  const lines = useMemo(
+    () => tracks.filter(t => t.cells.length > 1).map(t => ({ ...t, pts: drapePath(field, t.cells, 0.1) })),
+    [tracks, field],
+  );
+  return (
+    <group>
+      {lines.map(l => (
+        <Line key={l.key} points={l.pts} color={l.color} lineWidth={3.4} transparent opacity={0.78} depthWrite={false} toneMapped={false} />
+      ))}
+    </group>
+  );
+}

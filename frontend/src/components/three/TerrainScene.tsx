@@ -4,28 +4,35 @@ import { Canvas, useFrame, useThree, type ThreeEvent } from '@react-three/fiber'
 import { OrbitControls } from '@react-three/drei';
 import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib';
 import { useQuery } from '@tanstack/react-query';
+import { useNavigate } from 'react-router-dom';
 import {
   Route, Sparkles, CloudFog, Flame, Moon, Sun, Mountain, Eye, Scan, RotateCcw, MousePointer2,
-  Car, Camera, Crosshair, History, Play, Pause, X, Send, TriangleAlert, Gauge, Construction,
+  Car, Camera, Crosshair, History, Play, Pause, X, Send, TriangleAlert, Gauge, Construction, GitFork, Package, CameraOff,
 } from 'lucide-react';
-import type { Anomaly, Environment, Objective, Rover } from '@/types';
+import type { Anomaly, Environment, InstrumentKind, Objective, Rover, TelemetryEvent } from '@/types';
 import type { MapPath } from '@/components/GridMap';
 import { CellDetails } from '@/components/GridMap';
 import { Kbd, Select } from '@/components/ui/primitives';
 import { useHotkeys } from '@/hooks/useHotkeys';
 import { useCommStatus, useUplinkQueue } from '@/hooks/useComm';
 import { useHazardMap } from '@/hooks/useHazards';
+import { useSamples } from '@/hooks/useSamples';
+import { useCheckpoints } from '@/hooks/useReplay';
+import { CheckpointMarkers, SolLanes } from '@/components/TimelinePlayer';
 import { simulationApi, telemetryApi } from '@/services/api';
 import { toast } from '@/store/uiStore';
-import { batteryTone, humanize, tone, toneVar } from '@/theme/semantic';
+import { INSTRUMENT_ICON, INSTRUMENT_LABEL, INSTRUMENT_STATUS_TONE, ROVER_STATE_TONE, batteryTone, humanize, tone, toneVar } from '@/theme/semantic';
 import { positionalEvents, replayRovers } from '@/lib/replay';
 import { createTerrainField, shapeSignature, type TerrainField } from './heightfield';
 import { Terrain } from './Terrain';
 import { Sky } from './Sky';
 import { Geysers } from './Geysers';
 import { FogOfWar } from './FogOfWar';
-import { CellCursor, HazardOverlay, Objectives, Routes, Samples, ScienceOverlay, WheelTracks } from './Overlays';
-import { Rover3D, type RoverHandle } from './Rover3D';
+import {
+  CellCursor, DecisionMarks, GhostTracks, HazardOverlay, Objectives, Routes, Samples, ScienceOverlay, WheelTracks,
+  type DecisionMark,
+} from './Overlays';
+import { Rover3D, type RoverFault, type RoverHandle } from './Rover3D';
 import { AnomalyMarkers, QueuedTargets } from './Markers';
 import { QUALITY, QualityContext, initialQuality, storeQuality, type QualityLevel } from './quality';
 
@@ -38,14 +45,80 @@ export interface TerrainSceneProps {
   roverColors: Record<string, string>;
   anomalies?: Anomaly[];
   onResolveAnomaly?: (id: string) => void;
+  /** For a what-if branch: the original mission, whose rover tracks can be drawn for comparison. */
+  branchOf?: string | null;
 }
 
 type CameraMode = 'overview' | 'top' | 'horizon' | 'chase' | 'mast';
-type Layers = { routes: boolean; science: boolean; hazards: boolean; fog: boolean; plumes: boolean; anomalies: boolean };
+type Layers = { routes: boolean; science: boolean; hazards: boolean; fog: boolean; plumes: boolean; anomalies: boolean; original: boolean };
 type Registry = Map<string, RoverHandle>;
 
 const LAYER_KEY = 'mc-3d-layers';
-const DEFAULT_LAYERS: Layers = { routes: true, science: false, hazards: true, fog: true, plumes: true, anomalies: true };
+const DEFAULT_LAYERS: Layers = { routes: true, science: false, hazards: true, fog: true, plumes: true, anomalies: true, original: true };
+const DECISION_TYPES = ['opportunistic_science', 'hazard_event'];
+const LIVE_DECISION_SECONDS = 12;      // how long a live detour / reroute stays drawn
+const REPLAY_DECISION_FRAMES = 14;     // … and for how many frames in the 3D replay
+const FAULT_SPARK_SECONDS = 15;        // only animate sensor faults this recent
+const GHOST_COLORS = ['#a855f7', '#d946ef', '#8b5cf6', '#c026d3'];
+
+/** An opportunistic-science or hazard-reroute telemetry event as a 3D decision mark (or null for other events). */
+function toDecision(e: TelemetryEvent, fade: number): DecisionMark | null {
+  const p = e.payload as Record<string, unknown>;
+  const cell = (v: unknown) => (Array.isArray(v) && v.length === 2 ? [Number(v[0]), Number(v[1])] as [number, number] : undefined);
+  const from = cell(p.from);
+  if (!from) return null;
+  if (e.type === 'opportunistic_science') {
+    return { id: e.id, kind: 'detour', from, target: [Number(p.x), Number(p.y)], rejoin: cell(p.rejoin), fade };
+  }
+  if (e.type === 'hazard_event' && p.event_type === 'hazard.rerouted') {
+    return { id: e.id, kind: 'reroute', from, end: cell(p.end), avoided: (p.avoided as unknown[] ?? []).map(cell).filter(Boolean) as [number, number][], fade };
+  }
+  return null;
+}
+
+/** The selected rover's resources and instrument health, over the scene. */
+function RoverHud({ rover, color, samplesHeld }: { rover: Rover; color: string; samplesHeld: number }) {
+  const { budget, sol_state: sol } = rover;
+  const bt = batteryTone(rover.battery_pct);
+  return (
+    <div className="scene-hud rover-hud" aria-label={`${rover.name} status`}>
+      <div className="rover-hud-row">
+        <span className="rover-hud-dot" style={{ background: color }} />
+        <b>{rover.name}</b>
+        <span className="mono" style={{ marginLeft: 'auto', color: toneVar(ROVER_STATE_TONE[rover.state] ?? 'neutral') }}>
+          {rover.state === 'charging' ? `resting · sol ${sol.sol}` : humanize(rover.state)}
+        </span>
+      </div>
+      <div className="rover-hud-row" title={`Drive steps this sol: ${sol.steps_this_sol} of ${budget.max_steps_per_sol}`}>
+        <Moon size={11} /> <span className="mono">Sol {sol.sol}</span>
+        <span className="rover-hud-bar"><span style={{ width: `${Math.min(100, (sol.steps_this_sol / budget.max_steps_per_sol) * 100)}%`, background: 'var(--c-violet)' }} /></span>
+        <span className="mono muted">{sol.steps_this_sol}/{budget.max_steps_per_sol}</span>
+      </div>
+      <div className="rover-hud-row" title={`Battery ${rover.battery_pct.toFixed(1)} % · reserve ${budget.battery_reserve_pct} %`}>
+        <Gauge size={11} />
+        <span className="rover-hud-bar">
+          <span style={{ width: `${rover.battery_pct}%`, background: toneVar(bt) }} />
+          <i style={{ left: `${budget.battery_reserve_pct}%` }} />
+        </span>
+        <span className="mono" style={{ color: toneVar(bt) }}>{rover.battery_pct.toFixed(0)}%</span>
+        <span className="mono muted" title={`Sample cache: ${samplesHeld} of ${budget.sample_slots} slots`} style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}>
+          <Package size={11} />{samplesHeld}/{budget.sample_slots}
+        </span>
+      </div>
+      <div className="rover-hud-row">
+        {rover.instruments.map(i => {
+          const Icon = INSTRUMENT_ICON[i.kind];
+          const t = INSTRUMENT_STATUS_TONE[i.status];
+          return (
+            <span key={i.kind} className="rover-hud-inst" title={`${INSTRUMENT_LABEL[i.kind]}: ${i.health.toFixed(0)} %, ${i.status}`} style={{ color: toneVar(t) }}>
+              <Icon size={11} /><span className="mono">{i.health.toFixed(0)}</span>
+            </span>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
 const REPLAY_SPEEDS = [{ label: '1×', ms: 400 }, { label: '2×', ms: 200 }, { label: '5×', ms: 80 }];
 
 function loadLayers(): Layers {
@@ -171,8 +244,17 @@ function MastcamHud({ rover, registry }: { rover: Rover; registry: React.Mutable
     return () => clearInterval(h);
   }, [rover.id, registry]);
   const bt = batteryTone(rover.battery_pct);
+  const cam = rover.instruments.find(i => i.kind === 'camera');
   return (
     <div className="mastcam">
+      {cam?.status === 'degraded' && <div className="mastcam-noise" style={{ opacity: Math.min(0.55, (60 - cam.health) / 60 + 0.12) }} />}
+      {cam?.status === 'offline' && (
+        <div className="mastcam-offline">
+          <CameraOff size={28} />
+          <b>MASTCAM OFFLINE</b>
+          <span>Camera health {cam.health.toFixed(0)} %. Recalibrate it from the Instruments tab.</span>
+        </div>
+      )}
       <div className="mastcam-frame" />
       <div className="mastcam-cross" />
       <div className="mastcam-label" style={{ top: 72, left: 40 }}><span className="mastcam-rec" />MASTCAM-L · {rover.name.toUpperCase()}</div>
@@ -184,6 +266,7 @@ function MastcamHud({ rover, registry }: { rover: Rover; registry: React.Mutable
       <div className="mastcam-label" style={{ bottom: 100, right: 40, textAlign: 'right', lineHeight: 1.6 }}>
         POS {rover.x},{rover.y} · {humanize(rover.state).toUpperCase()}<br />
         <span style={{ color: toneVar(bt) }}>BATT {rover.battery_pct.toFixed(1)}%</span>
+        {cam && cam.status !== 'nominal' && <><br /><span style={{ color: toneVar(INSTRUMENT_STATUS_TONE[cam.status]) }}>CAM {cam.status.toUpperCase()} {cam.health.toFixed(0)}%</span></>}
       </div>
     </div>
   );
@@ -192,8 +275,9 @@ function MastcamHud({ rover, registry }: { rover: Rover; registry: React.Mutable
 interface Hover { cell: [number, number] | null; rover: Rover | null; x: number; y: number }
 
 export function TerrainScene({
-  missionId, environment, rovers, paths, objectives, roverColors, anomalies = [], onResolveAnomaly,
+  missionId, environment, rovers, paths, objectives, roverColors, anomalies = [], onResolveAnomaly, branchOf = null,
 }: TerrainSceneProps) {
+  const navigate = useNavigate();
   const { grid } = environment;
   const shapeKey = shapeSignature(grid);
   // The field is rebuilt only when the terrain shape changes, not on every 2s poll.
@@ -228,6 +312,29 @@ export function TerrainScene({
   });
   const frames = useMemo(() => positionalEvents(rawEvents), [rawEvents]);
   const lastFrame = Math.max(0, frames.length - 1);
+  const solEvents = useMemo(() => rawEvents.filter(e => e.type === 'sol_event'), [rawEvents]);
+  const { data: checkpoints = [] } = useCheckpoints(missionId);
+  const [replayCheckpoint, setReplayCheckpoint] = useState<string | null>(null);
+  const { data: samples = [] } = useSamples(missionId);
+  const samplesHeld = (roverId: string) => samples.filter(s => s.rover_id === roverId && s.state !== 'archived').length;
+
+  // Live onboard decisions (detours, hazard reroutes), drawn for a few seconds after they happen.
+  const { data: decisionEvents = [] } = useQuery({
+    queryKey: ['decision-events', missionId],
+    queryFn: () => telemetryApi.getLatestOfTypes(missionId, DECISION_TYPES, 30),
+    refetchInterval: 2000,
+    enabled: !replay.on,
+  });
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => { const h = setInterval(() => setNow(Date.now()), 500); return () => clearInterval(h); }, []);
+
+  // A what-if branch can show the original mission's tracks for comparison.
+  const { data: sourceRovers = [] } = useQuery({
+    queryKey: ['rovers', branchOf],
+    queryFn: () => simulationApi.listRovers(branchOf!),
+    enabled: !!branchOf,
+    staleTime: 30_000,
+  });
 
   useEffect(() => {
     if (!replay.on || !replay.playing) return;
@@ -244,6 +351,41 @@ export function TerrainScene({
   );
   const selected = rovers.find(r => r.id === selectedId) ?? rovers[0] ?? null;
   const shownSelected = shownRovers.find(r => r.id === selected?.id) ?? null;
+
+  const decisions = useMemo<DecisionMark[]>(() => {
+    if (replay.on) {
+      const idx = Math.min(replay.idx, lastFrame);
+      const ts = frames[idx]?.timestamp;
+      if (!ts) return [];
+      return rawEvents
+        .filter(e => DECISION_TYPES.includes(e.type) && e.timestamp <= ts)
+        .map(e => {
+          const at = frames.findIndex(f => f.timestamp >= e.timestamp);
+          return toDecision(e, ((idx - (at === -1 ? idx : at)) / REPLAY_DECISION_FRAMES));
+        })
+        .filter((m): m is DecisionMark => !!m && m.fade < 1);
+    }
+    return decisionEvents
+      .map(e => toDecision(e, (now - Date.parse(e.timestamp.endsWith('Z') ? e.timestamp : `${e.timestamp}Z`)) / 1000 / LIVE_DECISION_SECONDS))
+      .filter((m): m is DecisionMark => !!m && m.fade >= 0 && m.fade < 1);
+  }, [replay.on, replay.idx, lastFrame, frames, rawEvents, decisionEvents, now]);
+
+  const faults = useMemo(() => {
+    const out: Record<string, RoverFault> = {};
+    if (replay.on) return out;
+    for (const a of anomalies) {
+      if (a.type !== 'sensor_fault' || !a.instrument) continue;
+      const age = (now - Date.parse(a.detected_at.endsWith('Z') ? a.detected_at : `${a.detected_at}Z`)) / 1000;
+      if (age >= 0 && age < FAULT_SPARK_SECONDS) out[a.rover_id] = { id: a.id, instrument: a.instrument as InstrumentKind };
+    }
+    return out;
+  }, [anomalies, now, replay.on]);
+
+  // Original tracks share one violet (matching the "Original" chip) so they never read as this branch's routes.
+  const ghostTracks = useMemo(() => sourceRovers.map((r, i) => ({
+    key: r.id, color: GHOST_COLORS[i % GHOST_COLORS.length],
+    cells: [...r.path_history, [r.x, r.y] as [number, number]],
+  })), [sourceRovers]);
 
   useEffect(() => { if (!selectedId && rovers[0]) setSelectedId(rovers[0].id); }, [rovers, selectedId]);
   useEffect(() => { if ((mode === 'chase' || mode === 'mast') && !selected) setMode('overview'); }, [mode, selected]);
@@ -341,12 +483,14 @@ export function TerrainScene({
           <Samples field={field} grid={grid} />
           <Objectives field={field} grid={grid} objectives={objectives} />
           {layers.routes && !replay.on && <Routes field={field} plans={paths} />}
+          {branchOf && layers.original && <GhostTracks field={field} tracks={ghostTracks} />}
+          {mode !== 'mast' && <DecisionMarks field={field} marks={decisions} />}
           {shownRovers.map(r => (
             <Rover3D
               key={r.id} rover={r} field={field} accent={roverColors[r.id] ?? '#5cc8ff'}
               commOpen={!!comm?.open} selected={r.id === selected?.id && mode !== 'mast'}
               onSelect={rv => setSelectedId(rv.id)} onHover={onHoverRover} onLeave={() => setHover(null)}
-              register={register}
+              register={register} lastFault={faults[r.id] ?? null}
             />
           ))}
           {layers.anomalies && !replay.on && mode !== 'mast' && (
@@ -359,6 +503,9 @@ export function TerrainScene({
       </Canvas>
 
       {mode === 'mast' && shownSelected && <MastcamHud rover={shownSelected} registry={registry} />}
+      {mode !== 'mast' && !replay.on && shownSelected && (
+        <RoverHud rover={shownSelected} color={roverColors[shownSelected.id] ?? '#5cc8ff'} samplesHeld={samplesHeld(shownSelected.id)} />
+      )}
 
       <div className="scene-hud tl" role="toolbar" aria-label="Scene layers">
         <button className="chip" aria-pressed={layers.routes} onClick={() => toggle('routes')} title="Planned routes (R)"><Route size={13} /> Routes</button>
@@ -367,6 +514,11 @@ export function TerrainScene({
         <button className="chip" aria-pressed={layers.fog} style={tone('info')} onClick={() => toggle('fog')} title="Fog of war (F)"><CloudFog size={13} /> Fog</button>
         <button className="chip" aria-pressed={layers.plumes} style={tone('violet')} onClick={() => toggle('plumes')} title="Geyser plumes"><Flame size={13} /> Plumes</button>
         <button className="chip" aria-pressed={layers.anomalies} style={tone('danger')} onClick={() => toggle('anomalies')} title="Anomaly markers"><TriangleAlert size={13} /> Anomalies</button>
+        {branchOf && (
+          <button className="chip" aria-pressed={layers.original} style={tone('violet')} onClick={() => toggle('original')} title="Original mission's rover tracks, for comparison with this what-if branch">
+            <GitFork size={13} /> Original
+          </button>
+        )}
       </div>
 
       <div className="scene-hud tr" role="toolbar" aria-label="Camera">
@@ -433,21 +585,42 @@ export function TerrainScene({
       )}
 
       {replay.on && (
-        <div className="scene-hud bc">
-          <button className="btn btn-sm btn-primary btn-icon" onClick={() => setReplay(r => ({ ...r, playing: !r.playing, idx: r.idx >= lastFrame ? 0 : r.idx }))} aria-label={replay.playing ? 'Pause' : 'Play'}>
-            {replay.playing ? <Pause size={13} /> : <Play size={13} />}
-          </button>
-          <input type="range" min={0} max={lastFrame} value={Math.min(replay.idx, lastFrame)} style={{ width: 280, accentColor: 'var(--accent)' }}
-            onChange={e => setReplay(r => ({ ...r, playing: false, idx: Number(e.target.value) }))} aria-label="Replay position" />
-          <span className="mono muted" style={{ fontSize: 11, minWidth: 150 }}>
-            {frames.length === 0 ? 'no telemetry yet' : `${Math.min(replay.idx, lastFrame) + 1}/${frames.length} · ${new Date(frames[Math.min(replay.idx, lastFrame)].timestamp).toLocaleTimeString()}`}
-          </span>
-          <span className="seg" role="group" aria-label="Replay speed">
-            {REPLAY_SPEEDS.map(s => (
-              <button key={s.ms} aria-pressed={replay.speed === s.ms} onClick={() => setReplay(r => ({ ...r, speed: s.ms }))} style={{ height: 20, padding: '0 8px', fontSize: 11 }}>{s.label}</button>
-            ))}
-          </span>
-          <button className="btn btn-sm btn-ghost btn-icon" onClick={() => setReplay(r => ({ ...r, on: false, playing: false }))} aria-label="Exit replay"><X size={13} /></button>
+        <div className="scene-hud bc replay-hud">
+          <div className="replay-controls">
+            <button className="btn btn-sm btn-primary btn-icon" onClick={() => setReplay(r => ({ ...r, playing: !r.playing, idx: r.idx >= lastFrame ? 0 : r.idx }))} aria-label={replay.playing ? 'Pause' : 'Play'}>
+              {replay.playing ? <Pause size={13} /> : <Play size={13} />}
+            </button>
+            <input type="range" min={0} max={lastFrame} value={Math.min(replay.idx, lastFrame)} style={{ flex: 1, accentColor: 'var(--accent)' }}
+              onChange={e => setReplay(r => ({ ...r, playing: false, idx: Number(e.target.value) }))} aria-label="Replay position" />
+            <span className="mono muted" style={{ fontSize: 11, minWidth: 150 }}>
+              {frames.length === 0 ? 'no telemetry yet' : `${Math.min(replay.idx, lastFrame) + 1}/${frames.length} · ${new Date(frames[Math.min(replay.idx, lastFrame)].timestamp).toLocaleTimeString()}`}
+            </span>
+            <span className="seg" role="group" aria-label="Replay speed">
+              {REPLAY_SPEEDS.map(s => (
+                <button key={s.ms} aria-pressed={replay.speed === s.ms} onClick={() => setReplay(r => ({ ...r, speed: s.ms }))} style={{ height: 20, padding: '0 8px', fontSize: 11 }}>{s.label}</button>
+              ))}
+            </span>
+            <button className="btn btn-sm btn-ghost btn-icon" onClick={() => setReplay(r => ({ ...r, on: false, playing: false }))} aria-label="Exit replay"><X size={13} /></button>
+          </div>
+          <SolLanes events={frames} solEvents={solEvents} rovers={rovers} roverColors={roverColors} cursor={Math.min(replay.idx, lastFrame)} />
+          <CheckpointMarkers checkpoints={checkpoints} events={frames} selectedId={replayCheckpoint}
+            onSelect={id => {
+              setReplayCheckpoint(id);
+              const cp = checkpoints.find(c => c.id === id);
+              const i = cp ? frames.findIndex(f => f.timestamp >= cp.created_at) : -1;
+              setReplay(r => ({ ...r, playing: false, idx: i === -1 ? lastFrame : i }));
+            }} />
+          {replayCheckpoint && (() => {
+            const cp = checkpoints.find(c => c.id === replayCheckpoint);
+            return cp ? (
+              <div className="replay-checkpoint">
+                <span className="truncate"><b>{cp.label}</b> <span className="muted">· {cp.summary.objectives_done}/{cp.summary.objectives_total} objectives</span></span>
+                <button className="btn btn-sm btn-secondary" onClick={() => navigate(`/missions/${missionId}?tab=timeline&checkpoint=${cp.id}`)}>
+                  <GitFork size={12} /> Branch from here
+                </button>
+              </div>
+            ) : null;
+          })()}
         </div>
       )}
 

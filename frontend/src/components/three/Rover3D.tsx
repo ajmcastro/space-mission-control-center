@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { useFrame, type ThreeEvent } from '@react-three/fiber';
-import type { Rover } from '@/types';
+import type { InstrumentKind, InstrumentStatus, Rover } from '@/types';
 import type { TerrainField } from './heightfield';
 import { SATURN_DIR } from './Sky';
 import { useQuality } from './quality';
@@ -11,7 +11,9 @@ import { useQuality } from './quality';
  * (no external assets) and animated from telemetry: it drives between cells, steers,
  * pitches and rolls with the terrain, spins its wheels, deploys its arm while
  * sampling, aims its high-gain antenna at Saturn while the uplink window is open,
- * and shows its state on a mast beacon.
+ * and shows its state on a mast beacon. It also shows the V5 operations state (V6 stage 4):
+ * a rest phase between sols (mast down, antenna stowed, lights off, RTG glow), status lights
+ * on its three science instruments, and a spark burst on the part that raised a sensor fault.
  *
  * Local frame: +Z forward, +Y up, +X to the rover's left.
  */
@@ -31,6 +33,56 @@ const STATE_LAMP: Record<string, string> = {
   idle: '#3ddc97', moving: '#6aa6ff', sampling: '#f5b544', charging: '#a78bfa',
   stuck: '#ff6161', comm_lost: '#fb923c', error: '#ff6161', safe_mode: '#22d3ee',
 };
+
+const INSTRUMENT_LIGHT: Record<InstrumentStatus, string> = { nominal: '#3ddc97', degraded: '#f5b544', offline: '#ff6161' };
+
+/** Last sensor fault to animate: a new `id` replays the spark burst on that instrument. */
+export interface RoverFault { id: string; instrument: InstrumentKind }
+
+const SPARK_COUNT = 14;
+const SPARK_LIFE = 0.9;
+
+/** A short burst of sparks at its parent's origin, replayed whenever `trigger` changes. */
+function Sparks({ trigger }: { trigger: string | null }) {
+  const points = useRef<THREE.Points>(null);
+  const start = useRef(-10);
+  const pending = useRef(false);
+  const dirs = useMemo(() => Array.from({ length: SPARK_COUNT }, () =>
+    new THREE.Vector3(Math.random() - 0.5, Math.random() * 0.8 + 0.2, Math.random() - 0.5).normalize()), []);
+  const geo = useMemo(() => {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array(SPARK_COUNT * 3), 3));
+    return g;
+  }, []);
+  const mat = useMemo(() => new THREE.PointsMaterial({
+    color: '#ffd27a', size: 0.035, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false,
+  }), []);
+  useEffect(() => () => { geo.dispose(); mat.dispose(); }, [geo, mat]);
+  useEffect(() => { if (trigger) pending.current = true; }, [trigger]);
+  useFrame(({ clock }) => {
+    const p = points.current;
+    if (!p) return;
+    if (pending.current) { start.current = clock.elapsedTime; pending.current = false; }
+    const age = clock.elapsedTime - start.current;
+    p.visible = age >= 0 && age < SPARK_LIFE;
+    if (!p.visible) return;
+    const pos = geo.attributes.position as THREE.BufferAttribute;
+    const r = 0.05 + age * 0.4;
+    dirs.forEach((d, i) => pos.setXYZ(i, d.x * r, d.y * r - age * age * 0.25, d.z * r));
+    pos.needsUpdate = true;
+    mat.opacity = 1 - age / SPARK_LIFE;
+  });
+  return <points ref={points} geometry={geo} material={mat} visible={false} raycast={() => null} />;
+}
+
+/** A small status light whose colour, and pulse, follow an instrument's status. */
+function StatusLight({ material, position }: { material: THREE.MeshStandardMaterial; position: [number, number, number] }) {
+  return (
+    <mesh position={position} material={material} raycast={() => null}>
+      <sphereGeometry args={[0.011, 10, 8]} />
+    </mesh>
+  );
+}
 
 // Shared materials: one set for every rover keeps draw-state changes low.
 const M = {
@@ -100,9 +152,10 @@ function Suspension({ side, spin }: { side: 1 | -1; spin: React.MutableRefObject
 }
 
 export function Rover3D({
-  rover, field, accent, commOpen, selected, onSelect, onHover, onLeave, register,
+  rover, field, accent, commOpen, selected, onSelect, onHover, onLeave, register, lastFault = null,
 }: {
   rover: Rover;
+  lastFault?: RoverFault | null;
   field: TerrainField;
   accent: string;
   commOpen: boolean;
@@ -124,6 +177,21 @@ export function Rover3D({
   const selRing = useRef<THREE.Mesh>(null);
   const headlight = useRef<THREE.SpotLight>(null);
   const wheels = useRef<THREE.Group[]>([]);
+  const rtgGlow = useRef<THREE.Mesh>(null);
+
+  // Per-rover instrument lights (colours differ per rover, so these cannot be shared).
+  const lights = useMemo(() => ({
+    camera: new THREE.MeshStandardMaterial({ toneMapped: false }),
+    drill: new THREE.MeshStandardMaterial({ toneMapped: false }),
+    spectrometer: new THREE.MeshStandardMaterial({ toneMapped: false }),
+  }), []);
+  const glowMat = useMemo(() => new THREE.MeshBasicMaterial({
+    color: '#a78bfa', transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false,
+  }), []);
+  useEffect(() => () => { Object.values(lights).forEach(m => m.dispose()); glowMat.dispose(); }, [lights, glowMat]);
+  const status = useMemo(() => Object.fromEntries((rover.instruments ?? []).map(i => [i.kind, i.status])) as Partial<Record<InstrumentKind, InstrumentStatus>>,
+    [rover.instruments]);
+  const sparkFor = (kind: InstrumentKind) => (lastFault?.instrument === kind ? lastFault.id : null);
 
   const sim = useRef({ pos: field.cellToWorld(rover.x, rover.y), heading: 0, pitch: 0, roll: 0, travelled: 0, arm: 0, init: false });
   const target = useMemo(() => field.cellToWorld(rover.x, rover.y), [field, rover.x, rover.y]);
@@ -192,15 +260,35 @@ export function Rover3D({
     if (shoulder.current) shoulder.current.rotation.x = THREE.MathUtils.lerp(-1.75, 0.55, s.arm);
     if (elbow.current) elbow.current.rotation.x = THREE.MathUtils.lerp(2.75, 0.95, s.arm);
 
-    // Mast camera scans while idle, looks ahead while driving.
+    // Mast camera scans while idle, looks ahead while driving, and tips down to rest between sols.
+    const resting = rover.state === 'charging';
     if (head.current) {
       const scan = rover.state === 'idle' ? Math.sin(t * 0.4 + rover.x) * 0.8 : 0;
       head.current.rotation.y += (scan - head.current.rotation.y) * Math.min(1, dt * 2);
+      head.current.rotation.x += ((resting ? 0.75 : 0) - head.current.rotation.x) * Math.min(1, dt * 1.5);
     }
 
-    // High-gain antenna: track Saturn (relay) during the uplink window, stow otherwise.
+    // RTG glow pulses slowly while the rover recharges in its rest phase.
+    if (rtgGlow.current) {
+      const target = resting ? 0.22 + Math.sin(t * 1.6) * 0.1 : 0;
+      glowMat.opacity += (target - glowMat.opacity) * Math.min(1, dt * 3);
+      rtgGlow.current.visible = glowMat.opacity > 0.01;
+    }
+
+    // Instrument status lights: steady when nominal, pulsing when degraded, a dim blink when offline.
+    (['camera', 'drill', 'spectrometer'] as InstrumentKind[]).forEach((kind, i) => {
+      const st = status[kind] ?? 'nominal';
+      const m = lights[kind];
+      m.color.set(INSTRUMENT_LIGHT[st]);
+      m.emissive.set(INSTRUMENT_LIGHT[st]);
+      m.emissiveIntensity = st === 'nominal' ? 1.2
+        : st === 'degraded' ? 0.6 + (Math.sin(t * 3 + i) * 0.5 + 0.5) * 1.6
+        : (Math.sin(t * 1.2 + i) > 0.6 ? 1.4 : 0.15);
+    });
+
+    // High-gain antenna: track Saturn (relay) during the uplink window, stow otherwise (and while resting).
     if (hga.current) {
-      if (commOpen && rover.state !== 'comm_lost') {
+      if (commOpen && !resting && rover.state !== 'comm_lost') {
         hga.current.getWorldPosition(aim);
         aim.addScaledVector(SATURN_DIR, 50);
         hga.current.lookAt(aim);
@@ -228,7 +316,7 @@ export function Rover3D({
       selRing.current.visible = selected;
       selRing.current.rotation.z = t * 0.6;
     }
-    if (headlight.current) headlight.current.intensity = rover.state === 'safe_mode' ? 0 : 6;
+    if (headlight.current) headlight.current.intensity = rover.state === 'safe_mode' || resting ? 0 : 6;
   });
 
   return (
@@ -270,6 +358,9 @@ export function Rover3D({
           <mesh material={M.rtg} castShadow>
             <cylinderGeometry args={[0.055, 0.055, 0.24, 16]} />
           </mesh>
+          <mesh ref={rtgGlow} material={glowMat} visible={false} raycast={() => null}>
+            <sphereGeometry args={[0.1, 16, 12]} />
+          </mesh>
           {Array.from({ length: 8 }, (_, i) => (
             <mesh key={i} rotation-y={(i / 8) * Math.PI * 2} material={M.dark} castShadow>
               <boxGeometry args={[0.15, 0.2, 0.006]} />
@@ -294,7 +385,19 @@ export function Rover3D({
             <sphereGeometry args={[0.014, 12, 8]} />
             <meshStandardMaterial ref={lamp} toneMapped={false} />
           </mesh>
+          <StatusLight material={lights.camera} position={[0.064, 0.02, 0.03]} />
+          <group position={[0, 0, 0.05]}><Sparks trigger={sparkFor('camera')} /></group>
         </group>
+
+        {/* Spectrometer housing on the deck, with its status light */}
+        <mesh position={[-0.15, 0.42, 0.18]} material={M.dark} castShadow>
+          <boxGeometry args={[0.09, 0.045, 0.08]} />
+        </mesh>
+        <mesh position={[-0.15, 0.43, 0.222]} rotation-x={Math.PI / 2} material={M.lens}>
+          <cylinderGeometry args={[0.012, 0.012, 0.01, 10]} />
+        </mesh>
+        <StatusLight material={lights.spectrometer} position={[-0.12, 0.45, 0.18]} />
+        <group position={[-0.15, 0.45, 0.2]}><Sparks trigger={sparkFor('spectrometer')} /></group>
 
         {/* Low-gain antenna */}
         <mesh position={[-0.18, 0.5, 0.18]} material={M.alu}>
@@ -330,6 +433,8 @@ export function Rover3D({
               <mesh position={[0, -0.045, 0]} material={M.alu}>
                 <coneGeometry args={[0.012, 0.05, 8]} />
               </mesh>
+              <StatusLight material={lights.drill} position={[0.036, 0.012, 0]} />
+              <group position={[0, -0.07, 0]}><Sparks trigger={sparkFor('drill')} /></group>
             </group>
           </group>
         </group>

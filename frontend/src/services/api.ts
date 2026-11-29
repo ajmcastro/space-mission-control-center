@@ -100,6 +100,9 @@ export const simulationApi = {
 export const telemetryApi = {
   getEvents: (missionId: string, limit = 100) =>
     http.get<TelemetryEvent[]>(`/telemetry/events/${missionId}`, { params: { limit } }).then(r => r.data),
+  /** The newest `limit` events of the given telemetry types, oldest first. */
+  getLatestOfTypes: (missionId: string, types: string[], limit = 30) =>
+    http.get<TelemetryEvent[]>(`/telemetry/events/${missionId}`, { params: { limit, types: types.join(',') } }).then(r => r.data),
   getAnomalies: (missionId?: string) => {
     const url = missionId ? `/telemetry/anomalies/${missionId}` : '/telemetry/anomalies';
     return http.get<Anomaly[]>(url).then(r => r.data);

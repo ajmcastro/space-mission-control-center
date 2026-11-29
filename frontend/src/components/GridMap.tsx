@@ -5,7 +5,7 @@ import {
   GEYSER_DORMANT_COLOR, TERRAIN_COLOR, TERRAIN_DESCRIPTION, TERRAIN_LABEL,
   hazardOverlayColor, labelOn, scienceOverlayColor, shade,
 } from '@/theme/terrain';
-import { ROVER_STATE_TONE, batteryTone, humanize, toneVar } from '@/theme/semantic';
+import { INSTRUMENT_STATUS_TONE, ROVER_STATE_TONE, batteryTone, humanize, toneVar } from '@/theme/semantic';
 import { useThemeColors } from '@/hooks/useThemeColors';
 import { Badge } from '@/components/ui/primitives';
 
@@ -296,7 +296,14 @@ export function CellDetails(p: {
         <div style={{ paddingBottom: 6, marginBottom: 6, borderBottom: '1px solid var(--border)' }}>
           <div style={{ fontWeight: 650, color: p.roverColor }}>{p.rover.name}</div>
           <div className="muted" style={{ fontSize: 11 }}>
-            {humanize(p.rover.state)} · <span style={{ color: toneVar(batteryTone(p.rover.battery_pct)) }}>{p.rover.battery_pct.toFixed(1)}%</span> · {p.rover.samples_collected} samples
+            {humanize(p.rover.state)} · <span style={{ color: toneVar(batteryTone(p.rover.battery_pct)) }}>{p.rover.battery_pct.toFixed(1)}%</span> · {p.rover.samples_collected} samples · sol {p.rover.sol_state.sol}
+          </div>
+          <div className="mono" style={{ fontSize: 10.5, display: 'flex', gap: 10, marginTop: 3 }}>
+            {p.rover.instruments.map(i => (
+              <span key={i.kind} style={{ color: toneVar(INSTRUMENT_STATUS_TONE[i.status]) }} title={`${i.kind}: ${i.status}`}>
+                {i.kind.slice(0, 4)} {i.health.toFixed(0)}%
+              </span>
+            ))}
           </div>
         </div>
       )}

@@ -428,3 +428,24 @@ class TestReplayApi:
         assert len((await client.get(f"/api/v1/replay/missions/{mission_id}/branches")).json()) == 1
         cmp = await client.get("/api/v1/replay/compare", params={"a": mission_id, "b": branch.json()["mission"]["id"]})
         assert cmp.status_code == 200 and cmp.json()["diverged_at"]["label"] == "t0"
+
+
+class TestTelemetryTypesFilter:
+    async def test_events_filtered_by_type_return_the_latest(self, client: AsyncClient):
+        from core.database import AsyncSessionLocal
+        from core.models.telemetry import TelemetryEvent, TelemetryType
+        from core.repositories import TelemetryRepository
+        from datetime import datetime, timedelta, timezone
+        r = await client.post("/api/v1/missions/", json={"name": "Types filter"})
+        mid = r.json()["id"]
+        t0 = datetime.now(timezone.utc)
+        async with AsyncSessionLocal() as session:
+            repo = TelemetryRepository()
+            for i in range(5):
+                await repo.append(session, TelemetryEvent(type=TelemetryType.HAZARD_EVENT, mission_id=mid, rover_id="r",
+                                                          timestamp=t0 + timedelta(seconds=i), payload={"i": i}))
+            await repo.append(session, TelemetryEvent(type=TelemetryType.POSITION, mission_id=mid, rover_id="r", x=1, y=1))
+            await session.commit()
+        got = (await client.get(f"/api/v1/telemetry/events/{mid}", params={"types": "hazard_event", "limit": 2})).json()
+        assert [e["payload"]["i"] for e in got] == [3, 4]
+        assert all(e["type"] == "hazard_event" for e in got)

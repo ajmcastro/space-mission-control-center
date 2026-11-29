@@ -150,7 +150,13 @@ A real-time Three.js / React Three Fiber scene of the operating area:
 - **Procedural rovers** — six-wheel rocker-bogie rovers built entirely in code (warm electronics box, radioisotope power source, remote-sensing mast with camera head, high-gain antenna, robotic arm). They are animated from telemetry: they drive and steer between cells, pitch and roll with the terrain, spin their wheels, deploy the arm while sampling, point the high-gain antenna at Saturn while the uplink window is open, and show their state on a mast beacon (with a pulsing ring in safe mode). Wheel ruts are pressed into the frost along each traverse.
 - **Cameras** — Overview, Top-down and Horizon presets (`O`, `T`, `V`), a **chase camera** that follows the selected rover (`C`) and a **mast camera** with a live HUD showing heading, pitch, roll, position, state and battery (`M`).
 - **Operations from 3D** — **Send to target** (`X`): click any cell to send the selected rover there. The command goes through the uplink gate, so it is queued (and shown as a pulsing marker) while the comm window is closed. Unresolved anomalies float above their cells; click a label to inspect or resolve it.
-- **3D replay** (`B`) — scrub or play back the recorded traverse with the rovers driving their recorded routes.
+- **3D replay** (`B`): scrub or play back the recorded traverse with the rovers driving their recorded routes. The replay bar carries the per-rover sol lanes and the mission's checkpoint flags. Picking a flag jumps to it and offers **Branch from here**, which opens the What-if panel on the Timeline with that checkpoint selected.
+- **Operations in 3D:**
+  - **Rest phases:** a rover resting between sols tips its mast camera down, stows its antenna, switches off its headlight and glows softly at its power source.
+  - **Status panel:** the selected rover's panel shows its sol, drive steps against the step budget, battery against the reserve, the sample cache and instrument health.
+  - **Instruments on the model:** status lights on the camera, drill and spectrometer, and a spark burst where a sensor fault happens. The mast camera shows static when the camera is degraded and an offline card when it is offline.
+  - **Onboard decisions:** detours and hazard reroutes are drawn for a few seconds as they happen (violet out-and-back with a pulsing target; orange with the avoided cells crossed out), and at the matching frames of the replay.
+  - **What-if branches:** a branch can overlay the original mission's tracks in violet (**Original** layer).
 - **Overlays** — animated route ribbons, objective beacons, sample crystals and a draped science heatmap; hover any point for cell details.
 - **Quality presets** — Low / Medium / High with a live FPS readout. High (Retina resolution, 2048 px soft shadows, full particle counts) is the default on Apple Silicon.
 
@@ -167,6 +173,13 @@ A real-time Three.js / React Three Fiber scene of the operating area:
 
 <p align="center">
   <img src="images/15.Mission3DReplay.png" alt="3D replay of a recorded traverse" width="950">
+</p>
+
+<p align="center">
+  <img src="images/30.Mission3DRestPhase.png" alt="Rover resting between sols with its status panel" width="470">
+  <img src="images/32.Mission3DMastcamDegraded.png" alt="Mast camera with a degraded camera" width="470">
+  <img src="images/31.Mission3DReplayDecisions.png" alt="3D replay with sol lanes, checkpoints and a detour" width="470">
+  <img src="images/33.Mission3DOriginalTracks.png" alt="What-if branch with the original mission's tracks" width="470">
 </p>
 
 ### Anomaly History
@@ -246,6 +259,10 @@ Onboard detours taken while the plan ran are listed above the step table and inc
   <img src="images/light/27.FleetView.png" alt="Fleet view in light theme" width="470">
   <img src="images/light/28.MissionWhatIf.png" alt="What-if panel in light theme" width="470">
   <img src="images/light/29.CompareOutcomes.png" alt="Compare outcomes in light theme" width="470">
+  <img src="images/light/30.Mission3DRestPhase.png" alt="3D rest phase in light theme" width="470">
+  <img src="images/light/31.Mission3DReplayDecisions.png" alt="3D replay decisions in light theme" width="470">
+  <img src="images/light/32.Mission3DMastcamDegraded.png" alt="Degraded mast camera in light theme" width="470">
+  <img src="images/light/33.Mission3DOriginalTracks.png" alt="Original tracks in light theme" width="470">
 </p>
 
 Light-theme versions of every screen are in [`images/light/`](images/light/).

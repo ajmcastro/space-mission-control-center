@@ -244,7 +244,8 @@ curl -s $BASE/hazards/mission/$MISSION_ID | python3 -m json.tool
 curl -s $BASE/explain/plan/$PLAN_ID \
   | python3 -c "import json,sys; d=json.load(sys.stdin); print(json.dumps({k: d[k] for k in ('hazard_avoidance', 'hazard_reroutes')}, indent=2))"
 
-# Reroutes, marks and clears are hazard_event telemetry
+# Reroutes, marks and clears are hazard_event telemetry; `types=` returns only the newest events of those types
+curl -s "$BASE/telemetry/events/$MISSION_ID?types=hazard_event&limit=50" | python3 -m json.tool
 curl -s "$BASE/telemetry/events/$MISSION_ID?limit=2000" \
   | python3 -c "import json,sys; [print(e['payload']) for e in json.load(sys.stdin) if e['type']=='hazard_event']"
 

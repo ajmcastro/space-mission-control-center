@@ -53,7 +53,7 @@ function solAt(starts: string[], ts: string): number {
 interface SolRun { sol: number; from: number; to: number }
 
 /** One lane per rover: its sols across the replay, with a notch at every rest/charge phase. */
-function SolLanes({ events, solEvents, rovers, roverColors, cursor }: {
+export function SolLanes({ events, solEvents, rovers, roverColors, cursor }: {
   events: TelemetryEvent[]; solEvents: TelemetryEvent[]; rovers: Rover[]; roverColors: Record<string, string>; cursor: number;
 }) {
   const lanes = useMemo(() => rovers.map(r => {
@@ -124,7 +124,7 @@ function DetourMarkers({ detours, last, cursor, onJump, roverColors }: {
 }
 
 /** Saved checkpoints as flags on the replay axis; clicking one selects it for a what-if branch. */
-function CheckpointMarkers({ checkpoints, events, selectedId, onSelect }: {
+export function CheckpointMarkers({ checkpoints, events, selectedId, onSelect }: {
   checkpoints: CheckpointSummary[]; events: TelemetryEvent[]; selectedId: string | null; onSelect: (id: string) => void;
 }) {
   if (checkpoints.length === 0 || events.length === 0) return null;
