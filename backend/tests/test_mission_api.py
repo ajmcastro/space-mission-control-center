@@ -318,3 +318,15 @@ class TestSampleEndpoints:
         assert (await client.get("/api/v1/samples/nope")).status_code == 404
         assert (await client.post("/api/v1/samples/nope/analyse")).status_code == 404
         assert (await client.post("/api/v1/samples/nope/archive", json={})).status_code == 404
+
+
+class TestDeviationBudgetApi:
+    async def test_unknown_rover_is_404(self, client: AsyncClient):
+        r = await client.patch("/api/v1/simulation/rovers/nope/deviation-budget", json={"budget": 2})
+        assert r.status_code == 404
+
+    async def test_new_rover_reports_budget_and_detours(self, client: AsyncClient):
+        r = await client.post("/api/v1/missions/", json={"name": "Budget fields"})
+        rover = (await client.post("/api/v1/simulation/rovers", json={"mission_id": r.json()["id"], "name": "F"})).json()
+        assert rover["deviation_budget"] >= 0
+        assert rover["opportunistic_detours"] == 0

@@ -57,6 +57,7 @@ class Sample(BaseModel):
     geyser_distance: int | None = None  # Chebyshev cells to the nearest geyser at collection time
     sim_tick: int = 0
     night: bool = False
+    opportunistic: bool = False         # collected on an onboard detour, not a planned objective
     collected_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
     state: SampleState = SampleState.COLLECTED
     analysis: SampleAnalysis | None = None

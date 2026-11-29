@@ -93,6 +93,8 @@ async def _event_persist_listener(bus: EventBus, inflight: set[asyncio.Task]) ->
         EventType.SAMPLE_ANALYSIS_STARTED: TelemetryType.SCIENCE_EVENT,
         EventType.SAMPLE_ANALYSED:         TelemetryType.SCIENCE_EVENT,
         EventType.SAMPLE_ARCHIVED:         TelemetryType.SCIENCE_EVENT,
+        # Opportunistic Science
+        EventType.OPPORTUNISTIC_SCIENCE:   TelemetryType.OPPORTUNISTIC_SCIENCE,
     }
 
     repo = TelemetryRepository()

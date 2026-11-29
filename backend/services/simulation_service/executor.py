@@ -130,7 +130,7 @@ class CommandExecutor:
         await asyncio.sleep(settings.sim_step_delay_seconds * 2)
         rover.collect_sample()
         sequence = await self._samples.count_for_mission(session, command.mission_id) + 1
-        sample = new_sample(rover, env, sequence)
+        sample = new_sample(rover, env, sequence, opportunistic=bool(command.payload.get("opportunistic")))
         sample.mission_id = command.mission_id
         await self._samples.save(session, sample)
         cell = env.grid.get_cell(rover.x, rover.y)
@@ -145,7 +145,8 @@ class CommandExecutor:
             mission_id=command.mission_id,
             rover_id=rover.id,
             payload={"x": rover.x, "y": rover.y, "total": rover.samples_collected,
-                     "sample_id": sample.id, "code": sample.code, "terrain": sample.terrain.value},
+                     "sample_id": sample.id, "code": sample.code, "terrain": sample.terrain.value,
+                     "opportunistic": sample.opportunistic},
         ))
 
     async def _emit_anomaly(self, anomaly: Anomaly, rover: Rover) -> None:

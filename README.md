@@ -28,6 +28,7 @@ It is designed as an educational and portfolio project exploring how software ar
 - 🌐 Physics-aware **digital twin** simulation
 - 🛡️ Autonomous fault detection, protection, and recovery
 - 🔭 **AEGIS-style science autonomy** for self-directed target selection
+- 🔀 **Opportunistic science** — rovers detour on their own, within a per-rover deviation budget, to grab a nearby sample or survey a feature, and every deviation is logged and explainable
 - 🧪 **Sample chain of custody** — every sample registered at collection, analysed onboard via uplink-gated commands, archived by the science team, with a Claude science brief
 - 🌋 Dynamic terrain with geysers, ice fractures, frost cycles, and fog of war
 - 📡 Communication windows with delayed command uplink
@@ -94,10 +95,14 @@ Per-rover distance, samples and fault counts, plus battery state of charge over 
 
 ### Timeline Playback
 
-Replay recorded rover movement step by step, with uplink-window bands under the scrubber.
+Replay recorded rover movement step by step, with uplink-window bands under the scrubber and a marker for every opportunistic detour; jumping to one shows why the rover left its route and highlights the target on the map.
 
 <p align="center">
   <img src="images/05.MissionTimelinePlayBack.png" alt="Mission timeline playback" width="950">
+</p>
+
+<p align="center">
+  <img src="images/18.MissionTimelineDetour.png" alt="Timeline replay at an opportunistic detour" width="950">
 </p>
 
 ### 3D Surface View
@@ -158,6 +163,12 @@ The full command sequence with per-step rationale and battery cost, side by side
   <img src="images/08.MissionExplain.png" alt="Plan explanation and Claude analysis" width="950">
 </p>
 
+Onboard detours taken while the plan ran are listed above the step table and included in the Claude context.
+
+<p align="center">
+  <img src="images/19.MissionExplainDetours.png" alt="Plan explanation with opportunistic deviations" width="950">
+</p>
+
 ### Command Palette
 
 <p align="center">
@@ -177,6 +188,8 @@ The full command sequence with per-step rationale and battery cost, side by side
   <img src="images/light/14.Mission3DMastcam.png" alt="Mast camera in light theme" width="470">
   <img src="images/light/16.MissionSamples.png" alt="Sample registry in light theme" width="470">
   <img src="images/light/17.MissionSamplesBrief.png" alt="Sample science brief in light theme" width="470">
+  <img src="images/light/18.MissionTimelineDetour.png" alt="Timeline detour in light theme" width="470">
+  <img src="images/light/19.MissionExplainDetours.png" alt="Explain deviations in light theme" width="470">
 </p>
 
 Light-theme versions of every screen are in [`images/light/`](images/light/).
@@ -364,6 +377,12 @@ The project includes an AEGIS (Autonomous Exploration for Gathering Increased Sc
 When operating with sufficient autonomy, a rover can evaluate science-value information and generate new objectives after its assigned work is complete.
 
 This models a useful concept in future robotic exploration: rather than treating the rover purely as a remotely operated vehicle, the rover can make bounded local decisions about what is scientifically interesting.
+
+---
+
+### Opportunistic Science
+
+Rovers can take short detours on their own for science they notice en route: a collectable sample or a high-science feature within their **deviation budget** (max cells off the remaining route, 0–5 per rover, uplink-gated). A detour must leave a battery reserve after the rest of the plan, rejoins the route before the next planned non-move step, and is capped per plan. Every decision is logged as `opportunistic_science` telemetry, shown on the Timeline, listed in the Explain tab and passed to Claude so it can explain why the rover deviated. See [Autonomy](docs/autonomy.md#opportunistic-science).
 
 ---
 
@@ -802,6 +821,7 @@ The tests cover areas such as:
 - AEGIS-style target selection;
 - communication windows;
 - sample chain of custody;
+- opportunistic science;
 - API behavior.
 
 Linting is available with:
@@ -818,7 +838,7 @@ The backend exposes several types of interfaces.
 
 ### REST
 
-Mission creation, planning, simulation control, rover state, anomalies, communications, and related operations are exposed through versioned FastAPI endpoints. V6 adds `POST /api/v1/simulation/rovers/{rover_id}/target` (send a rover to a ground-selected cell, gated by the uplink window). V5 adds the sample registry under `/api/v1/samples` — list and summary per mission, `POST /samples/{id}/analyse` (uplink-gated) and `POST /samples/{id}/archive`; see [API Workflows](docs/api-workflows.md).
+Mission creation, planning, simulation control, rover state, anomalies, communications, and related operations are exposed through versioned FastAPI endpoints. V6 adds `POST /api/v1/simulation/rovers/{rover_id}/target` (send a rover to a ground-selected cell, gated by the uplink window). V5 adds `PATCH /api/v1/simulation/rovers/{rover_id}/deviation-budget` (uplink-gated) for opportunistic science and the sample registry under `/api/v1/samples` — list and summary per mission, `POST /samples/{id}/analyse` (uplink-gated) and `POST /samples/{id}/archive`; see [API Workflows](docs/api-workflows.md).
 
 Run the backend and open:
 

@@ -20,6 +20,7 @@ class SampleRow(Base):
     geyser_distance: Mapped[int | None]      = mapped_column(Integer, nullable=True)
     sim_tick:        Mapped[int]             = mapped_column(Integer, default=0)
     night:           Mapped[bool]            = mapped_column(Boolean, default=False)
+    opportunistic:   Mapped[bool]            = mapped_column(Boolean, default=False)
     collected_at:    Mapped[datetime]        = mapped_column(DateTime(timezone=True), nullable=False, index=True)
     state:           Mapped[str]             = mapped_column(String, nullable=False)
     analysis:        Mapped[dict | None]     = mapped_column(JSON, nullable=True)

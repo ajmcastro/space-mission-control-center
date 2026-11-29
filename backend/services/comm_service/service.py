@@ -151,6 +151,9 @@ class CommWindowService:
                 session, rover_id, AutonomyLevel(payload["level"])
             )
             return rover.model_dump(mode="json") if rover else None
+        if kind == UplinkKind.SET_DEVIATION_BUDGET:
+            rover = await self._simulation.set_deviation_budget(session, rover_id, int(payload["budget"]))
+            return rover.model_dump(mode="json") if rover else None
         if kind == UplinkKind.AEGIS_APPROVE:
             ok = await self._simulation.approve_aegis_proposal(session, mission_id, rover_id)
             return {"approved": ok}

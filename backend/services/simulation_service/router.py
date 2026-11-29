@@ -7,7 +7,9 @@ from api.deps import get_simulation_service, get_session, get_comm_service
 from services.comm_service.service import CommWindowService
 from services.comm_service.schemas import UplinkResult
 from .service import SimulationService
-from .schemas import SpawnRoverRequest, RunPlanRequest, SetAutonomyRequest, GroundTargetRequest
+from .schemas import (
+    SpawnRoverRequest, RunPlanRequest, SetAutonomyRequest, GroundTargetRequest, SetDeviationBudgetRequest,
+)
 
 router = APIRouter(prefix="/simulation", tags=["simulation"])
 
@@ -85,6 +87,25 @@ async def set_autonomy(
         raise HTTPException(404, f"Rover {rover_id} not found")
     result = await comm.gate(
         session, rover.mission_id, rover_id, UplinkKind.SET_AUTONOMY, {"level": req.level.value}
+    )
+    await session.commit()
+    return result
+
+
+@router.patch("/rovers/{rover_id}/deviation-budget", response_model=UplinkResult)
+async def set_deviation_budget(
+    rover_id: str,
+    req: SetDeviationBudgetRequest,
+    svc: SimulationService = Depends(get_simulation_service),
+    session: AsyncSession = Depends(get_session),
+    comm: CommWindowService = Depends(get_comm_service),
+) -> UplinkResult:
+    """Set how far a rover may stray from its route for opportunistic science (uplink-gated)."""
+    rover = await svc.get_rover(session, rover_id)
+    if not rover or not rover.mission_id:
+        raise HTTPException(404, f"Rover {rover_id} not found")
+    result = await comm.gate(
+        session, rover.mission_id, rover_id, UplinkKind.SET_DEVIATION_BUDGET, {"budget": req.budget}
     )
     await session.commit()
     return result

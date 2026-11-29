@@ -89,5 +89,11 @@ class Settings(BaseSettings):
     sample_analysis_cost: float = 40.0      # battery units drawn by one onboard analysis
     sample_analysis_seconds: float = 4.0    # instrument run time before results are available
 
+    # Opportunistic Science (V5)
+    opportunistic_deviation_budget: int = 3        # default max cells a rover may stray off its route (0 = off)
+    opportunistic_min_science: float = 6.0         # science value a feature needs to be worth a detour
+    opportunistic_max_per_plan: int = 3            # detours allowed per plan execution
+    opportunistic_battery_reserve_pct: float = 25.0  # battery % that must remain after detour + rest of plan
+
 
 settings = Settings()

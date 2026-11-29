@@ -214,6 +214,24 @@ Claude science brief for the whole sample set (requires `ANTHROPIC_API_KEY`):
 curl -sN "$BASE/explain/llm/samples/$MISSION_ID" | grep '^data:' | head -5
 ```
 
+## V5 — Opportunistic Science
+
+Each rover has a deviation budget (max cells off its route for an onboard detour; `0` disables). Changing it is uplink-gated:
+
+```bash
+curl -s -X PATCH $BASE/simulation/rovers/$ROVER_ID/deviation-budget \
+  -H "Content-Type: application/json" \
+  -d '{"budget": 2}' | python3 -m json.tool
+```
+
+Detours taken while a plan runs are stored as `opportunistic_science` telemetry and listed in the plan explanation:
+
+```bash
+curl -s "$BASE/telemetry/events/$MISSION_ID?limit=2000" \
+  | python3 -c "import json,sys; [print(e['payload']) for e in json.load(sys.stdin) if e['type']=='opportunistic_science']"
+curl -s $BASE/explain/plan/$PLAN_ID | python3 -c "import json,sys; print(json.dumps(json.load(sys.stdin)['deviations'], indent=2))"
+```
+
 ### Inspect communication status and queued uplinks
 
 ```bash
@@ -239,7 +257,8 @@ curl -s $BASE/comm/$MISSION_ID/queue | python3 -m json.tool
 | `/api/v1/samples/mission/{mission_id}` | Sample registry for a mission (`/summary` for counts, flags and top samples) |
 | `/api/v1/samples/{sample_id}/analyse` | Command an onboard analysis (uplink-gated) |
 | `/api/v1/samples/{sample_id}/archive` | Archive an analysed sample |
+| `/api/v1/simulation/rovers/{rover_id}/deviation-budget` | Set the opportunistic-science deviation budget (uplink-gated) |
 
-Ground-control operations such as anomaly resolution, autonomy-level changes, AEGIS proposal approval/rejection, ground-selected targets and sample analyses can be gated by the communication window. When closed, the action is queued and delivered when the next window opens.
+Ground-control operations such as anomaly resolution, autonomy-level changes, AEGIS proposal approval/rejection, ground-selected targets, sample analyses and deviation-budget changes can be gated by the communication window. When closed, the action is queued and delivered when the next window opens.
 
 For the authoritative endpoint schemas and current request/response models, use the generated OpenAPI documentation.

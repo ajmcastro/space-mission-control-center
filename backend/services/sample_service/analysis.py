@@ -34,7 +34,7 @@ def nearest_geyser_distance(env: Environment, x: int, y: int) -> int | None:
     return best
 
 
-def new_sample(rover: Rover, env: Environment, sequence: int) -> Sample:
+def new_sample(rover: Rover, env: Environment, sequence: int, opportunistic: bool = False) -> Sample:
     cell = env.grid.get_cell(rover.x, rover.y)
     sample = Sample(
         code=f"ENC-{sequence:03d}",
@@ -49,10 +49,12 @@ def new_sample(rover: Rover, env: Environment, sequence: int) -> Sample:
         geyser_distance=nearest_geyser_distance(env, rover.x, rover.y),
         sim_tick=env.sim_tick,
         night=env.is_night,
+        opportunistic=opportunistic,
     )
+    how = "Collected opportunistically" if opportunistic else "Collected"
     sample.custody.append(CustodyEntry(
         at=sample.collected_at, state=SampleState.COLLECTED, actor=rover.name,
-        note=f"Collected from {sample.terrain.value} terrain at ({rover.x}, {rover.y})",
+        note=f"{how} from {sample.terrain.value} terrain at ({rover.x}, {rover.y})",
     ))
     return sample
 

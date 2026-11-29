@@ -51,6 +51,17 @@ class TelemetryRepository:
         )
         return [_to_domain(r) for r in result.scalars().all()]
 
+    async def get_of_type(
+        self, session: AsyncSession, mission_id: str, event_type: str, rover_id: str | None = None
+    ) -> list[TelemetryEvent]:
+        query = select(TelemetryEventRow).where(
+            TelemetryEventRow.mission_id == mission_id, TelemetryEventRow.type == event_type
+        )
+        if rover_id:
+            query = query.where(TelemetryEventRow.rover_id == rover_id)
+        result = await session.execute(query.order_by(TelemetryEventRow.timestamp))
+        return [_to_domain(r) for r in result.scalars().all()]
+
     async def delete_for_mission(self, session: AsyncSession, mission_id: str) -> None:
         await session.execute(
             delete(TelemetryEventRow).where(TelemetryEventRow.mission_id == mission_id)

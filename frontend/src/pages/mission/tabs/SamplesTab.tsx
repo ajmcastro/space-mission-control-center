@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import Markdown from 'react-markdown';
 import {
   FlaskConical, Archive, FilterX, Sparkles, Square, RefreshCw, CircleCheck, SatelliteDish, Moon, Sun,
-  Hourglass, TestTubes, TriangleAlert, Microscope,
+  Hourglass, TestTubes, TriangleAlert, Microscope, GitBranch,
 } from 'lucide-react';
 import { useLLMExplain } from '@/hooks/useExplain';
 import { useUplinkQueue } from '@/hooks/useComm';
@@ -169,7 +169,12 @@ export function SamplesTab({ missionId, samples, rovers, roverColors }: {
               <tbody>
                 {rows.map(s => (
                   <tr key={s.id} aria-selected={s.id === selected?.id} onClick={() => { setSelectedId(s.id); setPane('sample'); }}>
-                    <td style={{ color: 'var(--text)', fontWeight: 600 }}>{s.code}</td>
+                    <td style={{ color: 'var(--text)', fontWeight: 600 }}>
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                        {s.code}
+                        {s.opportunistic && <span title="Collected on an opportunistic detour" style={{ color: 'var(--c-violet)', display: 'inline-flex' }}><GitBranch size={12} /></span>}
+                      </span>
+                    </td>
                     <td><span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}><span className="swatch" style={{ background: roverColors[s.rover_id] ?? 'var(--text-faint)' }} />{s.rover_name}</span></td>
                     <td>{s.x},{s.y}</td>
                     <td>{humanize(s.terrain)}</td>
@@ -248,6 +253,7 @@ function SampleDetail({ s, cost, blocker, queued, awaitingPark, note, setNote, o
 
       <div className="sample-meta">
         <Stat label="Rover" value={s.rover_name} />
+        <Stat label="Source" value={s.opportunistic ? <span style={{ color: 'var(--c-violet)' }}>Opportunistic</span> : 'Planned'} />
         <Stat label="Site" value={`${s.x}, ${s.y}`} />
         <Stat label="Terrain" value={humanize(s.terrain)} />
         <Stat label="Vent distance" value={s.geyser_distance != null ? `${s.geyser_distance} cells` : 'none'} />

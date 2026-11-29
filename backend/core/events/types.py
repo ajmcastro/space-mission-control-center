@@ -60,6 +60,9 @@ class EventType(str, Enum):
     SAMPLE_ANALYSED         = "sample.analysed"
     SAMPLE_ARCHIVED         = "sample.archived"
 
+    # Opportunistic Science (V5)
+    OPPORTUNISTIC_SCIENCE   = "science.opportunistic"
+
 
 class MissionEvent(BaseModel):
     id: str = Field(default_factory=lambda: str(uuid4()))

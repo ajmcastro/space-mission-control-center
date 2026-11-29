@@ -1,12 +1,12 @@
 import { useState, useEffect, useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Play, Pause, SkipBack, SkipForward, StepBack, StepForward, History, SatelliteDish } from 'lucide-react';
+import { Play, Pause, SkipBack, SkipForward, StepBack, StepForward, History, SatelliteDish, GitBranch } from 'lucide-react';
 import { telemetryApi } from '@/services/api';
 import { useCommStatus } from '@/hooks/useComm';
 import { useHotkeys } from '@/hooks/useHotkeys';
 import { useThemeColors } from '@/hooks/useThemeColors';
 import { batteryTone, toneVar } from '@/theme/semantic';
-import { Button, EmptyState, Kbd, Segmented, Skeleton, Stat } from '@/components/ui/primitives';
+import { Button, Callout, EmptyState, Kbd, Segmented, Skeleton, Stat } from '@/components/ui/primitives';
 import { GridMap } from './GridMap';
 import { positionalEvents, replayRovers } from '@/lib/replay';
 import type { Rover, Environment, TelemetryEvent } from '@/types';
@@ -43,6 +43,34 @@ function CommWindowBands({ events, slotSeconds, windowDurationSeconds, cursor }:
   );
 }
 
+interface Detour { step: number; event: TelemetryEvent }
+
+/** Detours shown for this many replay steps after the rover decided to take them. */
+const DETOUR_HIGHLIGHT_STEPS = 14;
+
+function DetourMarkers({ detours, last, cursor, onJump, roverColors }: {
+  detours: Detour[]; last: number; cursor: number; onJump: (step: number) => void; roverColors: Record<string, string>;
+}) {
+  if (detours.length === 0) return null;
+  return (
+    <div className="detour-track" aria-label="Opportunistic science detours">
+      {detours.map((d, i) => {
+        const p = d.event.payload as { x: number; y: number; reason: string };
+        const left = last > 0 ? (d.step / last) * 100 : 0;
+        const active = cursor >= d.step && cursor < d.step + DETOUR_HIGHLIGHT_STEPS;
+        return (
+          <button key={i} className="detour-marker" data-active={active || undefined}
+            style={{ left: `${left}%`, ['--rover' as string]: roverColors[d.event.rover_id] ?? 'var(--c-violet)' }}
+            title={`Detour to (${p.x}, ${p.y}): ${p.reason}`} aria-label={`Jump to detour to (${p.x}, ${p.y})`}
+            onClick={() => onJump(d.step)}>
+            <GitBranch size={10} />
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
 interface Props {
   missionId: string;
   rovers: Rover[];
@@ -72,6 +100,15 @@ export function TimelinePlayer({ missionId, rovers, environment, targetCells = [
   const { data: commStatus } = useCommStatus();
 
   const events = useMemo(() => positionalEvents(rawEvents), [rawEvents]);
+  const detours = useMemo<Detour[]>(() => {
+    const times = events.map(e => e.timestamp);
+    return rawEvents
+      .filter(e => e.type === 'opportunistic_science')
+      .map(e => {
+        const i = times.findIndex(t => t >= e.timestamp);
+        return { step: i === -1 ? Math.max(0, times.length - 1) : i, event: e };
+      });
+  }, [rawEvents, events]);
 
   useEffect(() => {
     if (!playing) return;
@@ -117,6 +154,10 @@ export function TimelinePlayer({ missionId, rovers, environment, targetCells = [
     ? isWindowOpenAt(new Date(current.timestamp).getTime(), commStatus.slot_seconds, commStatus.window_duration_seconds)
     : null;
   const roverColors = Object.fromEntries(rovers.map((r, i) => [r.id, colors.rovers[i % 4]]));
+  const activeDetour = [...detours].reverse().find(d => cIdx >= d.step && cIdx < d.step + DETOUR_HIGHLIGHT_STEPS);
+  const detourCells: [number, number][] = activeDetour
+    ? [[(activeDetour.event.payload as { x: number }).x, (activeDetour.event.payload as { y: number }).y]]
+    : [];
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
@@ -161,11 +202,24 @@ export function TimelinePlayer({ missionId, rovers, environment, targetCells = [
           <CommWindowBands events={events} cursor={cIdx}
             slotSeconds={commStatus.slot_seconds} windowDurationSeconds={commStatus.window_duration_seconds} />
         )}
+        <DetourMarkers detours={detours} last={last} cursor={cIdx} roverColors={roverColors}
+          onJump={s => { setPlaying(false); setStepIdx(s); }} />
       </div>
+
+      {activeDetour && (() => {
+        const p = activeDetour.event.payload as { x: number; y: number; reason: string; off_path: number; budget: number; extra_steps: number; battery_cost: number; rejoin: [number, number] };
+        const who = rovers.find(r => r.id === activeDetour.event.rover_id)?.name ?? 'Rover';
+        return (
+          <Callout tone="violet" icon={GitBranch}>
+            <b>{who} detoured for opportunistic science</b> to ({p.x}, {p.y}): {p.reason}.
+            <span className="muted"> {p.off_path}/{p.budget} cells off route · {p.extra_steps} extra step{p.extra_steps === 1 ? "" : "s"} · detour ~{p.battery_cost} battery · rejoins at ({p.rejoin[0]}, {p.rejoin[1]}).</span>
+          </Callout>
+        );
+      })()}
 
       {environment && (
         <div className="map-surface">
-          <GridMap environment={environment} rovers={virtualRovers} targetCells={targetCells} roverColors={roverColors} maxCellSize={30} />
+          <GridMap environment={environment} rovers={virtualRovers} targetCells={[...targetCells, ...detourCells]} roverColors={roverColors} maxCellSize={30} />
         </div>
       )}
     </div>

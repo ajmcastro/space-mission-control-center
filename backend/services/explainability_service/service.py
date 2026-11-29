@@ -25,6 +25,7 @@ _SYSTEM_PROMPT = (
     "You are an expert mission controller for the Enceladus rover program on Saturn's moon. "
     "Explain the following mission data in clear, concise language for ground operators. "
     "Cover: planner strategy, key non-MOVE operations (sample collection, charging, waits), "
+    "any opportunistic science deviations the rover made on its own and why, "
     "battery budget risks, terrain or geyser hazards, objective completion status, and "
     "recommended next actions. Use bullet points for clarity. Be technically precise."
 )
@@ -71,6 +72,16 @@ class ExplainabilityService:
                 "rationale": step.rationale,
             })
 
+        deviations = await self._opportunistic_deviations(session, plan.mission_id, plan.rover_id)
+        context = self._build_llm_context(plan, mission, env)
+        if deviations:
+            context += "\nOpportunistic deviations made onboard without a ground command " \
+                       "(explain why the rover left its planned route each time):\n" + "\n".join(
+                f"  - at {d['timestamp']} from {tuple(d['from'])} to ({d['x']},{d['y']}): {d['kind']} — "
+                f"{d['reason']}; {d['off_path']} cell(s) off route within a budget of {d['budget']}; "
+                f"{d['extra_steps']} extra step(s), ~{d['battery_cost']} battery; rejoined at {tuple(d['rejoin'])}"
+                for d in deviations
+            )
         return {
             "plan_id": plan_id,
             "mission_id": plan.mission_id,
@@ -79,8 +90,18 @@ class ExplainabilityService:
             "estimated_battery_usage": plan.estimated_total_battery,
             "objectives_count": len(mission.objectives) if mission else 0,
             "steps": explanations,
-            "llm_context": self._build_llm_context(plan, mission, env),
+            "deviations": deviations,
+            "llm_context": context,
         }
+
+    async def _opportunistic_deviations(
+        self, session: AsyncSession, mission_id: str, rover_id: str
+    ) -> list[dict]:
+        events = await self._telemetry.get_of_type(session, mission_id, "opportunistic_science", rover_id)
+        return [
+            {"timestamp": e.timestamp.isoformat(), **{k: v for k, v in e.payload.items() if k != "event_type"}}
+            for e in events
+        ]
 
     async def explain_mission(self, session: AsyncSession, mission_id: str) -> dict:
         mission = await self._missions.get(session, mission_id)

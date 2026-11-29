@@ -34,7 +34,7 @@ Enceladus Mission Control Center is a full-stack autonomous mission-control simu
 |---|---|
 | `Mission` | Top-level mission container: status, objectives, rover list |
 | `Objective` | Typed goal with target coordinates and priority |
-| `Rover` | Digital twin: position, battery, state, path history |
+| `Rover` | Digital twin: position, battery, state, path history, autonomy level, deviation budget and detour count |
 | `Plan` | Ordered command sequence produced by a planner |
 | `PlanStep` | Command plus battery estimate and rationale |
 | `Command` | Typed action such as MOVE, COLLECT_SAMPLE, WAIT, CHARGE, ABORT |
@@ -53,7 +53,7 @@ Enceladus Mission Control Center is a full-stack autonomous mission-control simu
 |---|---|---|
 | Mission | `/api/v1/missions` | Mission CRUD, lifecycle, objectives, environment/elevation generation |
 | Planning | `/api/v1/planning` | A*, RL, multi-agent planning, science-value optimization |
-| Simulation | `/api/v1/simulation` | Rover spawn, plan execution, anomalies, FPS, AEGIS, terrain events |
+| Simulation | `/api/v1/simulation` | Rover spawn, plan execution, anomalies, FPS, AEGIS, opportunistic science, terrain events |
 | Telemetry | `/api/v1/telemetry` | Event history, WebSocket streaming, anomaly resolution |
 | Explainability | `/api/v1/explain` | Structured decision context and Claude streaming explanations |
 | Communications | `/api/v1/comm` | Communication-window schedule and queued uplinks |
@@ -100,7 +100,8 @@ A background event-persistence listener subscribes to telemetry, anomaly, and mi
 - FPS decisions;
 - terrain changes;
 - mission lifecycle events;
-- sample analysis and archive events (stored as `science_event` telemetry).
+- sample analysis and archive events (stored as `science_event` telemetry);
+- opportunistic science detours (stored as `opportunistic_science` telemetry).
 
 If Redis is configured but unavailable, the application falls back to the in-memory bus and logs a warning.
 

@@ -1,10 +1,12 @@
 import { useMemo, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import Markdown from 'react-markdown';
-import { Sparkles, Square, RefreshCw, Route, CircleCheck } from 'lucide-react';
+import { Sparkles, Square, RefreshCw, Route, CircleCheck, GitBranch } from 'lucide-react';
 import { useLLMExplain } from '@/hooks/useExplain';
+import { explainApi } from '@/services/api';
 import { Badge, Button, EmptyState, Pagination, Select, Stat } from '@/components/ui/primitives';
 import { humanize } from '@/theme/semantic';
-import type { Plan, Rover } from '@/types';
+import type { OpportunisticDeviation, Plan, Rover } from '@/types';
 
 const PAGE_SIZE = 30;
 
@@ -17,6 +19,13 @@ export function ExplainTab({ rovers, plansByRover, roverId, setRoverId }: {
   const rover = rovers.find(r => r.id === roverId) ?? rovers[0];
   const plan = rover ? plansByRover[rover.id] ?? null : null;
   const llm = useLLMExplain('plan', plan?.id ?? null);
+  const { data: explained } = useQuery({
+    queryKey: ['explain-plan', plan?.id],
+    queryFn: () => explainApi.plan(plan!.id) as Promise<{ deviations?: OpportunisticDeviation[] }>,
+    enabled: !!plan,
+    refetchInterval: 5000,
+  });
+  const deviations = explained?.deviations ?? [];
   const [typeFilter, setTypeFilter] = useState('all');
   const [page, setPage] = useState(0);
 
@@ -68,7 +77,24 @@ export function ExplainTab({ rovers, plansByRover, roverId, setRoverId }: {
           <Stat label="Commands" value={plan.total_commands} />
           <Stat label="Est. battery" value={plan.estimated_total_battery.toFixed(1)} tone="warn" />
           <Stat label="Waypoints" value={plan.waypoints.length} />
+          <Stat label="Onboard detours" value={deviations.length} tone={deviations.length ? 'violet' : undefined} />
         </div>
+        {deviations.length > 0 && (
+          <div className="deviations">
+            <div className="eyebrow" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+              <GitBranch size={12} style={{ color: 'var(--c-violet)' }} /> Opportunistic deviations from this plan
+            </div>
+            {deviations.map((d, i) => (
+              <div key={i} className="deviation-row">
+                <span className="mono faint">{new Date(d.timestamp).toISOString().slice(11, 19)}</span>
+                <Badge tone="violet">{d.kind}</Badge>
+                <span className="mono">({d.from[0]},{d.from[1]}) → ({d.x},{d.y}) → ({d.rejoin[0]},{d.rejoin[1]})</span>
+                <span className="sec truncate" title={d.reason}>{d.reason}</span>
+                <span className="mono muted" style={{ marginLeft: 'auto' }}>+{d.extra_steps} steps · {d.battery_cost}</span>
+              </div>
+            ))}
+          </div>
+        )}
         <div style={{ overflow: 'auto', flex: 1 }}>
           <table className="dtable mono">
             <thead><tr><th>#</th><th>Command</th><th>Target</th><th style={{ textAlign: 'right' }}>Cost</th><th>Rationale</th></tr></thead>
@@ -105,7 +131,7 @@ export function ExplainTab({ rovers, plansByRover, roverId, setRoverId }: {
           {llm.error && <p style={{ color: 'var(--c-danger)', margin: 0, fontSize: 12 }}>{llm.error}</p>}
           {!llm.text && !llm.loading && !llm.error && (
             <EmptyState icon={Sparkles} title="Ask Claude to review this plan">
-              Claude reads the full step sequence, objectives and terrain state, then explains the route, its risks and its battery budget.
+              Claude reads the full step sequence, objectives, terrain state and any onboard detours, then explains the route, why the rover deviated, its risks and its battery budget.
             </EmptyState>
           )}
           {llm.text && (

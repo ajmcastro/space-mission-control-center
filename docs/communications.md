@@ -72,7 +72,8 @@ Examples of gated actions include:
 - approving an AEGIS proposal;
 - rejecting an AEGIS proposal;
 - sending a rover to a ground-selected target (`POST /api/v1/simulation/rovers/{rover_id}/target`, kind `ground_target`), as used by **Send to target** in the 3D view.
-- commanding an onboard sample analysis (`POST /api/v1/samples/{sample_id}/analyse`, kind `analyse_sample`), as used by **Analyse sample** in the Samples tab.
+- commanding an onboard sample analysis (`POST /api/v1/samples/{sample_id}/analyse`, kind `analyse_sample`), as used by **Analyse sample** in the Samples tab;
+- changing a rover's opportunistic-science deviation budget (`PATCH /api/v1/simulation/rovers/{rover_id}/deviation-budget`, kind `set_deviation_budget`).
 
 Ground targets are validated when submitted (mission active, rover idle, cell inside the grid and passable; otherwise `409`), then delivered through the gate. On delivery the backend plans an A* route, records a `Ground-selected target` objective on the mission and starts execution.
 
@@ -90,7 +91,8 @@ While Earth is out of contact, the rover can continue:
 - emitting telemetry locally/system-side;
 - responding to anomalies through FPS;
 - replanning when required;
-- performing AEGIS-style autonomous behavior according to its autonomy level.
+- performing AEGIS-style autonomous behavior according to its autonomy level;
+- taking opportunistic science detours within its deviation budget.
 
 This models the operational reason autonomy is important in deep-space systems.
 

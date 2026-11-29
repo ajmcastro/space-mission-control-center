@@ -1,4 +1,4 @@
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from core.models.rover import AutonomyLevel
 
 
@@ -16,6 +16,10 @@ class RunPlanRequest(BaseModel):
 
 class SetAutonomyRequest(BaseModel):
     level: AutonomyLevel
+
+
+class SetDeviationBudgetRequest(BaseModel):
+    budget: int = Field(ge=0, le=6, description="Max cells off the planned route; 0 disables opportunistic science")
 
 
 class GroundTargetRequest(BaseModel):

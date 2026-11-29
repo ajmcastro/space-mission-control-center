@@ -22,6 +22,11 @@ class AutonomyLevel(str, Enum):
     FULLY_AUTONOMOUS = "fully_autonomous"  # self-direct across entire grid
 
 
+def _default_budget() -> int:
+    from core.config import settings
+    return settings.opportunistic_deviation_budget
+
+
 class RoverSpec(BaseModel):
     max_battery: float = 1000.0
     move_cost_per_cell: float = 10.0
@@ -55,6 +60,10 @@ class Rover(BaseModel):
     # AEGIS Autonomous Target Selection (V4)
     autonomy_level: AutonomyLevel = AutonomyLevel.SUPERVISED
     aegis_objectives_generated: int = 0  # cumulative count of auto-generated objectives
+
+    # Opportunistic Science (V5)
+    deviation_budget: int = Field(default_factory=lambda: _default_budget())
+    opportunistic_detours: int = 0
 
     @property
     def position(self) -> tuple[int, int]:

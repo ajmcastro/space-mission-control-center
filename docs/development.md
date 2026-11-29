@@ -58,7 +58,7 @@ Swagger:  http://localhost:8000/docs
 | `make dev-frontend` | Vite dev server |
 | `make test` | Run backend tests |
 | `make test-verbose` | Run tests with full output |
-| `make test-unit` | Unit tests (A\*, simulation, AEGIS, comm windows, samples) |
+| `make test-unit` | Unit tests (A\*, simulation, AEGIS, comm windows, samples, opportunistic science) |
 | `make test-api` | API integration tests |
 | `make lint` | Run Ruff |
 | `make build` | Build frontend |
@@ -191,6 +191,15 @@ COMM_WINDOW_DURATION_SECONDS=15
 ```bash
 SAMPLE_ANALYSIS_COST=40       # battery units drawn by one onboard analysis
 SAMPLE_ANALYSIS_SECONDS=4     # instrument run time before results are available
+```
+
+### Opportunistic science
+
+```bash
+OPPORTUNISTIC_DEVIATION_BUDGET=3       # default per-rover budget: max cells off the route (0 = off)
+OPPORTUNISTIC_MIN_SCIENCE=6.0          # science value a feature needs to justify a detour
+OPPORTUNISTIC_MAX_PER_PLAN=3           # detours allowed per plan execution
+OPPORTUNISTIC_BATTERY_RESERVE_PCT=25   # battery % kept after the detour and the rest of the plan
 ```
 
 ### Claude
@@ -344,7 +353,7 @@ Delivered in three stages, each reviewed before the next starts.
 Remaining Features Backlog items, in priority order. See the Features Backlog section below for full descriptions and the V5 Priority Summary table for rationale.
 
 - [x] **Sample Chain of Custody** (#8) — `Sample` registered by the executor on every `COLLECT_SAMPLE` (catalogue code, rover, site, terrain, elevation, cell science value, nearest-vent distance, sim tick, day/night); lifecycle `collected → analysing → analysed → archived` with an append-only custody log; `sample_service` with uplink-gated onboard analysis (`UplinkKind.ANALYSE_SAMPLE`, waits for the rover to park, holds it from new plans, one run per rover, `SAMPLE_ANALYSIS_COST` battery, `SAMPLE_ANALYSIS_SECONDS`), deterministic vent-driven chemistry (salts, silica, H₂, organics, phosphate, pH) with a 0–10 significance score and habitability flags, and ground-side archiving; `samples` table (Alembic `c3d9e1f2a4b5`); `SAMPLE_ANALYSIS_STARTED` / `SAMPLE_ANALYSED` / `SAMPLE_ARCHIVED` events persisted as `science_event` telemetry; rover state `analysing`; **Samples** tab (registry table with filters and sort, lifecycle stepper, composition meters, custody timeline, `J`/`K`/`A`/`I` shortcuts, palette commands including *Analyse all collected samples*) and a Claude **Science brief** (`GET /explain/llm/samples/{mission_id}`). Also fixed: a collected cell's `has_sample` flag is now persisted immediately so a cell cannot be sampled twice
-- [ ] **Opportunistic Science** (#4) — configurable off-path deviation budget; rovers grab a sample or investigate a feature without a ground command; deviations logged as `opportunistic_science` telemetry events
+- [x] **Opportunistic Science** (#4) — per-rover `deviation_budget` (0–5, uplink-gated `PATCH /simulation/rovers/{id}/deviation-budget`, `UplinkKind.SET_DEVIATION_BUDGET`); after every clean MOVE `opportunistic.py::find_opportunity` scans revealed cells for a sample or a high-science feature within the budget, checks the battery reserve against the rest of the plan and splices a drive-out / collect-or-survey / rejoin detour into the running plan (never past the next non-MOVE step, capped per plan, one visit per cell per mission); `science.opportunistic` event stored as `opportunistic_science` telemetry; `Rover.opportunistic_detours`, `Sample.opportunistic` (Alembic `d4e7a1b2c3f6`); deviations in `GET /explain/plan/{id}` and the Claude context; UI: budget selector and detour count on the rover card, toast on each detour, Timeline detour markers with a callout and map highlight, Explain-tab deviation list, opportunistic marker in the sample registry. Also fixed: ground changes to a rover that is executing a plan (autonomy level, deviation budget) are applied to the running loop's rover object instead of being overwritten by its next save
 - [ ] **Dynamic Replanning with Shared Hazard Maps** (#5) — shared hazard map accumulates a cost penalty at cells where anomalies occurred; persists across replans; multi-agent coordinator uses it so one rover avoids cells that stuck another
 - [ ] **Instrument Health Dashboard** (#9) — per-instrument health % that degrades with use and anomaly events; low health raises `sensor_fault` probability; maintenance recommendations from Claude
 - [ ] **Operations Metrics Dashboard** (#13) — science return rate, plan adherence, uptime, and terrain coverage KPIs on the Dashboard per mission
@@ -380,7 +389,7 @@ Every real rover has a tiered fault response system (modelled on Curiosity's FPS
 - **Safe mode** trigger — if battery drops below a critical threshold or 3+ anomalies occur in one sol, rover autonomously halts, stops non-essential systems, and waits for ground contact.
 - **Watchdog** — if no telemetry for N steps, simulation marks rover as `contact_lost` and queues a recovery uplink for the next comm window.
 
-#### 4. Opportunistic Science
+#### 4. Opportunistic Science — ✅ Implemented
 Rovers deviate slightly from their planned path to collect a sample or investigate a newly detected feature — without waiting for a ground command:
 - A **deviation budget** (e.g. max 3 cells off-path) configurable per rover.
 - Deviations logged as `opportunistic_science` events in telemetry, visible in the Timeline tab.

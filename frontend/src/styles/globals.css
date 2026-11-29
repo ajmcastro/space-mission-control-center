@@ -828,3 +828,17 @@ h1, h2, h3, h4 { margin: 0; letter-spacing: -0.01em; }
   .samples-list { border-right: 0; border-bottom: 1px solid var(--border); }
   .sample-meta { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+
+/* ── Opportunistic science (V5) ────────────────────────────────────────── */
+
+.detour-track { position: relative; height: 18px; border-radius: 4px; background: var(--bg-elev); border: 1px solid var(--border); }
+.detour-marker {
+  position: absolute; top: 50%; transform: translate(-50%, -50%);
+  width: 16px; height: 16px; padding: 0; display: grid; place-items: center; cursor: pointer;
+  border-radius: 50%; color: var(--surface); background: var(--rover, var(--c-violet));
+  border: 2px solid var(--surface); box-shadow: 0 0 0 1px color-mix(in srgb, var(--c-violet) 50%, transparent);
+}
+.detour-marker[data-active] { box-shadow: 0 0 0 3px color-mix(in srgb, var(--c-violet) 45%, transparent); }
+.deviations { display: flex; flex-direction: column; gap: 6px; padding: 10px 14px; border-bottom: 1px solid var(--border); background: color-mix(in srgb, var(--c-violet) 5%, transparent); }
+.deviation-row { display: flex; align-items: center; gap: 10px; font-size: 12px; min-width: 0; }
+.deviation-row .truncate { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 1; }

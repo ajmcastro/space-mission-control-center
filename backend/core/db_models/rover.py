@@ -29,3 +29,7 @@ class RoverRow(Base):
     # V4 AEGIS Autonomous Target Selection
     autonomy_level:       Mapped[str]            = mapped_column(String, default="supervised")
     aegis_objectives_generated: Mapped[int]      = mapped_column(Integer, default=0)
+
+    # V5 Opportunistic Science
+    deviation_budget:     Mapped[int]            = mapped_column(Integer, default=3)
+    opportunistic_detours: Mapped[int]           = mapped_column(Integer, default=0)

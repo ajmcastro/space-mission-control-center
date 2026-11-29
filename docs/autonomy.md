@@ -149,6 +149,28 @@ AEGIS_MAX_AUTO_OBJECTIVES=10
 
 A value of `0` represents an unlimited configuration.
 
+## Opportunistic Science
+
+Between ground commands a rover may take a short, bounded detour for science it notices on the way, without asking the ground. This mirrors the opportunistic targeting real rovers use to avoid losing a nearby target to the uplink round trip.
+
+After every clean `MOVE` the rover (`services/simulation_service/opportunistic.py`) looks at terrain its sensors have already revealed for:
+
+- a **collectable sample**, or
+- a **high-science feature** (`science_value ≥ OPPORTUNISTIC_MIN_SCIENCE`, active geysers excluded).
+
+A candidate is accepted only if:
+
+- every cell of the detour stays within the rover's **deviation budget**: the maximum Chebyshev distance from the remaining route, set per rover (0–5, `0` disables; default `OPPORTUNISTIC_DEVIATION_BUDGET`);
+- it is not a mission objective and has not already been visited by a detour on this mission;
+- the battery covers the detour **and** the rest of the plan while keeping `OPPORTUNISTIC_BATTERY_RESERVE_PCT` in reserve;
+- the plan has not already used `OPPORTUNISTIC_MAX_PER_PLAN` detours.
+
+The best candidate (sample bonus + science value − a penalty per extra cell) is spliced into the running plan: drive out, collect the sample (or image and survey the feature), then rejoin the route at the closest upcoming waypoint. The rover never rejoins past the next planned non-`MOVE` step, so sampling at objectives is unaffected, and a detour never triggers another detour.
+
+Each decision is published as `science.opportunistic` and stored as `opportunistic_science` telemetry with the target, the reason, the distance off route, the budget, extra steps, battery cost and the rejoin point. Samples collected this way are flagged `opportunistic` in the sample registry. The plan explanation (`GET /explain/plan/{id}`) lists the deviations and adds them to the Claude context, so Claude can explain why the rover left its route.
+
+The deviation budget is changed from the rover card or with `PATCH /api/v1/simulation/rovers/{id}/deviation-budget`, which is uplink-gated (`set_deviation_budget`). Changes made while the rover is driving are applied to the running plan immediately once delivered.
+
 ## Dynamic Terrain and Autonomous Replanning
 
 The environment can change while a plan is running.
@@ -186,6 +208,7 @@ That distinction is important:
 - a rover keeps executing its onboard plan while Earth is out of contact;
 - FPS continues protecting the rover;
 - autonomous target selection can continue according to the configured autonomy level;
+- opportunistic detours stay within the deviation budget the ground last uplinked;
 - ground actions are queued until an uplink window becomes available.
 
 See [Communications](communications.md) for the communication model.

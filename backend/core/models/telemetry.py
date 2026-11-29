@@ -10,6 +10,7 @@ class TelemetryType(str, Enum):
     STATE_CHANGE = "state_change"
     SAMPLE_COLLECTED = "sample_collected"
     SCIENCE_EVENT = "science_event"
+    OPPORTUNISTIC_SCIENCE = "opportunistic_science"
     COMMAND_ACK = "command_ack"
     HEARTBEAT = "heartbeat"
     ANOMALY_DETECTED = "anomaly_detected"

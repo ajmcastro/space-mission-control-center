@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Bot, Check, Shield, X, Battery, BatteryWarning } from 'lucide-react';
+import { Bot, Check, GitBranch, Shield, X, Battery, BatteryWarning } from 'lucide-react';
 import type { Rover, AutonomyLevel, AegisProposal, UplinkResult } from '@/types';
 import { simulationApi } from '@/services/api';
 import { toast } from '@/store/uiStore';
@@ -17,6 +17,8 @@ interface Props {
   onSelect?: () => void;
   children?: ReactNode;
 }
+
+const DEVIATION_OPTIONS = [0, 1, 2, 3, 4, 5];
 
 function notifyQueued(result: UplinkResult, action: string) {
   if (!result.delivered) {
@@ -36,6 +38,15 @@ export function RoverStatus({ rover, index = 0, missionId, selected, onSelect, c
       notifyQueued(result, 'Autonomy change');
       qc.invalidateQueries({ queryKey: ['rovers'] });
       qc.invalidateQueries({ queryKey: ['simulation-status'] });
+      qc.invalidateQueries({ queryKey: ['comm-queue', missionId] });
+    },
+  });
+
+  const setBudget = useMutation({
+    mutationFn: (budget: number) => simulationApi.setDeviationBudget(rover.id, budget),
+    onSuccess: (result) => {
+      notifyQueued(result, 'Deviation budget change');
+      qc.invalidateQueries({ queryKey: ['rovers'] });
       qc.invalidateQueries({ queryKey: ['comm-queue', missionId] });
     },
   });
@@ -129,6 +140,30 @@ export function RoverStatus({ rover, index = 0, missionId, selected, onSelect, c
           }))}
         />
         <span className="muted" style={{ fontSize: 11 }}>{AUTONOMY_META[rover.autonomy_level].blurb}</span>
+      </div>
+
+      <div onClick={e => e.stopPropagation()} style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+        <div style={{ display: 'flex', alignItems: 'center' }}>
+          <span className="eyebrow" style={{ fontSize: 9.5 }}>Opportunistic science</span>
+          {rover.opportunistic_detours > 0 && (
+            <span style={{ marginLeft: 'auto' }}><Badge tone="violet" icon={GitBranch}>{rover.opportunistic_detours} detour{rover.opportunistic_detours === 1 ? '' : 's'}</Badge></span>
+          )}
+        </div>
+        <Segmented<string>
+          block
+          value={String(rover.deviation_budget)}
+          disabled={setBudget.isPending}
+          onChange={v => setBudget.mutate(Number(v))}
+          options={DEVIATION_OPTIONS.map(n => ({
+            value: String(n), label: n === 0 ? 'Off' : `${n}`, tone: n === 0 ? 'neutral' : 'violet',
+            title: n === 0 ? 'Never leave the planned route' : `Stray up to ${n} cell${n === 1 ? '' : 's'} off the route`,
+          }))}
+        />
+        <span className="muted" style={{ fontSize: 11 }}>
+          {rover.deviation_budget === 0
+            ? 'Sticks to the planned route'
+            : `May detour up to ${rover.deviation_budget} cell${rover.deviation_budget === 1 ? '' : 's'} for a sample or feature`}
+        </span>
       </div>
 
       {proposal?.pending && (

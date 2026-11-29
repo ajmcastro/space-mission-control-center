@@ -1,12 +1,12 @@
 import { useEffect, useRef } from 'react';
-import { CheckCircle2, Shield, Target } from 'lucide-react';
+import { CheckCircle2, GitBranch, Shield, Target } from 'lucide-react';
 import { toast } from '@/store/uiStore';
 import { ANOMALY_ICON, SEVERITY_TONE, humanize } from '@/theme/semantic';
 import type { Anomaly, Mission, Rover } from '@/types';
 
 /**
  * Raises toasts for events the operator should notice without watching every panel:
- * new anomalies, rovers entering safe mode, completed objectives and mission completion.
+ * new anomalies, rovers entering safe mode, opportunistic detours, completed objectives and mission completion.
  * The first loaded snapshot is the baseline, so opening a mission never replays old events as toasts.
  */
 export function useMissionNotifications(
@@ -14,6 +14,7 @@ export function useMissionNotifications(
 ) {
   const seenAnomalies = useRef<Set<string> | null>(null);
   const roverStates = useRef<Map<string, string> | null>(null);
+  const roverDetours = useRef<Map<string, number> | null>(null);
   const doneObjectives = useRef<Set<string> | null>(null);
   const missionStatus = useRef<string | null>(null);
 
@@ -44,6 +45,18 @@ export function useMissionNotifications(
         toast({ tone: 'cyan', icon: Shield, title: `${r.name} entered safe mode`, body: r.safe_mode_reason ?? 'Awaiting ground intervention.', durationMs: 8000 });
       }
       roverStates.current.set(r.id, r.state);
+    }
+  }, [rovers, ready]);
+
+  useEffect(() => {
+    if (!ready) return;
+    if (!roverDetours.current) { roverDetours.current = new Map(rovers.map(r => [r.id, r.opportunistic_detours])); return; }
+    for (const r of rovers) {
+      const prev = roverDetours.current.get(r.id) ?? 0;
+      if (r.opportunistic_detours > prev) {
+        toast({ tone: 'violet', icon: GitBranch, title: `${r.name} took an opportunistic detour`, body: 'It left its route on its own to collect or survey nearby science. See the Timeline or Explain tab.' });
+      }
+      roverDetours.current.set(r.id, r.opportunistic_detours);
     }
   }, [rovers, ready]);
 

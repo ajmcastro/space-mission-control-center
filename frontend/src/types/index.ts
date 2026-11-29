@@ -78,6 +78,8 @@ export interface Rover {
   // AEGIS fields (V4)
   autonomy_level: AutonomyLevel;
   aegis_objectives_generated: number;
+  deviation_budget: number;
+  opportunistic_detours: number;
 }
 
 export type TerrainType = 'flat' | 'rocky' | 'ice' | 'crater' | 'geyser' | 'crevasse';
@@ -178,7 +180,7 @@ export interface TelemetryEvent {
 // ─── Communication Windows (V4) ────────────────────────────────────────────
 
 export type UplinkKind =
-  | 'resolve_anomaly' | 'set_autonomy' | 'aegis_approve' | 'aegis_reject' | 'ground_target' | 'analyse_sample';
+  | 'resolve_anomaly' | 'set_autonomy' | 'aegis_approve' | 'aegis_reject' | 'ground_target' | 'analyse_sample' | 'set_deviation_budget';
 
 export interface UplinkCommand {
   id: string;
@@ -243,6 +245,7 @@ export interface Sample {
   geyser_distance: number | null;
   sim_tick: number;
   night: boolean;
+  opportunistic: boolean;
   collected_at: string;
   state: SampleState;
   analysis: SampleAnalysis | null;
@@ -262,4 +265,21 @@ export interface SampleSummary {
   mean_significance: number | null;
   flags: Record<string, number>;
   top: { id: string; code: string; significance: number; summary: string }[];
+}
+
+// ─── Opportunistic Science (V5) ──────────────────────────────────────────────
+
+export interface OpportunisticDeviation {
+  timestamp: string;
+  x: number;
+  y: number;
+  kind: 'sample' | 'feature';
+  reason: string;
+  off_path: number;
+  budget: number;
+  extra_steps: number;
+  battery_cost: number;
+  rejoin: [number, number];
+  score: number;
+  from: [number, number];
 }

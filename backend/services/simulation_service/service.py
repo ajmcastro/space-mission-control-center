@@ -4,7 +4,7 @@ import structlog
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from core.models.rover import Rover, RoverState, AutonomyLevel
-from core.models.command import Command, CommandType
+from core.models.command import Command, CommandType, CommandStatus
 from core.models.anomaly import Anomaly, AnomalyResolution
 from core.models.mission import MissionStatus, Objective, ObjectiveType
 from core.models.plan import Plan, PlanStep, PlannerType
@@ -19,6 +19,7 @@ from .executor import CommandExecutor
 from .fault_protection import FaultProtectionEngine, FPSAction
 from .terrain_events import TerrainEventEngine
 from .aegis import select_target, AegisTarget
+from .opportunistic import find_opportunity, Opportunity
 
 log = structlog.get_logger(__name__)
 
@@ -45,6 +46,10 @@ class SimulationService:
         self._aegis_proposals: dict[str, AegisTarget] = {}
         self._executing: dict[str, str] = {}   # rover_id → plan_id currently driving it
         self._held: set[str] = set()           # rovers parked for an onboard activity (sample analysis)
+        # Rover objects owned by a running plan loop. Ground changes are applied to these
+        # too, otherwise the loop's next save would overwrite them with stale values.
+        self._live: dict[str, Rover] = {}
+        self._investigated: dict[str, set[tuple[int, int]]] = {}  # mission_id → cells already detoured to
 
     def is_executing(self, rover_id: str) -> bool:
         return rover_id in self._executing
@@ -173,9 +178,25 @@ class SimulationService:
         if not rover:
             return None
         rover.autonomy_level = level
+        if live := self._live.get(rover_id):
+            live.autonomy_level = level
         await self._rovers.save(session, rover)
         await session.commit()
         log.info("rover_autonomy_updated", rover=rover.name, level=level.value)
+        return rover
+
+    async def set_deviation_budget(
+        self, session: AsyncSession, rover_id: str, budget: int
+    ) -> Rover | None:
+        rover = await self._rovers.get(session, rover_id)
+        if not rover:
+            return None
+        rover.deviation_budget = budget
+        if live := self._live.get(rover_id):
+            live.deviation_budget = budget
+        await self._rovers.save(session, rover)
+        await session.commit()
+        log.info("rover_deviation_budget_updated", rover=rover.name, budget=budget)
         return rover
 
     def get_aegis_proposal(self, rover_id: str) -> AegisTarget | None:
@@ -368,6 +389,30 @@ class SimulationService:
         ))
         return steps
 
+    async def _publish_opportunity(self, mission_id: str, rover: Rover, opp: Opportunity) -> None:
+        await self._bus.publish(MissionEvent(
+            type=EventType.OPPORTUNISTIC_SCIENCE,
+            stream=settings.telemetry_stream,
+            mission_id=mission_id,
+            rover_id=rover.id,
+            payload={
+                "x": opp.x, "y": opp.y,
+                "kind": opp.kind,
+                "reason": opp.reason,
+                "off_path": opp.off_path,
+                "budget": rover.deviation_budget,
+                "extra_steps": opp.extra_steps,
+                "battery_cost": opp.battery_cost,
+                "rejoin": list(opp.rejoin),
+                "score": opp.score,
+                "from": [rover.x, rover.y],
+            },
+        ))
+        log.info(
+            "opportunistic_detour", rover=rover.name, target=(opp.x, opp.y),
+            kind=opp.kind, off_path=opp.off_path, extra_steps=opp.extra_steps,
+        )
+
     async def _execute_plan(self, mission_id: str, plan_id: str) -> None:
         """Background task — owns its own DB session for the full execution lifetime."""
         log.info("execute_plan_start", plan_id=plan_id, mission_id=mission_id)
@@ -392,6 +437,7 @@ class SimulationService:
             finally:
                 if self._executing.get(plan.rover_id) == plan_id:
                     self._executing.pop(plan.rover_id, None)
+                    self._live.pop(plan.rover_id, None)
 
     async def _drive_plan(self, session: AsyncSession, mission_id: str, plan_id: str, plan: Plan) -> None:
         mission = await self._missions.get(session, mission_id)
@@ -409,6 +455,8 @@ class SimulationService:
         if not rover:
             log.warning("execute_plan_no_rover", rover_id=plan.rover_id)
             return
+        self._live[rover.id] = rover
+        detours = 0
 
         log.info(
             "execute_plan_ready",
@@ -652,6 +700,25 @@ class SimulationService:
                     obj.complete()
             await self._missions.save(session, mission)
             await session.commit()
+
+            # ── Opportunistic science (V5) ───────────────────────────────
+            if (
+                cmd.type == CommandType.MOVE
+                and cmd.status == CommandStatus.COMPLETED
+                and not step.command.payload.get("opportunistic")
+                and rover.is_operational
+                and detours < settings.opportunistic_max_per_plan
+            ):
+                investigated = self._investigated.setdefault(mission_id, set())
+                opp = find_opportunity(rover, env, pending, idx, mission.objectives, investigated)
+                if opp:
+                    detours += 1
+                    investigated.add((opp.x, opp.y))
+                    pending = pending[: idx + 1] + opp.steps + pending[idx + 1 + opp.skip:]
+                    rover.opportunistic_detours += 1
+                    await self._rovers.save(session, rover)
+                    await session.commit()
+                    await self._publish_opportunity(mission_id, rover, opp)
 
             idx += 1
 

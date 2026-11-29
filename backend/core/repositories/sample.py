@@ -21,6 +21,7 @@ def _to_domain(row: SampleRow) -> Sample:
         geyser_distance=row.geyser_distance,
         sim_tick=row.sim_tick,
         night=row.night,
+        opportunistic=bool(row.opportunistic),
         collected_at=row.collected_at,
         state=SampleState(row.state),
         analysis=SampleAnalysis.model_validate(row.analysis) if row.analysis else None,
@@ -43,6 +44,7 @@ def _apply(row: SampleRow, sample: Sample) -> None:
     row.geyser_distance = sample.geyser_distance
     row.sim_tick = sample.sim_tick
     row.night = sample.night
+    row.opportunistic = sample.opportunistic
     row.collected_at = sample.collected_at
     row.state = sample.state.value
     row.analysis = sample.analysis.model_dump(mode="json") if sample.analysis else None
