@@ -436,11 +436,54 @@ Delivered in stages, each reviewed before the next starts.
   - **Delivered as:** `Rover3D` (rest-phase pose and RTG glow, `StatusLight`s, `Sparks` driven by a `lastFault` prop for sensor faults under 15 s old), `RoverHud` and the replay bar in `TerrainScene` (reusing `SolLanes` / `CheckpointMarkers` from `TimelinePlayer`), `DecisionMarks` and `GhostTracks` in `Overlays.tsx`, mast-cam static and offline card. Live decisions come from `GET /telemetry/events/{id}?types=opportunistic_science,hazard_event` (the newest matching events, returned oldest first). Also fixed: collecting a sample now returns the rover to idle (a plan ending on a sample left it 'sampling' and refusing new commands), and layer chips go icon-only in narrow scenes.
   - **Constraints:** everything goes through `TerrainField` (`heightAt`, `cellToWorld`) and the existing layer toggles, respects the Low / Medium / High quality presets (instanced meshes, no extra shadow casters on Low), uses no GLSL reserved words, and is verified in both themes with re-captured 3D screenshots.
 
+### V7 — Autonomy depth, exploration and simulation fidelity (planned)
+
+The items that were left out of the earlier versions, plus one bug they depend on. Staged like V6: stop after each stage for testing, and commit and push only when asked. Each stage follows the documentation rule in `CLAUDE.md`, adds unit and API tests, and re-captures screenshots in both themes when the UI changes. Order and rationale are in the V7 Priority Summary below.
+
+- [ ] **Stage 1: shared live environment (bug fix)**
+  - **Problem:** every running plan loop loads its own copy of the mission's `Environment` (`SimulationService._run_plan_loop`), ticks terrain events on it and saves the whole grid. With two or more rovers the last save wins: cells one rover revealed disappear from the saved map (65 of rover A's cells in a two-rover test run), and each loop runs its own geyser and frost cycle, so the rovers see different terrain.
+  - **Fix:** one live `Environment` per mission shared by all its running loops (`SimulationService._live_env`, alongside `_live` for rovers), saved under a per-mission `asyncio.Lock` and dropped when the last loop ends. Terrain ticks advance a single mission clock, so geyser and frost cycles no longer speed up with the number of rovers. Ground reads (`GET /missions/{id}/environment`, fleet, metrics) keep reading the saved row.
+  - **Tests:** two concurrent rovers leave a saved map that contains both rovers' reveals; one mission tick per step; terrain changes seen by both loops.
+- [ ] **Stage 2: uplink delivery estimates**
+  - **Backend:** `UplinkCommand.estimated_delivery_at`, set by `CommWindowService.gate()` from `windows.seconds_until_next_open()` plus the simulated one-way delay, and moved to the next window when a delivery fails and is retried. Returned by `GET /comm/{mission_id}/queue` and in every queued `UplinkResult`.
+  - **Frontend:** "delivers in mm:ss" on queued notices (rover cards, Samples, Instruments, 3D target markers) and on the mission-header uplink badge; queued uplinks drawn at their delivery time on the Timeline's window bands.
+  - **Tests:** schedule maths with an explicit `now`; API test for the field on a queued action.
+- [ ] **Stage 3: anomaly-rate safe mode and slope-aware wheel-stuck rules**
+  - **Backend:** `SolState.anomalies_this_sol` (JSON column, no migration), reset by `apply_rest`. A new first rule in `FaultProtectionEngine._decide`: the rover enters safe mode when it reaches `FPS_SOL_ANOMALY_LIMIT` anomalies of medium severity or worse in one sol (default 3, `0` disables). A `wheel_stuck` on a slope at or above `FPS_STEEP_SLOPE` (default 0.6) skips the retries: reverse, then replan (the hazard map already penalises the cell).
+  - **Frontend:** the rover card's resources row shows anomalies this sol against the limit; the safe-mode reason names the rule.
+  - **Tests:** FPS decision tests for both rules; an API test that the counter resets after a rest.
+  - **Docs:** Autonomy → Anomaly Behavior and Configurable FPS Parameters.
+- [ ] **Stage 4: contact watchdog**
+  - **Backend:** a ground-side watchdog (background task in `main.py`, polling every second, cancelled and awaited on shutdown) flags a rover as out of contact when its mission is active, it is not resting, idle or in safe mode, and its newest telemetry is older than `WATCHDOG_TIMEOUT_SECONDS` (default 10, about 20 steps). It publishes `rover.contact_lost` and queues a `contact_recovery` uplink (new `UplinkKind`). On delivery, a rover whose plan loop is still alive is left alone; one whose loop died (for example an unhandled exception) is reset to idle and resumes its plan from its position. New telemetry publishes `rover.contact_restored`. Both events are `state_change` telemetry. This is ground-detected silence, distinct from the onboard `comm_loss` anomaly.
+  - **Frontend:** an "out of contact" badge and time since last telemetry on the rover card, fleet view and mission header; toasts on loss and restore.
+  - **Metrics:** out-of-contact intervals count as downtime.
+  - **Tests:** a seeded rover with stale telemetry is flagged and gets one recovery uplink (no duplicates); recovery resumes a dead loop; fresh telemetry clears the flag.
+- [ ] **Stage 5: exploration map and science coverage**
+  - **Backend:** each cell gets a characterisation level: uncharted → charted (revealed) → traversed (on a rover path) → sampled → analysed. Exposed by `GET /api/v1/metrics/missions/{id}/exploration` (levels as compact rows, like the fleet terrain encoding) with a new KPI, `science_coverage_pct`: the science value of traversed or sampled cells over the science value of all charted cells. The KPI joins `MissionMetrics`, the Dashboard panel and the Compare page.
+  - **Frontend:** an Exploration overlay on the 2D map (key `E`) and a matching 3D layer, with a legend; the KPI on mission cards.
+  - **Tests:** level assignment from paths, reveals and samples; KPI maths; API test.
+- [ ] **Stage 6: per-mission environment editing** (needs stage 1)
+  - **Backend:** `PATCH /api/v1/missions/{id}/environment/cells` with a list of edits (terrain type, sample present, geyser active or dormant). Draft missions can be edited freely. On active missions an edit is a simulation-authoring action, not ground control, so it is not uplink-gated: it is applied to the shared live environment and published as `terrain.edited` (stored as `mission_event` telemetry), and a change on a planned route goes through the existing path-blocked check, so FPS replans. Validation keeps (0, 0), rover cells and objective cells passable. Science scores are recomputed; checkpoints capture the edited terrain.
+  - **Frontend:** an Edit terrain mode on the Map tab: a brush palette (terrain types, sample, geyser toggle), a pending-edit preview, undo, and a two-step apply; palette command and shortcut.
+  - **Tests:** validation rules, science recompute, an edit on an active route triggers a replan, API tests.
+- [ ] **Stage 7: physics-based terrain**
+  - **Slopes:** movement cost and battery use from the elevation difference between cells, so uphill costs more than downhill. This replaces today's `|elevation|` term in A*, RL and the battery model.
+  - **Geyser pressure:** each vent builds pressure per tick, erupts above a threshold for a set duration, then vents and goes dormant, so cycles become predictable (`TERRAIN_GEYSER_MODEL=pressure`, with `random` keeping today's coin flips). The next eruption tick is forecast per vent and planners avoid vents due to erupt while a rover passes.
+  - **Wind:** a mission wind vector that drifts each sol; plume fallout reaches downwind cells, raising `geyser_proximity` risk and camera wear there; 3D plumes lean with the wind.
+  - **Momentum:** a battery cost for changes of direction, so plans prefer straighter routes.
+  - **Storage:** new cell fields live in the grid JSON; the wind state needs an `environments` column (Alembic migration).
+  - **Tests:** directional cost, the pressure cycle and forecast, downwind fallout, turn cost.
+- [ ] **Stage 8: trained RL policy and planner benchmark**
+  - **Benchmark:** `make benchmark` (`backend/tools/benchmark.py`) runs A*, the heuristic RL policy and the trained policy on a fixed set of seeded environments and objective sets, without the database, and reports success rate, steps, battery and hazard exposure as a Markdown table.
+  - **Training:** `make train-rl` fits a small model with NumPy only (no new ML dependency): per-cell features such as distance to the objective, movement cost, slope, hazard and geyser proximity, trained to imitate A*'s cost-to-go on generated environments. The weights are committed as JSON under `services/planning_service/policies/`.
+  - **Planner:** `RLPlanner._value()` uses the trained model when `RL_POLICY=trained`, otherwise the heuristic. `plan.metadata.policy` records which one ran, and the planner selector labels it.
+  - **Tests:** deterministic training on a tiny set; the trained policy's success rate on the benchmark seeds is at least the heuristic's.
+
 ---
 
 ## Features Backlog
 
-Features grounded in real planetary rover operations software (MER, MSL Curiosity, Mars 2020 Perseverance and proposed ocean-world mission concepts). All fourteen are implemented: the six marked ★ in V4, the other eight in V5 (see the Roadmap above). Each entry describes what was built; ideas from the original proposals that were not built are listed under [Not yet built](#not-yet-built) at the end.
+Features grounded in real planetary rover operations software (MER, MSL Curiosity, Mars 2020 Perseverance and proposed ocean-world mission concepts). All fourteen are implemented: the six marked ★ in V4, the other eight in V5 (see the Roadmap above). Each entry describes what was built. Ideas from the original proposals that were not built are planned in [V7](#v7--autonomy-depth-exploration-and-simulation-fidelity-planned).
 
 ---
 
@@ -574,17 +617,25 @@ All eight items are implemented. They were ordered by a mix of implementation co
 | 7 | ~~Multi-Mission Fleet View (#14)~~ ✅ | Needed new cross-mission aggregation endpoints; valuable but orthogonal to the per-mission core loop |
 | 8 | ~~Mission Replay & What-If Analysis (#12)~~ ✅ | Highest cost: needed a mission / rover / environment checkpoint system and branching re-simulation |
 
+### V7 Priority Summary
+
+| Priority | Feature | Rationale |
+|---|---|---|
+| 1 | Shared live environment | A data-loss bug in every multi-rover mission today, and a prerequisite for environment editing and the physics stage |
+| 2 | Uplink delivery estimates | Smallest item; the schedule is already deterministic, so it is mostly presentation |
+| 3 | Anomaly-rate safe mode and slope rules | Pure Fault Protection rules plus one counter; no new subsystem |
+| 4 | Contact watchdog | A new background task, uplink kind and two events; it also catches loops that die silently |
+| 5 | Exploration map and science coverage | Built from data already recorded (reveals, paths, samples); a new overlay and KPI |
+| 6 | Per-mission environment editing | A new write path into live terrain, with validation and replanning; needs stage 1 |
+| 7 | Physics-based terrain | Touches planning cost, battery, terrain events and 3D at once; needs a migration |
+| 8 | Trained RL policy and planner benchmark | Highest cost: a training pipeline, committed weights and a benchmark harness |
+
 ### Not yet built
 
-Ideas from the original proposals above that were left out, plus later candidates. Contributions are welcome.
+Everything previously listed here is planned in V7 above. Other candidates:
 
-- **FPS watchdog:** mark a rover `contact_lost` after N steps without telemetry and queue a recovery uplink.
-- **Anomaly-rate safe mode:** enter safe mode after three or more anomalies in one sol, and slope-aware wheel-stuck rules.
-- **Uplink delivery estimates:** show the expected delivery time of each queued command.
-- **Explored-area heatmap:** a 2D/3D overlay of which cells have been scientifically characterised.
-- **Trained neural policy** for `RLPlanner` (swap `_value()`).
-- **Per-mission environment editing:** add or remove terrain features from the UI.
-- **Physics-based terrain simulation:** momentum, wind, geyser pressure.
+- **React hooks dependency review:** the 19 `react-hooks/exhaustive-deps` lint warnings, some deliberate and some possibly stale closures (command-palette registrations in `MissionView`, `SamplesTab` and `InstrumentsTab`).
+- Larger directions (CI, richer communication models, ROS 2 integration and others) are in the README's [Potential Future Work](../README.md#potential-future-work).
 
 ## Contributor / Agent Instructions
 

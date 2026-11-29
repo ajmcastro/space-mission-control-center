@@ -182,7 +182,7 @@ The bus is `InMemoryEventBus` by default. Do **not** hard-code Redis anywhere �
 
 ---
 
-## Current Architecture State (V4, V5 and the V6 UI/3D overhaul complete)
+## Current Architecture State (V4, V5 and the V6 UI/3D overhaul complete; V7 planned)
 
 All V1–V4 features are shipped. The system runs as a single FastAPI process with SQLite (dev) or PostgreSQL (prod).
 
@@ -225,5 +225,16 @@ Features Backlog items, in priority order. Full descriptions in `docs/developmen
 7. ~~Multi-Mission Fleet View (#14)~~ (done) — read-only `services/fleet_service/` (`FleetService.overview`, `encode_terrain` one-letter rows with lower case for fog, `wire(comm)` for queued uplink counts; schemas `FleetOverview`/`FleetMission`/`FleetRover`/`FleetAlert`/`FleetSummary`), `GET /api/v1/fleet/overview`; frontend `pages/Fleet.tsx` at `/fleet` (rail link, `G F`, palette), `components/FleetMiniMap.tsx`, `hooks/useFleet.ts` (2 s poll), shared `components/Kpi.tsx`
 8. ~~Mission Replay & What-If Analysis (#12)~~ (done) — `core/models/checkpoint.py` (`Checkpoint`, `CheckpointReason`), `checkpoints` table + `CheckpointRepository` (list defers the large `state` column), `Mission.branch_of` / `branch_checkpoint_id` (Alembic `b8c2d3e4f5a6`); `services/replay_service/` (`ReplayService`: bus listeners on the mission and telemetry streams capture snapshots on `PLAN_EXECUTION_STARTED` / `SOL_ENDED` / `MISSION_COMPLETED`, shielded writes, cancel+await on shutdown; `branch()` clones state with fresh ids and re-plans via the wired planning service, then `simulation.run_plan`; `compare()` builds KPI deltas from `MetricsService` and maps via `fleet_service.encode_terrain`); mission delete removes checkpoints; frontend `components/WhatIfPanel.tsx` beside the Timeline (`.timeline-layout`), checkpoint flags in `TimelinePlayer`, `pages/Compare.tsx` at `/compare`, `hooks/useReplay.ts`, branch banner in `MissionHeader`, `what-if` badge on `MissionCard`. Also fixed while building it: FPS replans now keep `COLLECT_SAMPLE` at sample objectives (`fault_protection._replan_commands`), and plan loops re-read the mission before marking objectives (`SimulationService._refresh_mission` / `_mark_reached`) so concurrent rovers no longer overwrite each other's completions or report the mission complete twice — never save a plan loop's stale `Mission` copy without refreshing it first. FPS replans are scoped to the rover's own objectives (`SimulationService._replan_scope`, from `plan.metadata.assigned_objectives` plus AEGIS objectives the rover created; all objectives for uncoordinated plans), and `_replan_commands` returns `[]` (stop) rather than `None` (safe mode) when nothing is left in scope
 
+### V7 — autonomy depth, exploration and simulation fidelity (planned, not started)
+Staged like V6: stop after each stage for the user to test, then commit and push only when the user says so. Full plan in `docs/development.md` → Roadmap → V7 and → V7 Priority Summary.
+1. Shared live environment (bug fix) — running plan loops each hold their own `Environment` copy and save the whole grid, so with several rovers one loop's reveals and terrain ticks overwrite another's; move to one live environment per mission (`SimulationService._live_env`, per-mission lock, single mission clock). Until this lands, never assume a plan loop's `env` reflects other rovers' changes
+2. Uplink delivery estimates — `UplinkCommand.estimated_delivery_at` from the window schedule, shown on every queued notice
+3. Anomaly-rate safe mode (`FPS_SOL_ANOMALY_LIMIT`, `SolState.anomalies_this_sol`) and slope-aware wheel-stuck (`FPS_STEEP_SLOPE`)
+4. Contact watchdog — ground-side task flags rovers with stale telemetry (`WATCHDOG_TIMEOUT_SECONDS`), `rover.contact_lost` / `contact_restored`, `UplinkKind.CONTACT_RECOVERY` resumes dead loops
+5. Exploration map — per-cell characterisation levels, `GET /metrics/missions/{id}/exploration`, `science_coverage_pct` KPI, 2D/3D overlay (key `E`)
+6. Per-mission environment editing — `PATCH /missions/{id}/environment/cells`, not uplink-gated, applied to the live environment, `terrain.edited`, Map-tab editor (needs stage 1)
+7. Physics-based terrain — directional slope cost, geyser pressure cycles with eruption forecasts, wind-driven fallout, turn cost; Alembic migration for wind state
+8. Trained RL policy and planner benchmark — `make benchmark`, `make train-rl` (NumPy only), weights committed as JSON, `RL_POLICY=heuristic|trained`
+
 ### Possible future work
-The list lives in `docs/development.md` → Not yet built (FPS watchdog, anomaly-rate safe mode, uplink delivery estimates, explored-area heatmap, trained `RLPlanner` policy, per-mission environment editing, physics-based terrain). Add new items there.
+Beyond V7: see `docs/development.md` → Not yet built and the README's Potential Future Work. Add new items there.
