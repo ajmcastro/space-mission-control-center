@@ -265,6 +265,20 @@ curl -s -X POST $BASE/simulation/rovers/$ROVER_ID/instruments/spectrometer/maint
 curl -N $BASE/explain/llm/instruments/$ROVER_ID
 ```
 
+## V5 — Multi-Mission Fleet View
+
+```bash
+# Every active mission at once: summary, compact maps with live rovers, alert roll-up
+curl -s $BASE/fleet/overview | python3 -c "
+import json, sys
+d = json.load(sys.stdin)
+print(d['summary'])
+for a in d['alerts'][:5]:
+    print(a['severity'], a['type'], a['mission_name'], a['rover_name'])"
+```
+
+Each mission's `terrain` is a list of rows of one-letter codes: `F` flat, `R` rocky, `I` ice, `C` crater, `G` active geyser, `D` dormant geyser and `X` crevasse. A lower-case code means the cell is still under fog of war.
+
 ## V5 — Resource-Aware Scheduling
 
 ```bash
@@ -321,6 +335,7 @@ curl -s $BASE/comm/$MISSION_ID/queue | python3 -m json.tool
 | `/api/v1/simulation/rovers/{rover_id}/deviation-budget` | Set the opportunistic-science deviation budget (uplink-gated) |
 | `/api/v1/hazards/mission/{mission_id}` | `GET` the shared hazard map; `DELETE` clears it |
 | `/api/v1/simulation/rovers/{rover_id}/resource-budget` | Set drive steps per sol and battery reserve (uplink-gated) |
+| `/api/v1/fleet/overview` | Every active mission's map, rovers and alerts, plus a fleet summary |
 | `/api/v1/metrics/missions` | Operations KPIs for every mission (`/{mission_id}` for one, with per-rover breakdown) |
 | `/api/v1/simulation/rovers/{rover_id}/instruments` | Instrument health and maintenance recommendations |
 | `/api/v1/simulation/rovers/{rover_id}/instruments/{kind}/maintain` | Recalibrate an instrument (uplink-gated) |

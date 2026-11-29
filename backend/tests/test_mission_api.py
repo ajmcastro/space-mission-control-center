@@ -405,3 +405,12 @@ class TestResourceBudgetApi:
         assert rover["sol_state"]["sol"] == 1
         r = await client.patch(f"/api/v1/simulation/rovers/{rover['id']}/resource-budget", json={"battery_reserve_pct": 25})
         assert r.status_code == 200 and r.json()["uplink"]["kind"] == "set_resource_budget"
+
+
+class TestFleetApi:
+    async def test_fleet_overview_endpoint(self, client: AsyncClient):
+        r = await client.post("/api/v1/missions/", json={"name": "Fleet API"})
+        await client.post(f"/api/v1/missions/{r.json()['id']}/start")
+        data = (await client.get("/api/v1/fleet/overview")).json()
+        assert any(m["mission_id"] == r.json()["id"] for m in data["missions"])
+        assert {"summary", "missions", "alerts"} <= set(data)

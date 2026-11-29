@@ -476,3 +476,70 @@ export interface SolPlan {
   sample_slots: number;
   samples_held: number;
 }
+
+// ─── Multi-Mission Fleet View (V5) ───────────────────────────────────────────
+
+export interface FleetRover {
+  id: string;
+  name: string;
+  x: number;
+  y: number;
+  state: RoverState;
+  battery_pct: number;
+  sol: number;
+  trail: [number, number][];
+}
+
+export interface FleetMission {
+  mission_id: string;
+  name: string;
+  status: MissionStatus;
+  progress_pct: number;
+  width: number;
+  height: number;
+  /** One string per row of one-letter terrain codes (F R I C G D X); lower case = uncharted. */
+  terrain: string[];
+  is_night: boolean;
+  rovers: FleetRover[];
+  objectives: { x: number; y: number; completed: boolean }[];
+  pending_anomalies: number;
+  critical_anomalies: number;
+  rovers_needing_attention: number;
+  queued_uplinks: number;
+}
+
+export interface FleetAlert {
+  anomaly_id: string;
+  mission_id: string;
+  mission_name: string;
+  rover_id: string;
+  rover_name: string;
+  type: AnomalyType;
+  severity: AnomalySeverity;
+  description: string;
+  x: number;
+  y: number;
+  detected_at: string;
+}
+
+export interface FleetSummary {
+  active_missions: number;
+  active_rovers: number;
+  rovers_by_state: Partial<Record<RoverState, number>>;
+  rovers_needing_attention: number;
+  pending_anomalies: number;
+  critical_anomalies: number;
+  samples_collected: number;
+  samples_analysed: number;
+  opportunistic_detours: number;
+  science_events: number;
+  queued_uplinks: number;
+  mean_battery_pct: number | null;
+}
+
+export interface FleetOverview {
+  generated_at: string;
+  summary: FleetSummary;
+  missions: FleetMission[];
+  alerts: FleetAlert[];
+}

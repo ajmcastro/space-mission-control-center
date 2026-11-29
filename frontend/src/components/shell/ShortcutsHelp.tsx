@@ -9,6 +9,7 @@ export const SHORTCUTS: { group: string; items: { keys: string[]; label: string 
       { keys: ['⌘', 'K'], label: 'Open command palette' },
       { keys: ['?'], label: 'Show keyboard shortcuts' },
       { keys: ['G', 'D'], label: 'Go to dashboard' },
+      { keys: ['G', 'F'], label: 'Go to fleet view' },
       { keys: ['G', 'P'], label: 'Go to mission planner' },
       { keys: ['⇧', 'L'], label: 'Toggle light / dark theme' },
     ],

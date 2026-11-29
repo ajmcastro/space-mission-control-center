@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { NavLink, useMatch, useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import {
+  Globe2,
   LayoutDashboard, Compass, Moon, Sun, Monitor, Command as CommandIcon, Keyboard,
   Orbit, Rocket, SatelliteDish,
 } from 'lucide-react';
@@ -99,9 +100,11 @@ const THEME_ICON = { dark: Moon, light: Sun, system: Monitor } as const;
 function Crumb() {
   const missionMatch = useMatch('/missions/:id');
   const plannerMatch = useMatch('/planner');
+  const fleetMatch = useMatch('/fleet');
   const { data: mission } = useMission(missionMatch?.params.id ?? '');
   if (missionMatch) return <div className="topbar-crumb">Missions / <b>{mission?.name ?? '…'}</b></div>;
   if (plannerMatch) return <div className="topbar-crumb"><b>Mission planner</b></div>;
+  if (fleetMatch) return <div className="topbar-crumb"><b>Fleet view</b></div>;
   return <div className="topbar-crumb"><b>Surface operations</b></div>;
 }
 
@@ -124,11 +127,13 @@ export function AppShell({ children }: { children: ReactNode }) {
     g: () => { leader.current = Date.now(); },
     d: () => { if (Date.now() - leader.current < 1200) navigate('/'); },
     p: () => { if (Date.now() - leader.current < 1200) navigate('/planner'); },
+    f: () => { if (Date.now() - leader.current < 1200) navigate('/fleet'); },
     escape: () => { setPaletteOpen(false); setHelpOpen(false); },
   });
 
   const globalCommands = useMemo<Command[]>(() => [
     { id: 'nav-dashboard', group: 'Navigate', label: 'Go to dashboard', icon: LayoutDashboard, shortcut: ['G', 'D'], run: () => navigate('/') },
+    { id: 'nav-fleet', group: 'Navigate', label: 'Open fleet view', icon: Globe2, shortcut: ['G', 'F'], keywords: 'all missions overview alerts', run: () => navigate('/fleet') },
     { id: 'nav-planner', group: 'Navigate', label: 'Plan a new mission', icon: Compass, shortcut: ['G', 'P'], keywords: 'create new', run: () => navigate('/planner') },
     ...missions.map<Command>(m => ({
       id: `mission-${m.id}`, group: 'Missions', label: m.name, icon: Rocket, keywords: `open ${m.status}`,
@@ -145,6 +150,9 @@ export function AppShell({ children }: { children: ReactNode }) {
         <div className="rail-logo" title="Enceladus Mission Control"><Orbit size={20} /></div>
         <NavLink to="/" end className={({ isActive }) => `rail-link${isActive ? ' active' : ''}`} aria-label="Dashboard">
           <LayoutDashboard size={19} /><span className="rail-tip">Dashboard</span>
+        </NavLink>
+        <NavLink to="/fleet" className={({ isActive }) => `rail-link${isActive ? ' active' : ''}`} aria-label="Fleet view">
+          <Globe2 size={19} /><span className="rail-tip">Fleet view</span>
         </NavLink>
         <NavLink to="/planner" className={({ isActive }) => `rail-link${isActive ? ' active' : ''}`} aria-label="Mission planner">
           <Compass size={19} /><span className="rail-tip">Mission planner</span>

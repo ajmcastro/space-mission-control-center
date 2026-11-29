@@ -4,7 +4,6 @@ import { useQuery } from '@tanstack/react-query';
 import {
   Rocket, Activity, CheckCircle2, XCircle, Bot, BatteryMedium, TriangleAlert, Plus, Satellite, Search,
 } from 'lucide-react';
-import type { LucideIcon } from 'lucide-react';
 import { useMissions, useRovers } from '@/hooks/useMissions';
 import { telemetryApi } from '@/services/api';
 import { MissionCard } from '@/components/MissionCard';
@@ -12,21 +11,9 @@ import { OperationsMetrics } from '@/components/OperationsMetrics';
 import { useAllMissionMetrics } from '@/hooks/useMetrics';
 import { AnomalyAlert } from '@/components/AnomalyAlert';
 import { Badge, Button, EmptyState, Input, Meter, Panel, PanelHeader, Segmented, Skeleton } from '@/components/ui/primitives';
-import { ROVER_STATE_TONE, batteryTone, humanize, tone, type Tone } from '@/theme/semantic';
+import { ROVER_STATE_TONE, batteryTone, humanize } from '@/theme/semantic';
+import { Kpi } from '@/components/Kpi';
 import type { Mission, MissionStatus } from '@/types';
-
-function Kpi({ label, value, sub, icon: Icon, t }: { label: string; value: string | number; sub?: string; icon: LucideIcon; t: Tone }) {
-  return (
-    <div className="kpi" style={tone(t)}>
-      <div className="kpi-head">
-        <span className="kpi-icon"><Icon size={15} /></span>
-        <span className="eyebrow">{label}</span>
-      </div>
-      <div className="kpi-value">{value}</div>
-      {sub && <div className="kpi-sub">{sub}</div>}
-    </div>
-  );
-}
 
 type Filter = 'all' | 'active' | 'draft' | 'done';
 const FILTER_MATCH: Record<Filter, (s: MissionStatus) => boolean> = {

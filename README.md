@@ -33,6 +33,7 @@ It is designed as an educational and portfolio project exploring how software ar
 - 🔧 **Instrument health** — each rover's camera, drill and spectrometer wear with use and anomalies, raise sensor faults when degraded, go offline when worn out, and are recalibrated by uplinked ground commands with rule-based and Claude maintenance advice
 - 📈 **Operations metrics** — science return per battery charge, plan adherence, rover uptime and terrain coverage for every mission, on the Dashboard
 - 🌗 **Resource-aware scheduling** — per-rover budgets (sample cache, drive steps per sol, battery reserve); rovers rest and recharge between sols or refuse activities rather than fail mid-drive, plans forecast their sols, and the Timeline shows sol bands
+- 🌐 **Multi-mission fleet view** — every active mission at once: live mini-maps with rover positions and trails, a fleet-wide resource summary and one roll-up of every open alert, one click from the affected mission
 - 🧪 **Sample chain of custody** — every sample registered at collection, analysed onboard via uplink-gated commands, archived by the science team, with a Claude science brief
 - 🌋 Dynamic terrain with geysers, ice fractures, frost cycles, and fog of war
 - 📡 Communication windows with delayed command uplink
@@ -54,7 +55,7 @@ The interface is designed as an operations console: realistic and data-dense, wi
 - **Global status bar** — live uplink-window countdown, DSN link health, UTC clock and the command palette are always visible.
 - **Mission workspace** — mission header with actions, a full-height tabbed view (Map, 3D, Telemetry, Charts, Timeline, Explain, Anomalies, Samples) and a resizable, collapsible side panel with rover cards, active anomalies and objectives. The active tab is part of the URL (`?tab=3d`), so views can be bookmarked and shared.
 - **Command palette (⌘K)** — jump to any mission, switch tabs, deploy rovers, plan or execute routes, toggle the theme.
-- **Keyboard shortcuts** — press `?` for the full list (`1`–`9` switch tabs, `O` / `T` / `V` / `C` / `M` switch 3D cameras, `X` sends a rover to a clicked cell, `B` replays in 3D, `J` / `K` / `A` / `I` browse, analyse and brief in the Samples tab, `I` asks for a maintenance brief in the Instruments tab, `Z` toggles the hazard map, `\` toggles the side panel, `S` toggles the science overlay, `G D` / `G P` navigate, `⇧L` toggles the theme, `Space` / `←` `→` drive timeline playback).
+- **Keyboard shortcuts** — press `?` for the full list (`1`–`9` switch tabs, `O` / `T` / `V` / `C` / `M` switch 3D cameras, `X` sends a rover to a clicked cell, `B` replays in 3D, `J` / `K` / `A` / `I` browse, analyse and brief in the Samples tab, `I` asks for a maintenance brief in the Instruments tab, `Z` toggles the hazard map, `\` toggles the side panel, `S` toggles the science overlay, `G D` / `G F` / `G P` navigate, `⇧L` toggles the theme, `Space` / `←` `→` drive timeline playback).
 - **Notifications** — toasts for new anomalies, rovers entering safe mode, completed objectives, mission completion and commands queued behind a closed uplink window.
 
 ### Dashboard
@@ -73,6 +74,18 @@ Selecting a row opens the mission.
 
 <p align="center">
   <img src="images/24.DashboardOperations.png" alt="Operations metrics on the Dashboard" width="950">
+</p>
+
+### Fleet View
+
+Every active mission at once (`G F`):
+
+- **Fleet summary tiles:** active rovers by state, rovers that need ground, open and critical alerts, science events, queued uplinks and mean battery.
+- **Live map per mission:** terrain under fog of war, objectives, rover trails and live positions. A safe-mode or stuck rover pulses red, and missions needing attention sort first with a red outline.
+- **Alert roll-up:** every pending anomaly across the fleet, most severe first. Each opens its mission on the Anomalies tab.
+
+<p align="center">
+  <img src="images/27.FleetView.png" alt="Multi-mission fleet view" width="950">
 </p>
 
 ### Mission Planner
@@ -229,6 +242,7 @@ Onboard detours taken while the plan ran are listed above the step table and inc
   <img src="images/light/24.DashboardOperations.png" alt="Operations metrics in light theme" width="470">
   <img src="images/light/25.MissionTimelineSols.png" alt="Sol lanes in light theme" width="470">
   <img src="images/light/26.MissionExplainSols.png" alt="Sol forecast in light theme" width="470">
+  <img src="images/light/27.FleetView.png" alt="Fleet view in light theme" width="470">
 </p>
 
 Light-theme versions of every screen are in [`images/light/`](images/light/).
@@ -934,6 +948,7 @@ The tests cover areas such as:
 - instrument health, sensor faults and maintenance;
 - operations metrics (KPI maths and the metrics API);
 - resource-aware scheduling (sols, rests, deferral and refusal);
+- the multi-mission fleet overview;
 - API behavior.
 
 Linting is available with:
@@ -950,7 +965,7 @@ The backend exposes several types of interfaces.
 
 ### REST
 
-Mission creation, planning, simulation control, rover state, anomalies, communications, and related operations are exposed through versioned FastAPI endpoints. V6 adds `POST /api/v1/simulation/rovers/{rover_id}/target` (send a rover to a ground-selected cell, gated by the uplink window). V5 adds resource budgets (uplink-gated `PATCH /api/v1/simulation/rovers/{rover_id}/resource-budget`), operations metrics (`GET /api/v1/metrics/missions` and `/metrics/missions/{mission_id}`), instrument health (`GET /api/v1/simulation/rovers/{rover_id}/instruments`, uplink-gated `POST …/instruments/{kind}/maintain`), the shared hazard map at `GET`/`DELETE /api/v1/hazards/mission/{mission_id}`, `PATCH /api/v1/simulation/rovers/{rover_id}/deviation-budget` (uplink-gated) for opportunistic science, and the sample registry under `/api/v1/samples` — list and summary per mission, `POST /samples/{id}/analyse` (uplink-gated) and `POST /samples/{id}/archive`; see [API Workflows](docs/api-workflows.md).
+Mission creation, planning, simulation control, rover state, anomalies, communications, and related operations are exposed through versioned FastAPI endpoints. V6 adds `POST /api/v1/simulation/rovers/{rover_id}/target` (send a rover to a ground-selected cell, gated by the uplink window). V5 adds the fleet overview (`GET /api/v1/fleet/overview`), resource budgets (uplink-gated `PATCH /api/v1/simulation/rovers/{rover_id}/resource-budget`), operations metrics (`GET /api/v1/metrics/missions` and `/metrics/missions/{mission_id}`), instrument health (`GET /api/v1/simulation/rovers/{rover_id}/instruments`, uplink-gated `POST …/instruments/{kind}/maintain`), the shared hazard map at `GET`/`DELETE /api/v1/hazards/mission/{mission_id}`, `PATCH /api/v1/simulation/rovers/{rover_id}/deviation-budget` (uplink-gated) for opportunistic science, and the sample registry under `/api/v1/samples` — list and summary per mission, `POST /samples/{id}/analyse` (uplink-gated) and `POST /samples/{id}/archive`; see [API Workflows](docs/api-workflows.md).
 
 Run the backend and open:
 

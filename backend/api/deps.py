@@ -15,6 +15,7 @@ from services.comm_service.service import CommWindowService
 from services.sample_service.service import SampleService
 from services.hazard_service.service import HazardMapService
 from services.metrics_service.service import MetricsService
+from services.fleet_service.service import FleetService
 
 
 async def get_session() -> AsyncGenerator[AsyncSession, None]:
@@ -52,3 +53,7 @@ def get_hazard_service(request: Request) -> HazardMapService:
 
 def get_metrics_service(request: Request) -> MetricsService:
     return request.app.state.metrics_service
+
+
+def get_fleet_service(request: Request) -> FleetService:
+    return request.app.state.fleet_service
