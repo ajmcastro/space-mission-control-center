@@ -7,12 +7,14 @@ from pydantic import BaseModel, Field
 from core.config import settings
 from .anomaly import AnomalySeverity, AnomalyType
 
-# Planning-cost penalty a single anomaly adds at its cell. Anomalies not caused by
-# the terrain (comm loss, low battery) teach nothing about where to drive.
+# Planning-cost penalty a single anomaly adds at its cell, in A* cost units (a flat
+# cell costs 1, rocky 2.5, crater 3, up to x1.5 on slopes). A stuck wheel must outweigh
+# a short detour over rough ground, or rovers keep driving through it. Anomalies not
+# caused by the terrain (comm loss, low battery) teach nothing about where to drive.
 HAZARD_PENALTY: dict[AnomalyType, float] = {
-    AnomalyType.WHEEL_STUCK: 4.0,
-    AnomalyType.PATH_BLOCKED: 3.0,
-    AnomalyType.GEYSER_PROXIMITY: 2.5,
+    AnomalyType.WHEEL_STUCK: 8.0,
+    AnomalyType.PATH_BLOCKED: 6.0,
+    AnomalyType.GEYSER_PROXIMITY: 5.0,
     AnomalyType.ENERGY_SPIKE: 0.5,     # thermal, mostly not the terrain's fault
     AnomalyType.SENSOR_FAULT: 0.5,
     AnomalyType.UNKNOWN: 0.5,

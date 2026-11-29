@@ -179,11 +179,13 @@ Each mission keeps one **hazard map** shared by its whole fleet, so terrain that
 
 `services/hazard_service/` subscribes to `anomaly.detected` on the anomaly stream. It never receives a direct call from the simulation. Each terrain-caused anomaly becomes a `HazardMark` at the rover's cell, with a penalty set by type and scaled by severity (×0.75 low … ×1.5 critical):
 
+Penalties are in A* cost units: a flat cell costs 1, rocky 2.5 and a crater 3, up to ×1.5 on slopes. A stuck wheel therefore outweighs a short detour over rough ground.
+
 | Anomaly | Base penalty |
 |---|---|
-| `wheel_stuck` | 4.0 |
-| `path_blocked` | 3.0 |
-| `geyser_proximity` | 2.5 |
+| `wheel_stuck` | 8.0 |
+| `path_blocked` | 6.0 |
+| `geyser_proximity` | 5.0 |
 | `energy_spike`, `sensor_fault`, `unknown` | 0.5 |
 | `comm_loss`, `low_battery` | 0 (not caused by the terrain) |
 

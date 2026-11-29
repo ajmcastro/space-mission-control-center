@@ -206,8 +206,8 @@ OPPORTUNISTIC_BATTERY_RESERVE_PCT=25   # battery % kept after the detour and the
 
 ```bash
 HAZARD_MAPS=true                       # record terrain-caused anomalies on a shared per-mission hazard map
-HAZARD_SPREAD_FACTOR=0.35              # share of a mark's penalty applied to its 8 neighbouring cells
-HAZARD_MAX_PENALTY=12                  # cap on the summed planning penalty at one cell
+HAZARD_SPREAD_FACTOR=0.25              # share of a mark's penalty applied to its 8 neighbouring cells
+HAZARD_MAX_PENALTY=20                  # cap on the summed planning penalty at one cell
 HAZARD_REROUTE_THRESHOLD=3             # penalty ahead on its route that makes a driving rover reroute
 HAZARD_REROUTE_MAX_EXTRA_STEPS=6       # longest detour a hazard reroute may add
 ```

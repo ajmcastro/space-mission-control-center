@@ -54,8 +54,8 @@ export function scienceOverlayColor(value: number): string {
 }
 
 /** Text colour that stays legible on top of a given terrain base. */
-/** Shared hazard-map penalty (0–12) as an amber→red tint; stronger where more rovers came to grief. */
-export const HAZARD_MAX_PENALTY = 12;
+/** Shared hazard-map penalty (0–20, matching HAZARD_MAX_PENALTY) as an amber→red tint. */
+export const HAZARD_MAX_PENALTY = 20;
 export function hazardOverlayColor(penalty: number): string {
   const t = Math.min(1, penalty / HAZARD_MAX_PENALTY);
   const r = 249 - t * 10, g = 115 - t * 47, b = 22 + t * 46;

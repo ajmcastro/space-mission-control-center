@@ -80,6 +80,10 @@ Hill-shaded terrain, fog of war, live geyser eruptions, per-rover planned routes
 
 The shared hazard map (key `Z`) tints every cell where an anomaly added planning cost, and outlines the cells where one actually happened. Hovering shows the penalty, the anomaly types and which rovers reported them; the same layer is available in 3D.
 
+<p align="center">
+  <img src="images/20.MissionHazardMap.png" alt="Mission map with the shared hazard map overlay" width="950">
+</p>
+
 ### Real-Time Telemetry
 
 Every telemetry event, filterable by rover and event type, with colour-coded event badges.
@@ -193,6 +197,8 @@ Onboard detours taken while the plan ran are listed above the step table and inc
   <img src="images/light/17.MissionSamplesBrief.png" alt="Sample science brief in light theme" width="470">
   <img src="images/light/18.MissionTimelineDetour.png" alt="Timeline detour in light theme" width="470">
   <img src="images/light/19.MissionExplainDetours.png" alt="Explain deviations in light theme" width="470">
+  <img src="images/light/20.MissionHazardMap.png" alt="Shared hazard map in light theme" width="470">
+  <img src="images/light/21.MissionExplainHazards.png" alt="Explain hazard reroutes in light theme" width="470">
 </p>
 
 Light-theme versions of every screen are in [`images/light/`](images/light/).
@@ -398,6 +404,10 @@ Each mission keeps one hazard map shared by its whole fleet. Every terrain-cause
 - **Persistence:** marks persist across replans and restarts, can be inspected at `GET /api/v1/hazards/mission/{id}` and cleared by ground with `DELETE`.
 
 See [Autonomy](docs/autonomy.md#shared-hazard-maps).
+
+<p align="center">
+  <img src="images/21.MissionExplainHazards.png" alt="Plan explanation with a hazard reroute" width="950">
+</p>
 
 ---
 

@@ -49,9 +49,10 @@ def _moves(rover: Rover, points: list[tuple[int, int]]) -> list[PlanStep]:
 
 class TestPenalties:
     def test_mark_spreads_to_neighbours_and_caps(self):
+        stuck = mark_penalty(AnomalyType.WHEEL_STUCK, AnomalySeverity.MEDIUM)
         p = compute_penalties([_mark(4, 4)])
-        assert p[(4, 4)] == 4.0
-        assert p[(5, 5)] == round(4.0 * settings.hazard_spread_factor, 2)
+        assert p[(4, 4)] == stuck
+        assert p[(5, 5)] == round(stuck * settings.hazard_spread_factor, 2)
         assert (6, 4) not in p
         many = compute_penalties([_mark(4, 4) for _ in range(10)])
         assert many[(4, 4)] == settings.hazard_max_penalty
@@ -84,7 +85,7 @@ class TestHazardAwarePlanning:
         shared: dict[tuple[int, int], float] = {}
         grid.attach_hazards(shared)
         shared.update(compute_penalties([_mark(3, 0)]))
-        assert grid.hazard_at(3, 0) == 4.0
+        assert grid.hazard_at(3, 0) == mark_penalty(AnomalyType.WHEEL_STUCK, AnomalySeverity.MEDIUM)
 
     async def test_planner_records_avoidance(self):
         grid = _grid()
@@ -95,6 +96,16 @@ class TestHazardAwarePlanning:
         info = plan.metadata["hazard_avoidance"]
         assert [3, 0] in info["avoided"] and info["extra_steps"] >= 2
         assert "avoiding" in plan.steps[0].rationale
+
+
+    def test_stuck_cell_outweighs_rough_detour(self):
+        grid = _grid()
+        for row in grid.cells:
+            for c in row:
+                c.terrain = TerrainType.ROCKY
+        grid.attach_hazards(compute_penalties([_mark(3, 1)]))
+        path, _ = astar(grid, (0, 1), (6, 1))
+        assert (3, 1) not in path
 
 
 class TestFindReroute:
@@ -181,7 +192,7 @@ class TestSharedHazardRun:
         async with AsyncSessionLocal() as session:
             await hazards.record(session, HazardMark(
                 mission_id=mission_id, x=4, y=0, anomaly_type=AnomalyType.WHEEL_STUCK,
-                severity=AnomalySeverity.MEDIUM, rover_id="alpha", rover_name="Alpha", penalty=4.0))
+                severity=AnomalySeverity.MEDIUM, rover_id="alpha", rover_name="Alpha", penalty=8.0))
 
         await client.post("/api/v1/simulation/run", json={"mission_id": mission_id, "plan_id": plan["id"]})
         for _ in range(200):
@@ -220,7 +231,7 @@ class TestSharedHazardRun:
             await session.commit()
             await app.state.hazard_service.record(session, HazardMark(
                 mission_id=mission["id"], x=4, y=0, anomaly_type=AnomalyType.WHEEL_STUCK,
-                severity=AnomalySeverity.MEDIUM, rover_id="alpha", rover_name="Alpha", penalty=4.0))
+                severity=AnomalySeverity.MEDIUM, rover_id="alpha", rover_name="Alpha", penalty=8.0))
         rover = (await client.post("/api/v1/simulation/rovers", json={"mission_id": mission["id"], "name": "B"})).json()
         plan = (await client.post("/api/v1/planning/auto", json={
             "mission_id": mission["id"], "rover_id": rover["id"], "start_x": 0, "start_y": 0, "planner": "astar",

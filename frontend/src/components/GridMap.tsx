@@ -351,7 +351,7 @@ export function MapLegend({ night, science, hazards }: { night?: boolean; scienc
       )}
       {hazards && (
         <span className="legend-item">
-          <span className="swatch" style={{ width: 40, background: `linear-gradient(90deg, ${hazardOverlayColor(1)}, ${hazardOverlayColor(12)})` }} />
+          <span className="swatch" style={{ width: 40, background: `linear-gradient(90deg, ${hazardOverlayColor(1)}, ${hazardOverlayColor(20)})` }} />
           <Construction size={12} style={{ color: 'var(--c-danger)' }} /> Hazard (shared map)
         </span>
       )}
