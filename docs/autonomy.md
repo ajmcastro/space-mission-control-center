@@ -43,9 +43,9 @@ Recovery state is tracked per rover so repeated failures can escalate rather tha
 |---|---|---|---|
 | `wheel_stuck` | Rocky/crater terrain; probability influenced by elevation/slope stress | Rover becomes `STUCK` | Retry, then reverse, then safe mode |
 | `comm_loss` | Probabilistic | Rover becomes `COMM_LOST` | Wait/retry, then safe mode |
-| `energy_spike` | Probabilistic; more likely under very low temperature | Battery drain | Continue after drain |
-| `geyser_proximity` | Active geyser cell | Rover becomes `STUCK` | Replan around hazard or enter safe mode |
-| `low_battery` | Battery below threshold | Critical alert | Safe mode |
+| `energy_spike` | Probabilistic; more likely below 60 K | Battery drain | Continue after drain |
+| `geyser_proximity` | Probabilistic on an active geyser cell | Rover becomes `STUCK` | Replan around the hazard, or safe mode if no route exists |
+| `low_battery` | Battery below `FPS_SAFE_MODE_BATTERY_PCT` (15 %) | Critical alert | Safe mode |
 | `path_blocked` | Terrain event blocks planned path | Route invalidated | Replan or safe mode |
 | `sensor_fault` | A degraded instrument in use (see [Instrument Health](digital-twin.md#instrument-health)) | Instrument wears further; analysis may be provisional | Continue |
 | `unknown` | Generic fallback | — | Retry, then safe mode |
@@ -81,12 +81,10 @@ When ground resolves the anomaly and the rover returns to service, the backend p
 
 ## Configurable FPS Parameters
 
-Representative environment variables include:
-
 ```bash
-FPS_WHEEL_STUCK_RETRY_LIMIT=2
-FPS_COMM_LOSS_RETRY_LIMIT=2
-FPS_SAFE_MODE_BATTERY_PCT=10.0
+FPS_WHEEL_STUCK_RETRY_LIMIT=2     # retries before reversing to the previous cell
+FPS_COMM_LOSS_RETRY_LIMIT=2       # wait cycles before safe mode on comm loss
+FPS_SAFE_MODE_BATTERY_PCT=15.0    # battery % below which low_battery puts the rover in safe mode
 ```
 
 These allow experiments with different fault-tolerance policies without changing code.
@@ -95,15 +93,17 @@ These allow experiments with different fault-tolerance policies without changing
 
 The project models autonomous science targeting inspired by AEGIS-style rover autonomy.
 
-When the assigned objective list is exhausted, the rover can score reachable cells using signals such as:
+When the assigned objective list is exhausted, the rover (`services/simulation_service/aegis.py`) scores every candidate cell, with each signal normalised to 0–1:
 
-- science value;
-- unexplored-terrain bonus;
-- sample presence;
-- elevation gradient;
-- distance.
+| Signal | Weight |
+|---|---|
+| Science value | 40 % |
+| Unexplored terrain | 30 % |
+| Collectable sample | 15 % |
+| Elevation (geological interest) | 10 % |
+| Distance (slightly favours farther cells) | 5 % |
 
-The best candidate can become a new rover-generated objective.
+The best candidate that A* can reach becomes a new rover-generated objective.
 
 ## Autonomy Levels
 
@@ -132,8 +132,8 @@ This models the strongest onboard autonomy mode.
 The system publishes autonomy events such as:
 
 ```text
-AEGIS_TARGET_SELECTED
-AEGIS_TARGET_PROPOSED
+aegis.target_selected    # a semi- or fully autonomous rover picked its own objective
+aegis.target_proposed    # a supervised rover is waiting for approval
 ```
 
 The API supports:
@@ -152,13 +152,13 @@ Ground-control autonomy changes and proposal decisions are subject to communicat
 
 ## Autonomous Objective Limit
 
-The number of self-generated objectives can be capped:
+The number of objectives each rover may generate for itself is capped:
 
 ```bash
 AEGIS_MAX_AUTO_OBJECTIVES=10
 ```
 
-A value of `0` represents an unlimited configuration.
+`0` turns AEGIS off: rovers then stop when their assigned objectives are done.
 
 ## Opportunistic Science
 
@@ -171,7 +171,7 @@ After every clean `MOVE` the rover (`services/simulation_service/opportunistic.p
 
 A candidate is accepted only if:
 
-- every cell of the detour stays within the rover's **deviation budget**: the maximum Chebyshev distance from the remaining route, set per rover (0–5, `0` disables; default `OPPORTUNISTIC_DEVIATION_BUDGET`);
+- every cell of the detour stays within the rover's **deviation budget**: the maximum Chebyshev distance from the remaining route, set per rover (0–5 in the UI, `0` disables; default `OPPORTUNISTIC_DEVIATION_BUDGET`);
 - it is not a mission objective and has not already been visited by a detour on this mission;
 - the battery covers the detour **and** the rest of the plan while keeping `OPPORTUNISTIC_BATTERY_RESERVE_PCT` in reserve;
 - the plan has not already used `OPPORTUNISTIC_MAX_PER_PLAN` detours.

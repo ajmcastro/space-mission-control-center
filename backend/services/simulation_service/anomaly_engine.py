@@ -84,7 +84,7 @@ class AnomalyEngine:
             )
 
         # Low battery warning
-        if rover.battery_pct < 15.0:
+        if rover.battery_pct < settings.fps_safe_mode_battery_pct:
             return self._make(
                 rover, AnomalyType.LOW_BATTERY, AnomalySeverity.CRITICAL,
                 f"Battery critically low: {rover.battery_pct:.1f}%",

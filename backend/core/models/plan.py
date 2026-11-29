@@ -8,8 +8,8 @@ from .command import Command, CommandType
 class PlannerType(str, Enum):
     MANUAL = "manual"
     ASTAR = "astar"
-    RL = "rl"               # V3 placeholder
-    MULTI_AGENT = "multi_agent"  # V3 placeholder
+    RL = "rl"
+    MULTI_AGENT = "multi_agent"
 
 
 class PlanStep(BaseModel):

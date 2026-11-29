@@ -15,17 +15,9 @@ The goal is to make different planning strategies observable and comparable insi
 
 ## Planner Interface
 
-Planning implementations share a common planner interface. This keeps planner selection separate from mission and simulation logic and makes it possible to add new planners without rewriting the execution system.
+Single-rover planners share one contract, `PlannerInterface.plan(request, grid, objectives) -> Plan` (`planning_service/service.py`). `PlanningService.create_plan` picks the planner from `request.planner` (`astar` or `rl`); the multi-agent coordinator sits on top and calls A* per rover. This keeps planner selection separate from mission and simulation logic, so a new planner needs no change to the execution system.
 
-A plan consists of ordered `PlanStep` objects containing commands, expected battery cost, and rationale.
-
-Typical commands include:
-
-- `MOVE`
-- `COLLECT_SAMPLE`
-- `WAIT`
-- `CHARGE`
-- `ABORT`
+A plan consists of ordered `PlanStep` objects, each with a command (`MOVE` or `COLLECT_SAMPLE` from the planners), an expected battery cost and a rationale. `plan.metadata` carries planner-specific detail: the coordinator and assigned objectives, hazard avoidance and the sol forecast. A manual plan (`POST /planning/manual`) is one `MOVE` per given waypoint, in order.
 
 ## A* Planner
 
@@ -79,7 +71,7 @@ Interpretation:
 - increase `RL_WEIGHT_TARGET` to make the policy more aggressive toward objectives;
 - increase `RL_WEIGHT_TERRAIN` to favor easier terrain;
 - increase `RL_WEIGHT_GEYSER` to strengthen geyser avoidance;
-- `RL_EPISODE_BUDGET` limits exploration before fallback behavior.
+- `RL_EPISODE_BUDGET` caps the number of steps the greedy policy may take; objectives not reached by then are left out of the plan.
 
 The implementation is intentionally structured so that `_value()` can later be replaced by a trained policy while keeping the surrounding planning/execution interfaces.
 
@@ -87,7 +79,7 @@ The implementation is intentionally structured so that `_value()` can later be r
 
 For missions with multiple rovers, the coordinator distributes objectives before generating rover-specific plans.
 
-The baseline strategy uses greedy distance assignment:
+The baseline strategy uses greedy distance assignment (`POST /planning/multi-agent`, which returns one plan per rover):
 
 ```text
 Mission objectives
@@ -116,8 +108,7 @@ Each terrain cell can carry a science-value score derived from factors including
 
 - geyser proximity;
 - ice/water-interface relevance;
-- crater proximity;
-- exploration state.
+- crater proximity.
 
 Scores are clamped to `[0, 10]` and can change as geyser state changes.
 
@@ -134,6 +125,8 @@ This changes the planning question from:
 to:
 
 > Which allocation is likely to maximize scientific return for the available energy?
+
+Set `optimize_science: true` on the multi-agent request ("Maximize science" in the UI). The plan's `metadata.coordinator` records `greedy_science_roi` or `greedy_distance`.
 
 The heatmap is available through:
 
@@ -200,34 +193,8 @@ The simulation is stochastic (anomalies, terrain events), so a branch is one sam
 
 AEGIS-style autonomy extends planning beyond human-assigned objectives.
 
-When assigned objectives are exhausted, autonomous rovers can evaluate candidate cells and select scientifically valuable targets based on factors such as:
-
-- science value;
-- unexplored bonus;
-- sample presence;
-- elevation gradient;
-- travel distance.
-
-See [Autonomy](autonomy.md) for autonomy levels and approval behavior.
+When assigned objectives are exhausted, autonomous rovers score candidate cells (science value, unexplored terrain, samples, elevation, distance) and plan an A* route to the best reachable one. See [Autonomy → AEGIS-Style Target Selection](autonomy.md#aegis-style-target-selection) for the weights, autonomy levels and approval behavior.
 
 ## Adding a Planner
 
-Create a planner implementation under:
-
-```text
-backend/services/planning_service/
-```
-
-Implement the shared planner interface, add the new planner type, and register dispatch in `PlanningService`.
-
-The existing A* and RL planners are the reference implementations.
-
-Conceptually:
-
-```python
-class MyPlanner:
-    async def plan(self, request, grid, objectives):
-        ...
-```
-
-After adding a planner, include unit tests and expose the selection through the API/UI if it is intended for interactive use.
+Create the planner under `backend/services/planning_service/`, add a `PlannerType` value and dispatch it in `PlanningService.create_plan`. A* (`AStarPlanner`) and RL (`rl_planner.py`) are the reference implementations. The step-by-step guide, with a code skeleton, is in [Development → Adding a Planner](development.md#adding-a-planner).

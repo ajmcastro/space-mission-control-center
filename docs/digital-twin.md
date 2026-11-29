@@ -8,14 +8,13 @@ Each simulated rover has an operational state that evolves as commands execute.
 
 Important state includes:
 
-- position;
-- battery;
-- rover state;
-- path history;
-- mission association;
-- current plan;
-- autonomy level;
-- anomaly/recovery state.
+- position, battery and rover state (`idle`, `moving`, `sampling`, `analysing`, `charging`, `stuck`, `comm_lost`, `safe_mode` or `error`);
+- path history and mission association;
+- autonomy level and the count of AEGIS objectives it generated;
+- anomaly streak and safe-mode reason (fault-protection state);
+- deviation budget, opportunistic detours and hazard reroutes;
+- science instruments (see [Instrument Health](#instrument-health));
+- resource budget and sol state (see [Resource Budgets and Sols](#resource-budgets-and-sols)).
 
 The digital twin provides the state on which planning, telemetry, fault protection, visualization, and explainability operate.
 
@@ -23,15 +22,7 @@ The digital twin provides the state on which planning, telemetry, fault protecti
 
 Plans are executed asynchronously, step by step.
 
-Commands include movement and mission actions such as:
-
-```text
-MOVE
-COLLECT_SAMPLE
-WAIT
-CHARGE
-ABORT
-```
+Commands are `MOVE`, `COLLECT_SAMPLE`, `TRANSMIT`, `WAIT`, `CHARGE` and `ABORT`. Planners produce `MOVE` and `COLLECT_SAMPLE`; opportunistic feature surveys use `WAIT`.
 
 Execution updates rover state, consumes resources, produces telemetry, and may trigger environment or anomaly behavior.
 
@@ -70,7 +61,9 @@ Representative configuration:
 
 ```bash
 ROVER_BATTERY_CAPACITY=1000.0
-ROVER_MOVE_COST=10.0
+ROVER_MOVE_COST=10.0       # per cell, multiplied by the cell's movement cost
+ROVER_SAMPLE_COST=25.0     # per COLLECT_SAMPLE
+SAMPLE_ANALYSIS_COST=40.0  # per onboard analysis
 ```
 
 Battery state is exposed through telemetry and charts and is also used by safety/autonomy behavior.
@@ -244,15 +237,15 @@ See [Autonomy](autonomy.md).
 
 ## Telemetry
 
-Execution emits typed telemetry such as:
+Each executed command emits one telemetry event, typed by command:
 
-```text
-POSITION
-SAMPLE_COLLECTED
-STATE_CHANGE
-HEARTBEAT
-COMMAND_ACK
-```
+| Command | Telemetry type |
+|---|---|
+| `MOVE` | `position` |
+| `COLLECT_SAMPLE` | `sample_collected` |
+| `CHARGE`, `ABORT` | `state_change` |
+| `WAIT` | `heartbeat` |
+| `TRANSMIT` | `command_ack` |
 
 The event persistence listener also records important non-command events, each stored as a telemetry type:
 
@@ -283,6 +276,8 @@ Past telemetry can be replayed step by step with:
 - play/pause;
 - scrubber;
 - speed control;
-- communication-window bands.
+- communication-window bands, sol lanes, detour markers and checkpoint flags.
+
+The 3D tab replays the same frames (`lib/replay.ts`) with the rovers driving their recorded routes. Checkpoints and what-if branches are described in [Mission Planning → Mission Replay and What-If Analysis](mission-planning.md#mission-replay-and-what-if-analysis).
 
 This allows post-mission analysis to use the same event history that supported live mission operations.

@@ -52,30 +52,38 @@ Swagger:  http://localhost:8000/docs
 |---|---|
 | `make help` | Show all targets |
 | `make env-check` | Verify required tools |
-| `make install` | Install backend and frontend dependencies |
-| `make dev` | Start backend and frontend |
-| `make dev-backend` | FastAPI with hot reload |
-| `make dev-frontend` | Vite dev server |
-| `make test` | Run backend tests |
-| `make test-verbose` | Run tests with full output |
+| `make install` | Install backend and frontend dependencies (`install-backend` / `install-frontend` for one side) |
+| `make dev` | Stop anything on the dev ports, then start backend and frontend |
+| `make dev-backend` | FastAPI with hot reload on port 8000 |
+| `make dev-frontend` | Vite dev server on port 5173 |
+| `make stop` | Kill any process on the backend and frontend ports |
+| `make restart` | `stop`, then `dev` |
+| `make test` | Run all backend tests |
+| `make test-verbose` | Run all tests with full output |
 | `make test-unit` | Unit tests (A\*, simulation, AEGIS, comm windows, samples, opportunistic science, hazard maps, instrument health, operations metrics, scheduling, fleet view, replay) |
-| `make test-api` | API integration tests |
-| `make lint` | Run Ruff |
-| `make build` | Build frontend |
-| `make docker-up` | Start Docker stack in foreground |
-| `make docker-up-d` | Start Docker stack detached |
-| `make docker-down` | Stop containers |
-| `make docker-down-v` | Stop and delete volumes |
-| `make docker-logs` | Tail container logs |
-| `make docker-rebuild` | Rebuild and restart |
-| `make openapi-dump` | Dump OpenAPI spec |
-| `make add-backend-dep PKG=x` | Add backend package through uv |
+| `make test-api` | API integration tests (`tests/test_mission_api.py`) |
+| `make test-astar` | A\* pathfinding tests only |
+| `make test-sim` | Simulation and anomaly-engine tests only |
+| `make test-watch` | Re-run tests on file change (needs `pytest-watch`: `cd backend && uv add --dev pytest-watch`) |
+| `make lint` | Lint the backend with Ruff (needs `cd backend && uv add --dev ruff`; findings do not fail the target) |
+| `make typecheck` | Type-check the backend with mypy (needs `cd backend && uv add --dev mypy`) |
+| `make build` | Build the frontend for production (`tsc` type check, then `vite build`) |
+| `make docker-up` | Start the Docker stack in the foreground |
+| `make docker-up-d` | Start the Docker stack detached |
+| `make docker-down` | Stop containers (volumes kept) |
+| `make docker-down-v` | Stop containers and delete volumes (destructive) |
+| `make docker-logs` | Tail all container logs (`docker-logs-backend` for the backend only) |
+| `make docker-ps` | Show container status |
+| `make docker-rebuild` | Rebuild images from scratch, then start |
+| `make docker-shell-backend` | Open a shell in the running backend container |
+| `make openapi-dump` | Save the OpenAPI spec to `openapi.json` (server must be running) |
+| `make add-backend-dep PKG=x` | Add a backend package through uv |
 | `make migrate` | Apply migrations |
-| `make migrate-create MSG="..."` | Generate migration |
+| `make migrate-create MSG="..."` | Generate a migration |
 | `make migrate-rollback` | Roll back one migration |
 | `make migrate-history` | Show migration history |
-| `make clean` | Remove build artifacts |
-| `make clean-all` | Also remove virtual environment and node_modules |
+| `make clean` | Remove Python caches and the frontend build output (`clean-backend` / `clean-frontend` for one side) |
+| `make clean-all` | Also remove the virtual environment and `node_modules` |
 
 `make help` is the authoritative complete command reference.
 
@@ -119,34 +127,46 @@ uv run pytest -v
 
 Tests use a throwaway SQLite file created by `tests/conftest.py` and removed at the end of the session; your development database is never touched. Each test runs the FastAPI lifespan on its own event loop, so background tasks must be cancelled and awaited on shutdown (see `lifespan` in `main.py`); a task left pending at loop teardown makes the run hang.
 
-Lint:
+Lint and type-check (Ruff and mypy are optional dev tools, see the table above):
 
 ```bash
 make lint
+make typecheck
+cd frontend && npm run build   # TypeScript strict-mode check + production build
 ```
 
 ## Configuration
 
-Settings are environment-driven through `backend/core/config.py`.
+Settings are environment-driven through `backend/core/config.py` (Pydantic settings, case-insensitive, read from `backend/.env`). `backend/.env.example` lists every key with its default; `make install` copies it to `backend/.env` when that file does not exist yet.
 
 ### Core infrastructure
 
 ```bash
-DATABASE_URL=...
+DATABASE_URL=sqlite+aiosqlite:///./mission_control.db   # or postgresql+asyncpg://user:pass@host/db
+USE_REDIS=false                        # true activates RedisStreamBus
 REDIS_URL=redis://localhost:6379/0
-USE_REDIS=false
+REDIS_STREAM_MAXLEN=10000              # approximate cap per Redis stream
 DEBUG=false
+LOG_LEVEL=INFO
+CORS_ORIGINS=["http://localhost:5173","http://localhost:3000"]   # JSON list
 ```
+
+The bus stream names (`TELEMETRY_STREAM`, `MISSION_STREAM`, `COMMAND_STREAM`, `ANOMALY_STREAM`) can be overridden too, but rarely need to be.
 
 ### Simulation
 
 ```bash
-SIM_STEP_DELAY_SECONDS=0.5
-COMM_DELAY_SECONDS=2.5
+SIM_STEP_DELAY_SECONDS=0.5             # wall-clock delay per executed step
+COMM_DELAY_SECONDS=2.5                 # simulated one-way light delay (capped at 0.1 s per command so runs stay responsive)
+MAX_ROVERS_PER_MISSION=4
+DEFAULT_GRID_WIDTH=20
+DEFAULT_GRID_HEIGHT=20
 ROVER_BATTERY_CAPACITY=1000.0
-ROVER_MOVE_COST=10.0
-PHYSICS_ELEVATION_COST_FACTOR=0.5
-PHYSICS_THERMAL_ANOMALY_SCALE=1.0
+ROVER_MOVE_COST=10.0                   # battery per cell, multiplied by the cell's movement cost
+ROVER_SAMPLE_COST=25.0                 # battery per COLLECT_SAMPLE
+ROVER_COMM_COST=5.0                    # reserved for TRANSMIT; no command draws it yet
+PHYSICS_ELEVATION_COST_FACTOR=0.5      # slope stress on movement cost and wheel-stuck probability
+PHYSICS_THERMAL_ANOMALY_SCALE=1.0      # energy-spike multiplier below 60 K (probability × 2 × this)
 ```
 
 ### RL planner
@@ -165,8 +185,8 @@ FOG_OF_WAR=true
 SENSOR_RANGE=2
 FPS_WHEEL_STUCK_RETRY_LIMIT=2
 FPS_COMM_LOSS_RETRY_LIMIT=2
-FPS_SAFE_MODE_BATTERY_PCT=10.0
-AEGIS_MAX_AUTO_OBJECTIVES=10
+FPS_SAFE_MODE_BATTERY_PCT=15.0        # below this battery % a low_battery anomaly puts the rover in safe mode
+AEGIS_MAX_AUTO_OBJECTIVES=10           # self-generated objectives per rover; 0 turns AEGIS off
 ```
 
 ### Dynamic terrain
@@ -182,8 +202,8 @@ TERRAIN_FROST_COST_FACTOR=1.4
 ### Communications
 
 ```bash
-COMM_SLOT_SECONDS=60
-COMM_WINDOW_DURATION_SECONDS=15
+COMM_SLOT_SECONDS=60                   # seconds between uplink window openings
+COMM_WINDOW_DURATION_SECONDS=15        # how long each window stays open
 ```
 
 ### Sample chain of custody
@@ -237,12 +257,10 @@ RESOURCE_SAMPLE_SLOTS=6                # sealed-sample cache capacity per rover
 ### Claude
 
 ```bash
-ANTHROPIC_API_KEY=...
+ANTHROPIC_API_KEY=                     # optional; without it the Claude endpoints return a fallback message
 CLAUDE_MODEL=claude-sonnet-4-6
 CLAUDE_MAX_TOKENS=4096
 ```
-
-If the API key is absent, the explainability integration falls back gracefully rather than preventing mission execution.
 
 ## Database Migrations
 
@@ -268,35 +286,43 @@ If Redis is unreachable, the application falls back to `InMemoryEventBus`.
 
 ## Adding a Planner
 
-1. Create `backend/services/planning_service/my_planner.py` and implement `PlannerInterface`:
+1. Create `backend/services/planning_service/my_planner.py`. A single-rover planner follows `PlannerInterface` (in `planning_service/service.py`):
 
 ```python
-from .schemas import PlanRequest
-from core.models.plan import Plan
 from core.models.environment import Grid
+from core.models.mission import Objective
+from core.models.plan import Plan, PlannerType
+from .schemas import PlanRequest
+
 
 class MyPlanner:
-    async def plan(self, request: PlanRequest, grid: Grid, objectives: list) -> Plan:
-        # Your planning logic here
-        ...
+    async def plan(self, request: PlanRequest, grid: Grid, objectives: list[Objective]) -> Plan:
+        plan = Plan(mission_id=request.mission_id, rover_id=request.rover_id, planner=PlannerType.MY_PLANNER)
+        # Add steps with plan.add_step(command, cost=..., rationale=...).
+        # Add grid.hazard_at(x, y) to your step cost so the shared hazard map is respected.
+        return plan
 ```
 
-2. Add a value to `PlannerType` in `core/models/plan.py` (e.g. `MY_PLANNER = "my_planner"`).
-3. Instantiate and dispatch in `PlanningService.__init__` / `create_plan` in `planning_service/service.py`.
-4. The existing A* and RL planners (`astar.py`, `rl_planner.py`) are good reference implementations.
+2. Add a value to `PlannerType` in `core/models/plan.py` (for example `MY_PLANNER = "my_planner"`) and mirror it in `frontend/src/types/index.ts`.
+3. Instantiate the planner in `PlanningService.__init__` and dispatch on `request.planner` in `PlanningService.create_plan`. That method already attaches the hazard map to the grid, writes the sol forecast (`plan.metadata.sol_plan`), persists the plan and publishes `plan.created`.
+4. Add unit tests and, if it should be selectable, expose it in the planner selector on the rover card.
+
+`astar.py` (`AStarPlanner`, in `service.py`) and `rl_planner.py` are the reference implementations. To replace the RL heuristic with a trained policy, swap `RLPlanner._value()`; nothing else needs to change.
 
 ## Adding an Anomaly Type
 
-1. Add to `AnomalyType` in `core/models/anomaly.py`
-2. Add detection logic in `simulation_service/anomaly_engine.py`
-3. Add FPS behavior when needed.
-4. Add impact/recommendation text in `explainability_service/service.py`
-5. Add tests.
-6. Update documentation.
+1. Add the value to `AnomalyType` in `core/models/anomaly.py` and mirror it in `frontend/src/types/index.ts`.
+2. Raise it in `simulation_service/anomaly_engine.py` (`check`) and apply its immediate effect in `apply`.
+3. Give it a Fault Protection rule in `simulation_service/fault_protection.py::_decide` (anything unhandled falls through to retry-once-then-safe-mode).
+4. Set its hazard-map penalty in `HAZARD_PENALTY` (`core/models/hazard.py`); use `0` if it is not caused by the terrain.
+5. Add instrument wear in `simulation_service/instruments.py` if it should wear an instrument.
+6. Add impact and recommendation text in `explainability_service/service.py` (`_anomaly_impact`, `_anomaly_recommendations`).
+7. Add an icon in `ANOMALY_ICON` (`frontend/src/theme/semantic.ts`).
+8. Add tests, and a row in the Anomaly Behavior table of [Autonomy](autonomy.md#anomaly-behavior).
 
 ## Claude Integration
 
-Claude is already wired in `explainability_service/service.py`. To activate it:
+Claude is wired in `explainability_service/service.py`. To activate it:
 
 ```bash
 # backend/.env
@@ -304,22 +330,29 @@ ANTHROPIC_API_KEY=sk-ant-...
 CLAUDE_MODEL=claude-sonnet-4-6   # default
 ```
 
-The `GET /api/v1/explain/llm/{subject}/{id}` endpoint streams a Server-Sent Events response. In the UI, click **Analyze plan** in the Explain tab. If the key is absent, the endpoint returns a plain-text fallback message — no errors or crashes.
+`GET /api/v1/explain/llm/{subject}/{id}` streams a Server-Sent Events response. Without a key it returns a plain-text fallback message instead of an error. The subjects are:
 
-The streamed response is rendered as Markdown using `react-markdown` styled by the `.prose` class in `styles/globals.css` (see `pages/mission/tabs/ExplainTab.tsx`).
+| Subject | Id | Used by | System prompt |
+|---|---|---|---|
+| `plan` | plan id | **Analyze plan** in the Explain tab | Mission analyst |
+| `mission` | mission id | — | Mission analyst |
+| `anomaly` | anomaly id | — | Mission analyst |
+| `samples` | mission id | **Science brief** in the Samples tab | Planetary scientist |
+| `instruments` | rover id | **Maintenance brief** in the Instruments tab | Instrument engineer |
 
-`_build_llm_context()` in `explainability_service/service.py` builds the user message sent to Claude. It now includes: mission name and planner type; objectives list with type, target, priority, and completion status; command-type breakdown (e.g. `move×47, collect_sample×3`); the full step sequence capped at 120 entries (MOVE runs compressed to `... N MOVE step(s) ...`, non-MOVE steps shown with target coordinates, battery cost, and rationale); and environment data (grid size, geyser count, temperature, night-cycle status). Extend it here to feed Claude additional context.
+The response is rendered as Markdown with `react-markdown`, styled by the `.prose` class in `styles/globals.css`.
 
-The LLM context contains structured mission information such as:
+For plans, `_build_llm_context()` and `explain_plan()` assemble the user message:
 
-- mission and planner;
-- objectives and completion state;
-- command-type breakdown;
-- compressed plan-step sequence;
-- battery cost and rationale;
-- environment information.
+- the mission, planner, command count and estimated battery;
+- the objectives with type, target, priority and completion;
+- the environment (grid size, active geysers, temperature, night cycle);
+- a command-type breakdown (for example `move×47, collect_sample×3`);
+- the step sequence, capped at 120 entries, with `MOVE` runs compressed and other steps shown with target, battery cost and rationale;
+- the planner metadata (coordinator, assigned objectives, hazard avoidance, sol forecast);
+- opportunistic detours and hazard reroutes recorded while the plan ran.
 
-The LLM is an explanation layer rather than the source of operational state.
+Extend those functions to feed Claude more context. The LLM is an explanation layer only; it never changes operational state.
 
 ## Roadmap
 
@@ -372,6 +405,19 @@ The LLM is an explanation layer rather than the source of operational state.
 - [x] **AEGIS-style autonomous target selection** — when the assigned objective list is exhausted, rovers autonomously score every reachable cell (science value, unexplored bonus, sample presence, elevation gradient, distance) and self-generate the best target; three per-rover autonomy levels: `supervised` (propose target, pause for ground-control approval/rejection via UI), `semi_autonomous` (self-direct within already-revealed terrain), `fully_autonomous` (explore any reachable cell including uncharted fog); `AEGIS_MAX_AUTO_OBJECTIVES` env var caps the number of self-generated objectives per run; `PATCH /api/v1/simulation/rovers/{id}/autonomy` sets level; `GET /api/v1/simulation/rovers/{id}/aegis-proposal` + approve/reject endpoints for supervised workflow; `AEGIS_TARGET_SELECTED` and `AEGIS_TARGET_PROPOSED` events published on the mission stream; rover panel shows autonomy selector buttons and inline proposal approval card
 - [x] **Communication windows** — configurable uplink windows (`COMM_SLOT_SECONDS` apart, `COMM_WINDOW_DURATION_SECONDS` long); ground-control interventions (anomaly resolution, autonomy level changes, AEGIS proposal approve/reject) are gated by the window and held in an in-memory uplink queue when closed, delivered automatically by a background flusher once the next window opens; the onboard plan execution loop itself is never gated — rovers keep executing their current plan autonomously regardless of window state; `GET /api/v1/comm/status` and `GET /api/v1/comm/{mission_id}/queue` expose the schedule and pending queue; Timeline tab renders comm window bands beneath the scrubber and an open/closed indicator for the current replay position; rover panel and mission header show a live "queued" notice / uplink badge
 
+### V5 (complete)
+
+The eight remaining Features Backlog items, implemented in this priority order. See the Features Backlog section below for what each one does and the V5 Priority Summary table for why they were ordered this way.
+
+- [x] **Sample Chain of Custody** (#8) — `Sample` registered by the executor on every `COLLECT_SAMPLE` (catalogue code, rover, site, terrain, elevation, cell science value, nearest-vent distance, sim tick, day/night); lifecycle `collected → analysing → analysed → archived` with an append-only custody log; `sample_service` with uplink-gated onboard analysis (`UplinkKind.ANALYSE_SAMPLE`, waits for the rover to park, holds it from new plans, one run per rover, `SAMPLE_ANALYSIS_COST` battery, `SAMPLE_ANALYSIS_SECONDS`), deterministic vent-driven chemistry (salts, silica, H₂, organics, phosphate, pH) with a 0–10 significance score and habitability flags, and ground-side archiving; `samples` table (Alembic `c3d9e1f2a4b5`); `SAMPLE_ANALYSIS_STARTED` / `SAMPLE_ANALYSED` / `SAMPLE_ARCHIVED` events persisted as `science_event` telemetry; rover state `analysing`; **Samples** tab (registry table with filters and sort, lifecycle stepper, composition meters, custody timeline, `J`/`K`/`A`/`I` shortcuts, palette commands including *Analyse all collected samples*) and a Claude **Science brief** (`GET /explain/llm/samples/{mission_id}`). Also fixed: a collected cell's `has_sample` flag is now persisted immediately so a cell cannot be sampled twice
+- [x] **Opportunistic Science** (#4) — per-rover `deviation_budget` (0–5, uplink-gated `PATCH /simulation/rovers/{id}/deviation-budget`, `UplinkKind.SET_DEVIATION_BUDGET`); after every clean MOVE `opportunistic.py::find_opportunity` scans revealed cells for a sample or a high-science feature within the budget, checks the battery reserve against the rest of the plan and splices a drive-out / collect-or-survey / rejoin detour into the running plan (never past the next non-MOVE step, capped per plan, one visit per cell per mission); `science.opportunistic` event stored as `opportunistic_science` telemetry; `Rover.opportunistic_detours`, `Sample.opportunistic` (Alembic `d4e7a1b2c3f6`); deviations in `GET /explain/plan/{id}` and the Claude context; UI: budget selector and detour count on the rover card, toast on each detour, Timeline detour markers with a callout and map highlight, Explain-tab deviation list, opportunistic marker in the sample registry. Also fixed: ground changes to a rover that is executing a plan (autonomy level, deviation budget) are applied to the running loop's rover object instead of being overwritten by its next save
+- [x] **Dynamic Replanning with Shared Hazard Maps** (#5) — `services/hazard_service/` subscribes to `anomaly.detected` (deduplicated by anomaly id) and turns each terrain-caused anomaly into a `HazardMark` (penalty by type × severity, spread to the 8 neighbours, capped per cell) stored in `hazard_marks` (Alembic `e5f8b2c3d4a7`, which also persists `plans.metadata` and adds `rovers.hazard_reroutes`); one penalty dict per mission is attached to every `Grid` (`attach_hazards` / `hazard_at`) so A*, RL, the multi-agent cost matrix, FPS replans, AEGIS/ground targets and opportunistic detours all plan with it; A* plans record `metadata.hazard_avoidance` against the terrain-only route; driving rovers re-check the stretch ahead whenever the map's version changes and splice a hazard-aware reroute (`hazard_reroute.py::find_reroute`, threshold + max extra steps, never past an objective or non-MOVE step), published as `hazard.rerouted` and stored as `hazard_event` telemetry naming the source rovers; `GET`/`DELETE /api/v1/hazards/mission/{id}`; explain plan exposes `hazard_avoidance` and `hazard_reroutes` and adds both to the Claude context; UI: 2D hazard overlay with hover details (`Z`), 3D hazard layer with warning pylons, Known-hazards stat and two-step clear on the Map tab, reroute badge on the rover card, toasts for new hazards and reroutes, Explain-tab hazard section
+- [x] **Instrument Health Dashboard** (#9) — `core/models/instrument.py` (`Instrument` camera / drill / spectrometer with health, ceiling, uses, faults, recalibrations; status nominal / degraded / offline from `INSTRUMENT_*_THRESHOLD`), persisted as `rovers.instruments` JSON plus `anomalies.instrument` (Alembic `f6a9c3d4e5b8`); `services/simulation_service/instruments.py` (pure wear tables per command, terrain and anomaly, `fault_probability`, `maintain`, `recommend`); the anomaly engine raises `sensor_fault` (naming the instrument) for degraded instruments in use, the executor applies use and anomaly wear and refuses sampling with an offline drill, the sample service refuses analysis with an offline spectrometer and marks degraded-spectrometer results provisional, opportunistic detours skip what offline instruments cannot do; `instrument.status_changed` / `instrument.maintained` → `instrument_event` telemetry; `GET /simulation/rovers/{id}/instruments` (health, fault chance, uses to degraded, recommendations) and uplink-gated `POST …/instruments/{kind}/maintain` (`UplinkKind.INSTRUMENT_MAINTENANCE`); Claude subject `instruments` with a maintenance-engineer prompt; UI: Instruments tab (key `9`) with instrument cards, threshold and ceiling marks, recalibrate, fleet table, sensor-fault log, recommendations and Claude brief (`I`), mini meters on rover cards, status-change toasts, provisional-analysis callout in Samples
+- [x] **Operations Metrics Dashboard** (#13) — read-only `services/metrics_service/` (`kpis.py` pure maths: battery consumed from telemetry drops, interval merging for downtime; `service.py` aggregates telemetry, anomalies, plans, samples and the environment); science return = samples per full charge consumed, plan adherence = executed commands that were steps of a persisted plan vs onboard deviations (detours, hazard reroutes, replans, FPS reverse moves), uptime = rover operating span minus stuck / comm-loss / safe-mode intervals, coverage = cells visited / grid cells, plus objectives, anomalies, MTTR and a per-rover breakdown; `GET /api/v1/metrics/missions` and `/metrics/missions/{id}`; anomaly resolution now publishes `fps.safe_mode_exited` / `rover.state_changed` when ground restores a rover, giving downtime a measured end; UI: KPI strip on every mission card and a sortable Operations metrics panel with fleet-weighted KPIs on the Dashboard
+- [x] **Resource-Aware Mission Scheduling** (#2) — `core/models/resources.py` (`ResourceBudget`: sample slots, max drive steps per sol, battery reserve %; `SolState`: sol, steps this sol, rests, deferrals, refusals) persisted as rover JSON columns (Alembic `a7b1c2d3e4f5`); `services/simulation_service/scheduling.py` (pure `activity_cost`, `rest_reason`, `apply_rest`, `plan_sols`); the plan loop gates every activity (`_resource_gate`): step budget or battery reserve → defer with a rest/charge phase (`charging` state, `SOL_RECHARGE`, `SOL_REST_SECONDS`) and the next sol, full sample cache (archive frees a slot) or unaffordable cost → refuse; opportunistic sample detours skip a full cache; `sol.ended` / `sol.started` / `activity.deferred` / `activity.refused` → `sol_event` telemetry; plans carry a `sol_plan` forecast (explain + Claude context); uplink-gated `PATCH /simulation/rovers/{id}/resource-budget`; UI: rover-card sol / steps / cache row, reserve marker and budget selects, Timeline sol lanes with rest notches, Explain-tab sol forecast, refusal toasts
+- [x] **Multi-Mission Fleet View** (#14) — read-only `services/fleet_service/` with `GET /api/v1/fleet/overview`: every active mission as a compact card (one-letter terrain rows with fog in lower case and dormant geysers, objectives, rovers with state, battery, sol and a 12-cell trail, pending and critical anomaly counts, rovers needing ground, queued uplinks via the wired comm service), a fleet summary (rovers by state, alerts, samples / analyses / detours as science events, queued uplinks, mean battery) and an alert roll-up of every pending anomaly sorted by severity then recency; missions needing attention sort first; UI: `/fleet` page (rail link, `G F`, palette command) with summary tiles, `FleetMiniMap` SVG mini-maps polling every 2 s, and an alert roll-up (critical & high / all) that opens the mission's Anomalies tab; `Kpi` extracted to `components/Kpi.tsx`
+- [x] **Mission Replay & What-If Analysis** (#12) — `services/replay_service/`: `Checkpoint` snapshots (environment, rovers, objectives, samples, hazard marks) in a `checkpoints` table, captured by a bus listener on `plan.execution_started` (new event from `SimulationService.run_plan`), `sol.ended` and `mission.completed` (deduplicated within 2 s) or on demand; `POST /replay/checkpoints/{id}/branch` clones a checkpoint into a new mission linked by `Mission.branch_of` / `branch_checkpoint_id` (Alembic `b8c2d3e4f5a6`), applies budget overrides and re-plans with `multi_agent`, `multi_agent_science`, `astar` or `rl`, then runs it; `GET /replay/compare` returns both missions' metrics with KPI deltas and better-side flags, both final maps and the divergence checkpoint; UI: checkpoint flags on the Timeline scrubber, What-if panel (save checkpoint, branch form, branch list), branch banner in the mission header, `what-if` badge on mission cards, `/compare` page. Also fixed: FPS replans keep sampling at sample objectives, and concurrent rover loops re-read the mission before marking objectives so they no longer overwrite each other's completions; FPS replans of a coordinated rover stay within its assigned objectives
+
 ### V6 — UI/UX and 3D overhaul (complete)
 
 Delivered in stages, each reviewed before the next starts.
@@ -387,74 +433,59 @@ Delivered in stages, each reviewed before the next starts.
   - **Delivered as:** `Rover3D` (rest-phase pose and RTG glow, `StatusLight`s, `Sparks` driven by a `lastFault` prop for sensor faults under 15 s old), `RoverHud` and the replay bar in `TerrainScene` (reusing `SolLanes` / `CheckpointMarkers` from `TimelinePlayer`), `DecisionMarks` and `GhostTracks` in `Overlays.tsx`, mast-cam static and offline card. Live decisions come from `GET /telemetry/events/{id}?types=opportunistic_science,hazard_event` (the newest matching events, returned oldest first). Also fixed: collecting a sample now returns the rover to idle (a plan ending on a sample left it 'sampling' and refusing new commands), and layer chips go icon-only in narrow scenes.
   - **Constraints:** everything goes through `TerrainField` (`heightAt`, `cellToWorld`) and the existing layer toggles, respects the Low / Medium / High quality presets (instanced meshes, no extra shadow casters on Low), uses no GLSL reserved words, and is verified in both themes with re-captured 3D screenshots.
 
-
-### V5 (complete)
-
-All eight Features Backlog items planned for V5 are implemented, in this priority order. See the Features Backlog section below for full descriptions and the V5 Priority Summary table for rationale.
-
-- [x] **Sample Chain of Custody** (#8) — `Sample` registered by the executor on every `COLLECT_SAMPLE` (catalogue code, rover, site, terrain, elevation, cell science value, nearest-vent distance, sim tick, day/night); lifecycle `collected → analysing → analysed → archived` with an append-only custody log; `sample_service` with uplink-gated onboard analysis (`UplinkKind.ANALYSE_SAMPLE`, waits for the rover to park, holds it from new plans, one run per rover, `SAMPLE_ANALYSIS_COST` battery, `SAMPLE_ANALYSIS_SECONDS`), deterministic vent-driven chemistry (salts, silica, H₂, organics, phosphate, pH) with a 0–10 significance score and habitability flags, and ground-side archiving; `samples` table (Alembic `c3d9e1f2a4b5`); `SAMPLE_ANALYSIS_STARTED` / `SAMPLE_ANALYSED` / `SAMPLE_ARCHIVED` events persisted as `science_event` telemetry; rover state `analysing`; **Samples** tab (registry table with filters and sort, lifecycle stepper, composition meters, custody timeline, `J`/`K`/`A`/`I` shortcuts, palette commands including *Analyse all collected samples*) and a Claude **Science brief** (`GET /explain/llm/samples/{mission_id}`). Also fixed: a collected cell's `has_sample` flag is now persisted immediately so a cell cannot be sampled twice
-- [x] **Opportunistic Science** (#4) — per-rover `deviation_budget` (0–5, uplink-gated `PATCH /simulation/rovers/{id}/deviation-budget`, `UplinkKind.SET_DEVIATION_BUDGET`); after every clean MOVE `opportunistic.py::find_opportunity` scans revealed cells for a sample or a high-science feature within the budget, checks the battery reserve against the rest of the plan and splices a drive-out / collect-or-survey / rejoin detour into the running plan (never past the next non-MOVE step, capped per plan, one visit per cell per mission); `science.opportunistic` event stored as `opportunistic_science` telemetry; `Rover.opportunistic_detours`, `Sample.opportunistic` (Alembic `d4e7a1b2c3f6`); deviations in `GET /explain/plan/{id}` and the Claude context; UI: budget selector and detour count on the rover card, toast on each detour, Timeline detour markers with a callout and map highlight, Explain-tab deviation list, opportunistic marker in the sample registry. Also fixed: ground changes to a rover that is executing a plan (autonomy level, deviation budget) are applied to the running loop's rover object instead of being overwritten by its next save
-- [x] **Dynamic Replanning with Shared Hazard Maps** (#5) — `services/hazard_service/` subscribes to `anomaly.detected` (deduplicated by anomaly id) and turns each terrain-caused anomaly into a `HazardMark` (penalty by type × severity, spread to the 8 neighbours, capped per cell) stored in `hazard_marks` (Alembic `e5f8b2c3d4a7`, which also persists `plans.metadata` and adds `rovers.hazard_reroutes`); one penalty dict per mission is attached to every `Grid` (`attach_hazards` / `hazard_at`) so A*, RL, the multi-agent cost matrix, FPS replans, AEGIS/ground targets and opportunistic detours all plan with it; A* plans record `metadata.hazard_avoidance` against the terrain-only route; driving rovers re-check the stretch ahead whenever the map's version changes and splice a hazard-aware reroute (`hazard_reroute.py::find_reroute`, threshold + max extra steps, never past an objective or non-MOVE step), published as `hazard.rerouted` and stored as `hazard_event` telemetry naming the source rovers; `GET`/`DELETE /api/v1/hazards/mission/{id}`; explain plan exposes `hazard_avoidance` and `hazard_reroutes` and adds both to the Claude context; UI: 2D hazard overlay with hover details (`Z`), 3D hazard layer with warning pylons, Known-hazards stat and two-step clear on the Map tab, reroute badge on the rover card, toasts for new hazards and reroutes, Explain-tab hazard section
-- [x] **Instrument Health Dashboard** (#9) — `core/models/instrument.py` (`Instrument` camera / drill / spectrometer with health, ceiling, uses, faults, recalibrations; status nominal / degraded / offline from `INSTRUMENT_*_THRESHOLD`), persisted as `rovers.instruments` JSON plus `anomalies.instrument` (Alembic `f6a9c3d4e5b8`); `services/simulation_service/instruments.py` (pure wear tables per command, terrain and anomaly, `fault_probability`, `maintain`, `recommend`); the anomaly engine raises `sensor_fault` (naming the instrument) for degraded instruments in use, the executor applies use and anomaly wear and refuses sampling with an offline drill, the sample service refuses analysis with an offline spectrometer and marks degraded-spectrometer results provisional, opportunistic detours skip what offline instruments cannot do; `instrument.status_changed` / `instrument.maintained` → `instrument_event` telemetry; `GET /simulation/rovers/{id}/instruments` (health, fault chance, uses to degraded, recommendations) and uplink-gated `POST …/instruments/{kind}/maintain` (`UplinkKind.INSTRUMENT_MAINTENANCE`); Claude subject `instruments` with a maintenance-engineer prompt; UI: Instruments tab (key `9`) with instrument cards, threshold and ceiling marks, recalibrate, fleet table, sensor-fault log, recommendations and Claude brief (`I`), mini meters on rover cards, status-change toasts, provisional-analysis callout in Samples
-- [x] **Operations Metrics Dashboard** (#13) — read-only `services/metrics_service/` (`kpis.py` pure maths: battery consumed from telemetry drops, interval merging for downtime; `service.py` aggregates telemetry, anomalies, plans, samples and the environment); science return = samples per full charge consumed, plan adherence = executed commands that were steps of a persisted plan vs onboard deviations (detours, hazard reroutes, replans, FPS reverse moves), uptime = rover operating span minus stuck / comm-loss / safe-mode intervals, coverage = cells visited / grid cells, plus objectives, anomalies, MTTR and a per-rover breakdown; `GET /api/v1/metrics/missions` and `/metrics/missions/{id}`; anomaly resolution now publishes `fps.safe_mode_exited` / `rover.state_changed` when ground restores a rover, giving downtime a measured end; UI: KPI strip on every mission card and a sortable Operations metrics panel with fleet-weighted KPIs on the Dashboard
-- [x] **Resource-Aware Mission Scheduling** (#2) — `core/models/resources.py` (`ResourceBudget`: sample slots, max drive steps per sol, battery reserve %; `SolState`: sol, steps this sol, rests, deferrals, refusals) persisted as rover JSON columns (Alembic `a7b1c2d3e4f5`); `services/simulation_service/scheduling.py` (pure `activity_cost`, `rest_reason`, `apply_rest`, `plan_sols`); the plan loop gates every activity (`_resource_gate`): step budget or battery reserve → defer with a rest/charge phase (`charging` state, `SOL_RECHARGE`, `SOL_REST_SECONDS`) and the next sol, full sample cache (archive frees a slot) or unaffordable cost → refuse; opportunistic sample detours skip a full cache; `sol.ended` / `sol.started` / `activity.deferred` / `activity.refused` → `sol_event` telemetry; plans carry a `sol_plan` forecast (explain + Claude context); uplink-gated `PATCH /simulation/rovers/{id}/resource-budget`; UI: rover-card sol / steps / cache row, reserve marker and budget selects, Timeline sol lanes with rest notches, Explain-tab sol forecast, refusal toasts
-- [x] **Multi-Mission Fleet View** (#14) — read-only `services/fleet_service/` with `GET /api/v1/fleet/overview`: every active mission as a compact card (one-letter terrain rows with fog in lower case and dormant geysers, objectives, rovers with state, battery, sol and a 12-cell trail, pending and critical anomaly counts, rovers needing ground, queued uplinks via the wired comm service), a fleet summary (rovers by state, alerts, samples / analyses / detours as science events, queued uplinks, mean battery) and an alert roll-up of every pending anomaly sorted by severity then recency; missions needing attention sort first; UI: `/fleet` page (rail link, `G F`, palette command) with summary tiles, `FleetMiniMap` SVG mini-maps polling every 2 s, and an alert roll-up (critical & high / all) that opens the mission's Anomalies tab; `Kpi` extracted to `components/Kpi.tsx`
-- [x] **Mission Replay & What-If Analysis** (#12) — `services/replay_service/`: `Checkpoint` snapshots (environment, rovers, objectives, samples, hazard marks) in a `checkpoints` table, captured by a bus listener on `plan.execution_started` (new event from `SimulationService.run_plan`), `sol.ended` and `mission.completed` (deduplicated within 2 s) or on demand; `POST /replay/checkpoints/{id}/branch` clones a checkpoint into a new mission linked by `Mission.branch_of` / `branch_checkpoint_id` (Alembic `b8c2d3e4f5a6`), applies budget overrides and re-plans with `multi_agent`, `multi_agent_science`, `astar` or `rl`, then runs it; `GET /replay/compare` returns both missions' metrics with KPI deltas and better-side flags, both final maps and the divergence checkpoint; UI: checkpoint flags on the Timeline scrubber, What-if panel (save checkpoint, branch form, branch list), branch banner in the mission header, `what-if` badge on mission cards, `/compare` page. Also fixed: FPS replans keep sampling at sample objectives, and concurrent rover loops re-read the mission before marking objectives so they no longer overwrite each other's completions; FPS replans of a coordinated rover stay within its assigned objectives
-
 ---
 
 ## Features Backlog
 
-Candidate features grounded in real planetary rover operations software (MER, MSL Curiosity, Mars 2020 Perseverance, and proposed ocean-world mission concepts). V4 priorities are marked ★ — all six are now implemented (see Roadmap → V4 above). Everything else below is still backlog.
+Features grounded in real planetary rover operations software (MER, MSL Curiosity, Mars 2020 Perseverance and proposed ocean-world mission concepts). All fourteen are implemented: the six marked ★ in V4, the other eight in V5 (see the Roadmap above). Each entry describes what was built; ideas from the original proposals that were not built are listed under [Not yet built](#not-yet-built) at the end.
 
 ---
 
 ### 🤖 Rover Autonomy & Self-Directed Operations
 
 #### ★ 1. AEGIS-style Onboard Target Selection — ✅ Implemented
-Real precedent: Perseverance uses AEGIS (Autonomous Exploration for Gathering Increased Science) to autonomously identify and laser-fire on targets without an Earth uplink. For Enceladus this means:
-- Rovers score adjacent cells each step for scientific value (geyser proximity, sample density, unexplored territory, elevation gradient).
-- A configurable **autonomy level** per rover: `supervised` (propose targets, wait for approval), `semi-autonomous` (act within a pre-approved zone), `fully autonomous` (self-directed within resource budgets).
-- Rovers **generate their own objectives** when the human-assigned list is exhausted, prioritising unexplored terrain and high-science cells.
+Real precedent: Perseverance uses AEGIS (Autonomous Exploration for Gathering Increased Science) to pick and fire on science targets without an Earth uplink. Here:
+- When its objectives run out, a rover scores every passable cell (science value 40 %, unexplored 30 %, collectable sample 15 %, elevation 10 %, distance 5 %) and checks the best one is reachable.
+- A per-rover **autonomy level**: `supervised` (propose the target and wait for approval), `semi_autonomous` (self-direct within revealed terrain), `fully_autonomous` (any reachable cell, including fog).
+- Rovers **generate their own objectives**, up to `AEGIS_MAX_AUTO_OBJECTIVES`.
 
 #### 2. Resource-Aware Mission Scheduling (MEXEM / SEQGEN-style) — ✅ Implemented
 JPL's SEQGEN tool schedules activities around resource windows. Here:
-- A **resource budget model** per rover: battery capacity, sample storage slots, max steps per sol.
-- Rover refuses or defers activities that would violate budgets rather than failing mid-execution.
-- **Sol planning** — groups commands into sols with a rest/charge phase between them; Timeline shows sol boundaries as coloured bands.
+- A **resource budget** per rover: sample cache slots, drive steps per sol and a battery reserve.
+- The rover **defers** an activity to the next sol (resting to recharge) when it would exceed the step budget or the reserve, and **refuses** one that can never fit (full cache, or a cost larger than the battery above the reserve), instead of failing mid-execution.
+- **Sol planning**: every plan carries a forecast of how its steps split into sols; the Timeline shows sol lanes with rest notches.
 
 #### ★ 3. Fault Protection System (FPS) — ✅ Implemented
 Every real rover has a tiered fault response system (modelled on Curiosity's FPS):
-- **Fault rules** defined per anomaly type: e.g. `if wheel_stuck AND slope > 0.6 → attempt_reverse THEN replan`.
-- **Safe mode** trigger — if battery drops below a critical threshold or 3+ anomalies occur in one sol, rover autonomously halts, stops non-essential systems, and waits for ground contact.
-- **Watchdog** — if no telemetry for N steps, simulation marks rover as `contact_lost` and queues a recovery uplink for the next comm window.
+- **Fault rules** per anomaly type and repeat count: retry, reverse to the previous cell, replan around the hazard, continue, or safe mode (see [Autonomy → Anomaly Behavior](autonomy.md#anomaly-behavior)).
+- **Safe mode** on critically low battery, a persistent stuck wheel or comm loss, or a hazard with no route around it; the rover waits for ground to resolve the anomaly.
 
 #### 4. Opportunistic Science — ✅ Implemented
-Rovers deviate slightly from their planned path to collect a sample or investigate a newly detected feature — without waiting for a ground command:
-- A **deviation budget** (e.g. max 3 cells off-path) configurable per rover.
-- Deviations logged as `opportunistic_science` events in telemetry, visible in the Timeline tab.
-- Claude can explain why a rover deviated from its original plan.
+Rovers deviate slightly from their planned path to collect a sample or survey a high-science feature, without waiting for a ground command:
+- A **deviation budget** (max cells off the route, 0–5 per rover, default 3), changed through the uplink.
+- A detour must leave a battery reserve after the rest of the plan and rejoins the route before the next non-move step.
+- Deviations are logged as `opportunistic_science` telemetry, marked on the Timeline and listed in the Explain tab, and Claude can explain why the rover deviated.
 
 ---
 
 ### 🗺️ Planning & Path Intelligence
 
 #### 5. Dynamic Replanning with Shared Hazard Maps — ✅ Implemented
-- Rovers build a shared **hazard map** from their traversal history — cells where anomalies occurred accumulate a cost penalty for future planning.
-- The hazard map persists across replans and is visible as an overlay on the 2D/3D map.
-- The multi-agent coordinator uses the shared hazard map so Rover 2 avoids cells that caused Rover 1 to get stuck.
+- Every terrain-caused anomaly adds a penalty to a **hazard map** shared by the mission's fleet, spread a little to the neighbouring cells.
+- The map is persisted, so it survives replans and restarts, and is shown as an overlay on the 2D and 3D maps.
+- Every planner (A*, RL, multi-agent coordinator, FPS, AEGIS, ground targets, detours) adds the penalty, so Rover 2 avoids cells that caught Rover 1. A rover already driving reroutes when a new mark lands on the stretch ahead.
 
 #### ★ 6. Communication Windows & Uplink Scheduling — ✅ Implemented
-Enceladus is ~1.3 billion km from Earth — a fundamental operational constraint:
-- Configurable **comm windows** (e.g. two uplink windows per sol, each 20 minutes).
-- Commands queued outside a window are held in an **uplink queue** with estimated delivery timestamps.
-- Rovers execute their onboard plan autonomously between windows; ground can only intervene during an open window.
-- Timeline shows comm windows as coloured bands; anomalies detected between windows are surfaced at the next uplink.
+Enceladus is ~1.3 billion km from Earth, a fundamental operational constraint:
+- Configurable **comm windows**: one opens every `COMM_SLOT_SECONDS` and stays open for `COMM_WINDOW_DURATION_SECONDS` (60 s and 15 s by default).
+- Ground commands issued outside a window are held in an **uplink queue** and delivered when the next one opens; the status bar counts down to it.
+- Rovers execute their onboard plan autonomously between windows; only ground intervention is gated.
+- The Timeline shows comm windows as bands, so events can be read against ground availability.
 
 #### ★ 7. Science Value Map & Coverage Optimisation — ✅ Implemented
-- Each cell carries a **science value** score (higher near geysers, ice-water interfaces, craters, and unexplored regions).
-- A **coverage optimiser** (greedy or RL-based) assigns objectives to maximise total science return per unit of battery spent — replacing the current distance-only multi-agent assignment.
-- A **coverage heatmap** overlay in the 2D/3D map shows which areas have been scientifically characterised vs. unexplored.
+- Each cell carries a **science value** score (higher near geysers, at ice-water interfaces and around craters), recomputed when geysers change state.
+- A **science-ROI coordinator** assigns objectives to maximise science per unit of battery, as an alternative to distance-only assignment ("Maximize science").
+- A **science heatmap** overlay on the 2D and 3D maps; coverage (cells visited) is reported as an operations KPI.
 
 ---
 
@@ -462,56 +493,55 @@ Enceladus is ~1.3 billion km from Earth — a fundamental operational constraint
 
 #### 8. Sample Chain of Custody — ✅ Implemented
 Real missions track every sample from collection through analysis:
-- Samples carry an ID, collection timestamp, location, terrain type, and analysis state (`collected → analysed → archived`).
-- A **Sample Registry** tab — table of all collected samples with full metadata, sortable and filterable.
-- Samples can be "analysed" (costs battery, takes time, generates a science event) or held for later.
-- Claude can summarise the scientific significance of the sample set.
+- Samples carry a catalogue code, collection time, location, terrain, nearest-vent distance and a lifecycle state (`collected → analysing → analysed → archived`) with an append-only custody log.
+- A **Samples** tab: the registry with filters and sort, the lifecycle, composition results and custody timeline.
+- An onboard analysis costs battery and time, runs once the rover is parked, and produces a science event; samples can also be held or archived.
+- Claude writes a science brief on the significance of the sample set.
 
 #### 9. Instrument Health Dashboard — ✅ Implemented
 Rovers carry science instruments that degrade with use and anomaly events:
-- Each rover has instruments (spectrometer, camera, drill) with a **health percentage** that degrades per use and with fault events.
-- Instruments below a health threshold become unreliable, increasing the probability of `sensor_fault` anomalies.
-- Instrument health is visible per rover in the sidebar panel, with maintenance recommendations from Claude.
+- Each rover has a camera, a drill and a spectrometer with a **health percentage** that wears per use and with plume and electronics anomalies.
+- A degraded instrument can raise `sensor_fault` anomalies; an offline one is not used until it is recalibrated through the uplink, and each recalibration lowers the recoverable ceiling.
+- An **Instruments** tab with health, recommendations and a Claude maintenance brief, plus mini meters on the rover cards.
 
 ---
 
 ### 🌍 Environment & Simulation Fidelity
 
 #### ★ 10. Dynamic Terrain Events — ✅ Implemented
-Enceladus is one of the most geologically active bodies in the Solar System — the environment should change during a mission:
-- **Geyser eruption cycles** — geyser cells activate and deactivate on a schedule or probabilistically; active geysers are impassable, dormant ones are high-science targets.
-- **Ice fracture propagation** — crevasse cells can spread to adjacent flat or ice cells over time, closing off previously planned routes.
-- **Surface frost** — terrain costs increase during the Enceladus "night" (~32-hour rotation period), reducing battery efficiency and movement speed.
-- All events appear in the Timeline and trigger anomaly alerts.
+Enceladus is one of the most geologically active bodies in the Solar System, so the environment changes during a mission:
+- **Geyser eruption cycles**: geysers switch between active and dormant. Active vents are costly to cross and can raise `geyser_proximity` anomalies; dormant ones are cheap to cross and keep their science value.
+- **Ice fracture propagation**: crevasses spread to adjacent flat or ice cells, closing off planned routes and forcing a replan.
+- **Surface frost**: flat and ice cells cost more to cross during the simulated night (a compressed version of Enceladus's ~33-hour rotation).
+- Terrain events are recorded as mission events and appear in the Telemetry tab; the map status bar shows day or night.
 
 #### ★ 11. Fog of War / Terrain Feature Discovery — ✅ Implemented
-- Cells start as `unknown` until a rover enters sensor range (configurable radius).
-- The 2D and 3D maps reveal terrain progressively as rovers explore — unknown cells are shown dark and featureless.
-- Scientific value of a cell cannot be assessed until it is revealed, creating a meaningful exploration vs. exploitation trade-off.
-- Directly incentivises coverage-optimising planners and the AEGIS target-selection feature.
+- Cells start unrevealed until a rover comes within sensor range (`SENSOR_RANGE`, Chebyshev radius).
+- The 2D and 3D maps reveal terrain progressively; uncharted cells are drawn dark and featureless, with objectives still marked.
+- The science value of a cell cannot be used by detours or semi-autonomous AEGIS until it is revealed, creating an exploration vs. exploitation trade-off.
 
 ---
 
 ### 📡 Ground Operations
 
 #### 12. Mission Replay & What-If Analysis — ✅ Implemented
-- Load a completed mission and replay it from any point, then branch off with different planning decisions.
-- "What if Rover 2 had gone left instead of right?" — re-runs the simulation from a saved checkpoint with a different plan.
-- Useful for post-mission analysis, operator training, and comparing planner performance.
+- Missions save **checkpoints** automatically (plan start, each sol end, completion) or on demand.
+- "What if the fleet had been planned differently from here?": branch a new mission from a checkpoint with another strategy or budget, run it, and **compare** the outcomes side by side with KPI deltas.
+- Useful for post-mission analysis, operator training and comparing planner performance. The Timeline and the 3D view both replay the recorded traverse.
 
 #### 13. Operations Metrics Dashboard — ✅ Implemented
 Real missions track engineering and science efficiency KPIs:
-- **Science return rate** — samples collected per unit battery consumed.
-- **Plan adherence** — percentage of planned steps executed without deviation or replan.
-- **Uptime** — percentage of mission time rovers were active vs. stuck / in safe mode.
-- **Terrain coverage** — percentage of grid cells visited at least once.
-- Displayed on the Dashboard per mission, alongside existing mission status cards.
+- **Science return rate**: samples collected per full battery charge consumed.
+- **Plan adherence**: share of executed commands that were planned, as opposed to onboard detours, reroutes and replans.
+- **Uptime**: share of operating time rovers were not stuck, out of contact or in safe mode.
+- **Terrain coverage**: share of grid cells visited at least once.
+- Shown on every mission card and in the Operations metrics panel on the Dashboard.
 
 #### 14. Multi-Mission Fleet View — ✅ Implemented
-Extend the Dashboard to support simultaneous mission oversight:
-- A **fleet overview map** showing all active missions on their respective grids simultaneously, with live rover positions.
-- Cross-mission resource summary: total active rovers, total pending anomalies, total science events across the fleet.
-- Alert roll-up: a single view for every critical anomaly across all running missions, with one-click navigation to the affected mission.
+Simultaneous oversight of every active mission on a **Fleet** page:
+- Mini-maps of every active mission with live rover positions and trails.
+- A cross-mission summary: rovers by state, pending anomalies, science events, queued uplinks and mean battery.
+- An alert roll-up of pending anomalies across all missions, with one-click navigation to the affected mission.
 
 ---
 
@@ -528,19 +558,30 @@ Extend the Dashboard to support simultaneous mission oversight:
 
 ### V5 Priority Summary
 
-All remaining Features Backlog items — none started. Ordered by a mix of implementation cost and payoff: small, self-contained additions to existing systems first; multi-mission and checkpoint/branching infrastructure last since both need new cross-cutting plumbing this codebase doesn't have yet.
+All eight items are implemented. They were ordered by a mix of implementation cost and payoff: small, self-contained additions to existing systems first; multi-mission and checkpoint/branching infrastructure last, since both needed new cross-cutting plumbing.
 
 | Priority | Feature | Rationale |
 |---|---|---|
-| 1 | Sample Chain of Custody (#8) | Small, self-contained extension of the existing sample-collection mechanic; immediate visible science-ops payoff |
-| 2 | Opportunistic Science (#4) | Builds directly on the AEGIS autonomy work just shipped in V4; scoped to a deviation budget check in the executor |
-| 3 | Dynamic Replanning with Shared Hazard Maps (#5) | Meaningfully improves multi-agent coordination already in place since V3; moderate complexity, no new subsystems |
-| 4 | Instrument Health Dashboard (#9) | Adds depth to the existing anomaly/`sensor_fault` system; additive UI, no changes to core execution loop |
-| 5 | Operations Metrics Dashboard (#13) | Pure aggregation over data already collected (telemetry, anomalies, objectives); low risk, high stakeholder visibility |
-| 6 | Resource-Aware Mission Scheduling (#2) | Bigger structural change — touches the planner and adds sol-level scheduling; more invasive than the above |
-| 7 | Multi-Mission Fleet View (#14) | Needs new cross-mission aggregation endpoints; valuable but orthogonal to the per-mission core loop |
-| 8 | Mission Replay & What-If Analysis (#12) | Highest cost — needs a mission/rover/environment checkpoint system and branching re-simulation, well beyond today's simple Timeline replay |
+| 1 | ~~Sample Chain of Custody (#8)~~ ✅ | Small, self-contained extension of the existing sample-collection mechanic; immediate visible science-ops payoff |
+| 2 | ~~Opportunistic Science (#4)~~ ✅ | Builds directly on the AEGIS autonomy work shipped in V4; scoped to a deviation-budget check in the executor |
+| 3 | ~~Dynamic Replanning with Shared Hazard Maps (#5)~~ ✅ | Meaningfully improves the multi-agent coordination in place since V3; moderate complexity, no new subsystems |
+| 4 | ~~Instrument Health Dashboard (#9)~~ ✅ | Adds depth to the existing anomaly / `sensor_fault` system; additive UI, no changes to the core execution loop |
+| 5 | ~~Operations Metrics Dashboard (#13)~~ ✅ | Pure aggregation over data already collected (telemetry, anomalies, objectives); low risk, high stakeholder visibility |
+| 6 | ~~Resource-Aware Mission Scheduling (#2)~~ ✅ | Bigger structural change: touches the planner and adds sol-level scheduling |
+| 7 | ~~Multi-Mission Fleet View (#14)~~ ✅ | Needed new cross-mission aggregation endpoints; valuable but orthogonal to the per-mission core loop |
+| 8 | ~~Mission Replay & What-If Analysis (#12)~~ ✅ | Highest cost: needed a mission / rover / environment checkpoint system and branching re-simulation |
 
+### Not yet built
+
+Ideas from the original proposals above that were left out, plus later candidates. Contributions are welcome.
+
+- **FPS watchdog:** mark a rover `contact_lost` after N steps without telemetry and queue a recovery uplink.
+- **Anomaly-rate safe mode:** enter safe mode after three or more anomalies in one sol, and slope-aware wheel-stuck rules.
+- **Uplink delivery estimates:** show the expected delivery time of each queued command.
+- **Explored-area heatmap:** a 2D/3D overlay of which cells have been scientifically characterised.
+- **Trained neural policy** for `RLPlanner` (swap `_value()`).
+- **Per-mission environment editing:** add or remove terrain features from the UI.
+- **Physics-based terrain simulation:** momentum, wind, geyser pressure.
 
 ## Contributor / Agent Instructions
 

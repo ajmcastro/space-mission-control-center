@@ -12,7 +12,7 @@
 [![Anthropic](https://img.shields.io/badge/Anthropic-Claude-D97757.svg)](https://www.anthropic.com/)
 [![License](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-**A production-grade simulation of an autonomous space mission control system for rover operations on Enceladus, Saturn's ocean moon.**
+**A full-stack simulation of an autonomous mission control system for rover operations on Enceladus, Saturn's ocean moon.**
 
 The project combines **digital twins, autonomous mission planning, multi-agent coordination, reinforcement learning, fault protection, delayed communications, real-time telemetry, and AI-assisted explainability** in a full-stack mission-control environment.
 
@@ -24,26 +24,25 @@ It is designed as an educational and portfolio project exploring how software ar
 
 - 🛰️ Mission control for simulated Enceladus rover operations
 - 🤖 Autonomous rover planning using **A\*** and **reinforcement learning**
-- 🧠 **Multi-agent coordination** for distributing mission objectives across multiple rovers
+- 🧠 **Multi-agent coordination** for distributing mission objectives across multiple rovers, by travel cost or by science return
 - 🌐 Physics-aware **digital twin** simulation
-- 🛡️ Autonomous fault detection, protection, and recovery
+- 🌋 Dynamic terrain with geysers, ice fractures, frost cycles and fog of war
+- 🛡️ Autonomous fault detection, protection and recovery
 - 🔭 **AEGIS-style science autonomy** for self-directed target selection
-- 🔀 **Opportunistic science** — rovers detour on their own, within a per-rover deviation budget, to grab a nearby sample or survey a feature, and every deviation is logged and explainable
-- 🚧 **Shared hazard maps** — terrain that stuck or damaged one rover is avoided by every planner, and rovers already driving reroute around it
-- 🔧 **Instrument health** — each rover's camera, drill and spectrometer wear with use and anomalies, raise sensor faults when degraded, go offline when worn out, and are recalibrated by uplinked ground commands with rule-based and Claude maintenance advice
-- 📈 **Operations metrics** — science return per battery charge, plan adherence, rover uptime and terrain coverage for every mission, on the Dashboard
-- 🌗 **Resource-aware scheduling** — per-rover budgets (sample cache, drive steps per sol, battery reserve); rovers rest and recharge between sols or refuse activities rather than fail mid-drive, plans forecast their sols, and the Timeline shows sol bands
-- 🌐 **Multi-mission fleet view** — every active mission at once: live mini-maps with rover positions and trails, a fleet-wide resource summary and one roll-up of every open alert, one click from the affected mission
-- 🔁 **Mission replay & what-if analysis** — automatic and manual checkpoints; branch any checkpoint into a linked mission with a different planner or budget, run it, and compare the outcomes side by side
-- 🧪 **Sample chain of custody** — every sample registered at collection, analysed onboard via uplink-gated commands, archived by the science team, with a Claude science brief
-- 🌋 Dynamic terrain with geysers, ice fractures, frost cycles, and fog of war
-- 📡 Communication windows with delayed command uplink
-- 📊 Real-time telemetry over WebSockets
-- 🧠 Claude-powered mission, plan, and anomaly explanations
+- 🔀 **Opportunistic science**: rovers detour on their own, within a per-rover deviation budget, to grab a nearby sample or survey a feature, and every deviation is logged and explainable
+- 🚧 **Shared hazard maps**: terrain that stuck or damaged one rover is avoided by every planner, and rovers already driving reroute around it
+- 🌗 **Resource-aware scheduling**: per-rover budgets (sample cache, drive steps per sol, battery reserve); rovers rest and recharge between sols or refuse activities rather than fail mid-drive, plans forecast their sols, and the Timeline shows sol lanes
+- 📡 Communication windows with queued command uplink
+- 🧪 **Sample chain of custody**: every sample registered at collection, analysed onboard via uplink-gated commands and archived by the science team, with a Claude science brief
+- 🔧 **Instrument health**: each rover's camera, drill and spectrometer wear with use and anomalies, raise sensor faults when degraded, go offline when worn out, and are recalibrated by uplinked ground commands, with rule-based and Claude maintenance advice
+- 📈 **Operations metrics**: science return per battery charge, plan adherence, rover uptime and terrain coverage for every mission
+- 🌐 **Multi-mission fleet view**: every active mission at once, with live mini-maps, a fleet-wide resource summary and one roll-up of every open alert
+- 🔁 **Mission replay & what-if analysis**: automatic and manual checkpoints; branch any checkpoint into a linked mission with a different planner or budget, run it and compare the outcomes side by side
+- 📊 Real-time telemetry over WebSockets, with timeline playback for debriefing
+- 🧠 Claude-powered plan analysis, science briefs and maintenance briefs
 - 🗺️ Interactive 2D and 3D mission visualization
 - 🎛️ Operations-console UI with dark/light themes, command palette (⌘K), keyboard shortcuts and live notifications
-- ⏱️ Timeline playback and mission debriefing
-- 🐳 Production-like local stack with Docker Compose, PostgreSQL, and Redis
+- 🐳 Production-like local stack with Docker Compose, PostgreSQL and Redis
 
 ---
 
@@ -54,10 +53,10 @@ The interface is designed as an operations console: realistic and data-dense, wi
 **Workspace highlights**
 
 - **Global status bar** — live uplink-window countdown, DSN link health, UTC clock and the command palette are always visible.
-- **Mission workspace** — mission header with actions, a full-height tabbed view (Map, 3D, Telemetry, Charts, Timeline, Explain, Anomalies, Samples) and a resizable, collapsible side panel with rover cards, active anomalies and objectives. The active tab is part of the URL (`?tab=3d`), so views can be bookmarked and shared.
+- **Mission workspace** — mission header with actions, a full-height tabbed view (Map, 3D, Telemetry, Charts, Timeline, Explain, Anomalies, Samples, Instruments) and a resizable, collapsible side panel with rover cards, active anomalies and objectives. The active tab is part of the URL (`?tab=3d`), so views can be bookmarked and shared.
 - **Command palette (⌘K)** — jump to any mission, switch tabs, deploy rovers, plan or execute routes, toggle the theme.
-- **Keyboard shortcuts** — press `?` for the full list (`1`–`9` switch tabs, `O` / `T` / `V` / `C` / `M` switch 3D cameras, `X` sends a rover to a clicked cell, `B` replays in 3D, `J` / `K` / `A` / `I` browse, analyse and brief in the Samples tab, `I` asks for a maintenance brief in the Instruments tab, `Z` toggles the hazard map, `\` toggles the side panel, `S` toggles the science overlay, `G D` / `G F` / `G P` navigate, `⇧L` toggles the theme, `Space` / `←` `→` drive timeline playback).
-- **Notifications** — toasts for new anomalies, rovers entering safe mode, completed objectives, mission completion and commands queued behind a closed uplink window.
+- **Keyboard shortcuts** — press `?` for the full list (`1`–`9` switch tabs, `O` / `T` / `V` / `C` / `M` switch 3D cameras, `X` sends a rover to a clicked cell, `B` replays in 3D, `R` / `H` / `Z` / `F` toggle the 3D routes, heatmap, hazard and fog layers, `Esc` leaves a rover camera, `J` / `K` / `A` / `I` browse, analyse and brief in the Samples tab, `I` asks for a maintenance brief in the Instruments tab, `S` / `Z` toggle the science and hazard overlays on the 2D map, `\` toggles the side panel, `G D` / `G F` / `G P` navigate, `⇧L` toggles the theme, `Space` / `←` `→` drive timeline playback).
+- **Notifications** — toasts for new anomalies, rovers entering safe mode, opportunistic detours, new hazards and reroutes, instrument status changes, refused activities, completed objectives, mission completion and commands queued behind a closed uplink window.
 
 ### Dashboard
 
@@ -129,7 +128,7 @@ Per-rover distance, samples and fault counts, plus battery state of charge over 
 
 ### Timeline Playback
 
-Replay recorded rover movement step by step, with uplink-window bands under the scrubber, a sol lane per rover (a notch marks each rest/charge phase) and a marker for every opportunistic detour; jumping to one shows why the rover left its route and highlights the target on the map.
+Replay recorded rover movement step by step, with uplink-window bands under the scrubber, a sol lane per rover (a notch marks each rest/charge phase), checkpoint flags and a marker for every opportunistic detour; jumping to a detour shows why the rover left its route and highlights the target on the map. The What-if panel beside the player saves checkpoints and branches from them (see [Mission Replay & What-If Analysis](#mission-replay--what-if-analysis)).
 
 <p align="center">
   <img src="images/05.MissionTimelinePlayBack.png" alt="Mission timeline playback" width="950">
@@ -238,13 +237,20 @@ Onboard detours taken while the plan ran are listed above the step table and inc
 
 <p align="center">
   <img src="images/light/01.Dashboard.png" alt="Dashboard in light theme" width="470">
-  <img src="images/light/03.MissionMap.png" alt="Mission map in light theme" width="470">
-  <img src="images/light/09.MissionCharts.png" alt="Charts in light theme" width="470">
   <img src="images/light/02.MissionPlanner.png" alt="Mission planner in light theme" width="470">
+  <img src="images/light/03.MissionMap.png" alt="Mission map in light theme" width="470">
+  <img src="images/light/04.MissionTelemetry.png" alt="Telemetry in light theme" width="470">
+  <img src="images/light/05.MissionTimelinePlayBack.png" alt="Timeline playback in light theme" width="470">
   <img src="images/light/06.Mission3DPlan.png" alt="3D view in light theme" width="470">
+  <img src="images/light/07.MissionAnomaliesHistory.png" alt="Anomaly history in light theme" width="470">
+  <img src="images/light/08.MissionExplain.png" alt="Plan explanation in light theme" width="470">
+  <img src="images/light/09.MissionCharts.png" alt="Charts in light theme" width="470">
+  <img src="images/light/10.CommandPalette.png" alt="Command palette in light theme" width="470">
   <img src="images/light/11.Mission3DHorizon.png" alt="3D horizon view in light theme" width="470">
+  <img src="images/light/12.Mission3DScience.png" alt="3D science heatmap in light theme" width="470">
   <img src="images/light/13.Mission3DChaseCam.png" alt="Chase camera in light theme" width="470">
   <img src="images/light/14.Mission3DMastcam.png" alt="Mast camera in light theme" width="470">
+  <img src="images/light/15.Mission3DReplay.png" alt="3D replay in light theme" width="470">
   <img src="images/light/16.MissionSamples.png" alt="Sample registry in light theme" width="470">
   <img src="images/light/17.MissionSamplesBrief.png" alt="Sample science brief in light theme" width="470">
   <img src="images/light/18.MissionTimelineDetour.png" alt="Timeline detour in light theme" width="470">
@@ -265,7 +271,7 @@ Onboard detours taken while the plan ran are listed above the step table and inc
   <img src="images/light/33.Mission3DOriginalTracks.png" alt="Original tracks in light theme" width="470">
 </p>
 
-Light-theme versions of every screen are in [`images/light/`](images/light/).
+Every screenshot above also exists in the light theme in [`images/light/`](images/light/).
 
 ---
 
@@ -366,12 +372,12 @@ This architecture allows the same mission to be studied from several perspective
 
 Each rover is represented by a digital twin containing state such as:
 
-- position;
-- battery;
-- operational state;
-- path history;
-- assigned plan;
-- mission relationship.
+- position, battery and operational state;
+- path history and mission relationship;
+- autonomy level and fault-protection state;
+- deviation budget, detours and hazard reroutes;
+- science instruments and their health;
+- resource budget and position in the working day (sol).
 
 The simulation engine executes rover plans against the generated Enceladus environment and produces telemetry events as the rover moves, samples targets, waits, charges, or encounters anomalies.
 
@@ -394,9 +400,9 @@ A\* provides a deterministic planning baseline that is useful for:
 
 ### Reinforcement-Learning Planning
 
-The system also includes a reinforcement-learning-based planner.
+The system also includes a reinforcement-learning-style planner: a greedy policy over a hand-tuned value function (objective attraction against terrain, geyser and slope penalties), structured so a trained policy can replace the value function later.
 
-This provides an alternative to purely deterministic graph search and allows the project to explore how learned value functions can influence autonomous mission planning.
+This provides an alternative to purely deterministic graph search and allows the project to explore how value functions can influence autonomous mission planning.
 
 The intent is not to claim that RL is always superior to A\*. Instead, the two approaches provide useful contrasting planning strategies inside the same mission-control architecture.
 
@@ -406,7 +412,7 @@ The intent is not to claim that RL is always superior to A\*. Instead, the two a
 
 When multiple rovers participate in the same mission, objectives can be distributed across them.
 
-The coordination layer considers the mission's objectives and available rovers, then produces rover-specific planning work.
+The coordinator assigns each objective to a rover, by travel cost or, in science mode, by science value per unit of battery, then plans each rover's route with A*. The assignment also bounds fault-protection replans, so a recovering rover never takes over another rover's work.
 
 Conceptually:
 
@@ -428,6 +434,33 @@ This turns the system from a single-robot simulator into a small **multi-agent m
 
 ---
 
+### Dynamic Enceladus Environment
+
+The simulated environment is designed to evolve during the mission.
+
+It includes concepts such as:
+
+- geyser activity;
+- ice fractures;
+- day/night frost cycles;
+- temperature and pressure effects;
+- terrain movement costs;
+- hazards;
+- science-value information;
+- fog of war.
+
+The rover therefore operates in an environment that is not completely known or static. See [Digital Twin](docs/digital-twin.md#dynamic-terrain-events).
+
+---
+
+### Fog of War
+
+Cells can initially be unrevealed and become known through exploration.
+
+This allows planning and autonomy to operate under incomplete knowledge rather than assuming that the entire environment is available from the beginning.
+
+---
+
 ### Autonomous Fault Protection
 
 A distant rover cannot wait for a human operator every time something goes wrong.
@@ -435,11 +468,11 @@ A distant rover cannot wait for a human operator every time something goes wrong
 The fault-protection subsystem detects anomalies and can trigger autonomous responses such as:
 
 - retrying an operation;
-- reversing;
-- replanning;
-- entering a safe state.
+- reversing to the previous cell;
+- replanning around a hazard;
+- entering safe mode until ground resolves the anomaly.
 
-Fault handling is recorded in the telemetry/event history so that controllers can later reconstruct why the system responded in a particular way.
+Fault handling is recorded in the telemetry/event history so that controllers can later reconstruct why the system responded in a particular way. See [Autonomy](docs/autonomy.md#fault-protection-system).
 
 ---
 
@@ -447,7 +480,7 @@ Fault handling is recorded in the telemetry/event history so that controllers ca
 
 The project includes an AEGIS (Autonomous Exploration for Gathering Increased Science) inspired autonomous science capability.
 
-When operating with sufficient autonomy, a rover can evaluate science-value information and generate new objectives after its assigned work is complete.
+When its assigned work is complete, a rover scores the terrain for science value, unexplored ground and samples, and picks a new objective. A `supervised` rover proposes the target and waits for ground approval; `semi_autonomous` and `fully_autonomous` rovers act on their own, within revealed terrain or anywhere reachable.
 
 This models a useful concept in future robotic exploration: rather than treating the rover purely as a remotely operated vehicle, the rover can make bounded local decisions about what is scientifically interesting.
 
@@ -475,6 +508,69 @@ See [Autonomy](docs/autonomy.md#shared-hazard-maps).
 
 ---
 
+### Resource-Aware Scheduling
+
+Rovers work in **sols**. Each rover has a resource budget: a sample cache with a fixed number of slots, a maximum number of drive steps per sol, and a battery reserve.
+
+- **Deferral:** before every activity the rover checks its budget. When the sol's step budget is spent, or the activity would dip below the reserve, the activity is deferred: the rover ends the sol with a rest/charge phase and continues in the next one.
+- **Refusal:** sampling with a full cache is refused, and so is an activity the battery could never afford.
+- **Forecasts:** plans forecast how they split into sols (`plan.metadata.sol_plan`).
+- **Ground control:** ground can change the step budget and reserve through the uplink.
+- **In the UI:** rover cards show the sol, drive steps this sol, the cache and the reserve marker. The Timeline shows each rover's sols as lanes, and the Explain tab shows the forecast.
+
+See [Digital Twin](docs/digital-twin.md#resource-budgets-and-sols).
+
+<p align="center">
+  <img src="images/25.MissionTimelineSols.png" alt="Timeline with sol lanes and rest phases" width="950">
+</p>
+
+<p align="center">
+  <img src="images/26.MissionExplainSols.png" alt="Plan explanation with the sol forecast" width="950">
+</p>
+
+---
+
+### Communication Windows
+
+The mission includes constrained communication between ground control and the rover.
+
+Commands issued while a communication window is closed can be queued for a later uplink.
+
+This introduces an important autonomous-systems constraint:
+
+```text
+Ground Command
+      │
+      ▼
+Comm Window Open?
+   │         │
+  Yes        No
+   │         │
+   ▼         ▼
+Apply      Queue
+Command    Command
+             │
+             ▼
+       Next Uplink Window
+```
+
+Only ground intervention is gated: anomaly resolution, autonomy changes, AEGIS approvals, ground targets, sample analyses, budget changes and instrument recalibrations. The rover keeps executing its onboard plan, so it must be capable of continuing without assuming permanent connectivity to Earth. See [Communications](docs/communications.md).
+
+---
+
+### Sample Chain of Custody
+
+Real missions track every sample from collection through analysis. Each `COLLECT_SAMPLE` command registers a `Sample` (catalogue code `ENC-001`, `ENC-002`, …) with its collection context. Its lifecycle is `collected → analysing → analysed → archived`:
+
+- **Analyse** is a ground command gated by the uplink window. Onboard, it waits until the rover is parked (no plan executing), holds the rover so no new plan starts mid-run, draws `SAMPLE_ANALYSIS_COST` battery and reports after `SAMPLE_ANALYSIS_SECONDS`. One analysis runs per rover at a time.
+- **Results** are deterministic per sample and shaped by vent proximity, following the plume chemistry Cassini measured at Enceladus: ocean-sourced salts, hydrothermal silica, molecular hydrogen, organics and phosphate.
+- **Archive** is a ground-side curation step with an optional note.
+- Every transition is appended to the sample's chain of custody and published on the bus (`sample.analysis_started`, `sample.analysed`, `sample.archived`), so it also appears as a `science_event` in telemetry.
+
+See [Digital Twin](docs/digital-twin.md) and [Communications](docs/communications.md#gated-ground-control-actions).
+
+---
+
 ### Instrument Health
 
 Each rover carries a camera, a drill and a spectrometer, each with its own health.
@@ -489,6 +585,23 @@ See [Digital Twin](docs/digital-twin.md#instrument-health).
 
 ---
 
+### Telemetry Streaming
+
+Telemetry events are streamed to the frontend using WebSockets.
+
+Mission controllers can observe:
+
+- rover state;
+- mission progress;
+- plan execution;
+- anomalies;
+- environment events;
+- autonomous decisions.
+
+Event history is also retained so that live operations and post-mission analysis use the same underlying event stream.
+
+---
+
 ### Operations Metrics
 
 Engineering and science efficiency KPIs per mission, computed by `services/metrics_service/` from data the mission already records:
@@ -498,33 +611,25 @@ Engineering and science efficiency KPIs per mission, computed by `services/metri
 | Science return | Samples collected per full battery charge consumed (battery drops in telemetry; recharges are not counted) |
 | Plan adherence | Share of executed commands that were steps of a ground-approved plan; the rest are onboard deviations (detours, hazard reroutes, FPS replans, recovery moves), counted separately |
 | Uptime | Share of each rover's operating span not spent stuck, comm-lost or in safe mode |
-| Terrain coverage | Share of grid cells a rover has visited at least once (the share charted is reported too) |
+| Terrain coverage | Share of grid cells a rover has visited at least once (the share revealed by sensors is reported too, as charted) |
 
 Each mission also reports objectives done, samples, anomalies, mean time to resolve them, and a per-rover breakdown.
 
-The APIs are `GET /api/v1/metrics/missions` and `GET /api/v1/metrics/missions/{id}`. When ground brings a rover out of safe mode, stuck or comm-loss, a recovery event is now recorded so downtime has a measured end.
+The APIs are `GET /api/v1/metrics/missions` and `GET /api/v1/metrics/missions/{id}`. When ground brings a rover out of safe mode, stuck or comm-loss, a recovery event is recorded so downtime has a measured end.
 
 ---
 
-### Resource-Aware Scheduling
+### Replay and Debriefing
 
-Rovers work in **sols**. Each rover has a resource budget: a sample cache with a fixed number of slots, a maximum number of drive steps per sol, and a battery reserve.
+Recorded mission activity can be replayed through the timeline UI, with uplink-window bands, per-rover sol lanes, detour markers and checkpoint flags. Any checkpoint can be branched into a what-if mission and compared with the original.
 
-- **Deferral:** before every activity the rover checks its budget. When the sol's step budget is spent, or the activity would dip below the reserve, the activity is deferred: the rover ends the sol with a rest/charge phase and continues in the next one.
-- **Refusal:** sampling with a full cache is refused, and so is an activity the battery could never afford.
-- **Forecasts:** plans forecast how they split into sols (`plan.metadata.sol_plan`).
-- **Ground control:** ground can change the step budget and reserve through the uplink.
-- **In the UI:** rover cards show the sol, drive steps this sol, the cache and the reserve marker. The Timeline shows each rover's sols as bands, and the Explain tab shows the forecast.
+This is particularly useful for:
 
-See [Digital Twin](docs/digital-twin.md#resource-budgets-and-sols).
-
-<p align="center">
-  <img src="images/25.MissionTimelineSols.png" alt="Timeline with sol lanes and rest phases" width="950">
-</p>
-
-<p align="center">
-  <img src="images/26.MissionExplainSols.png" alt="Plan explanation with the sol forecast" width="950">
-</p>
+- debugging;
+- autonomy evaluation;
+- anomaly investigation;
+- mission debriefing;
+- understanding the ordering of environmental and rover events.
 
 ---
 
@@ -554,115 +659,16 @@ The APIs live under `/api/v1/replay`. See [Mission Planning](docs/mission-planni
 
 ---
 
-### Sample Chain of Custody
-
-Real missions track every sample from collection through analysis. Each `COLLECT_SAMPLE` command registers a `Sample` (catalogue code `ENC-001`, `ENC-002`, …) with its collection context. Its lifecycle is `collected → analysing → analysed → archived`:
-
-- **Analyse** is a ground command gated by the uplink window. Onboard, it waits until the rover is parked (no plan executing), holds the rover so no new plan starts mid-run, draws `SAMPLE_ANALYSIS_COST` battery and reports after `SAMPLE_ANALYSIS_SECONDS`. One analysis runs per rover at a time.
-- **Results** are deterministic per sample and shaped by vent proximity, following the plume chemistry Cassini measured at Enceladus: ocean-sourced salts, hydrothermal silica, molecular hydrogen, organics and phosphate.
-- **Archive** is a ground-side curation step with an optional note.
-- Every transition is appended to the sample's chain of custody and published on the bus (`sample.analysis_started`, `sample.analysed`, `sample.archived`), so it also appears as a `science_event` in telemetry.
-
----
-
-### Dynamic Enceladus Environment
-
-The simulated environment is designed to evolve during the mission.
-
-It includes concepts such as:
-
-- geyser activity;
-- ice fractures;
-- day/night frost cycles;
-- temperature and pressure effects;
-- terrain movement costs;
-- hazards;
-- science-value information;
-- fog of war.
-
-The rover therefore operates in an environment that is not completely known or static.
-
----
-
-### Fog of War
-
-Cells can initially be unrevealed and become known through exploration.
-
-This allows planning and autonomy to operate under incomplete knowledge rather than assuming that the entire environment is available from the beginning.
-
----
-
-### Communication Windows
-
-The mission includes constrained communication between ground control and the rover.
-
-Commands issued while a communication window is closed can be queued for a later uplink.
-
-This introduces an important autonomous-systems constraint:
-
-```text
-Ground Command
-      │
-      ▼
-Comm Window Open?
-   │         │
-  Yes        No
-   │         │
-   ▼         ▼
-Apply      Queue
-Command    Command
-             │
-             ▼
-       Next Uplink Window
-```
-
-The rover must therefore be capable of continuing local execution without assuming permanent connectivity to Earth.
-
----
-
-### Real-Time Telemetry
-
-Telemetry events are streamed to the frontend using WebSockets.
-
-Mission controllers can observe:
-
-- rover state;
-- mission progress;
-- plan execution;
-- anomalies;
-- environment events;
-- autonomous decisions.
-
-Event history is also retained so that live operations and post-mission analysis use the same underlying event stream.
-
----
-
-### Timeline Playback
-
-Recorded mission activity can be replayed through the timeline UI, with uplink-window bands, per-rover sol lanes, detour markers and checkpoint flags. Any checkpoint can be branched into a what-if mission and compared with the original.
-
-This is particularly useful for:
-
-- debugging;
-- autonomy evaluation;
-- anomaly investigation;
-- mission debriefing;
-- understanding the ordering of environmental and rover events.
-
----
-
 ### AI-Assisted Explainability
 
 The system produces structured decision information independently of any LLM.
 
 When an Anthropic API key is configured, Claude can use that structured context to generate human-readable explanations for:
 
-- mission plans;
-- mission outcomes;
-- anomalies;
-- autonomous decisions;
-- the scientific significance of the collected sample set;
-- instrument maintenance recommendations for a rover.
+- mission plans, including the detours, hazard reroutes and sol forecast behind them (**Analyze plan** in the Explain tab);
+- mission outcomes and anomalies (API only);
+- the scientific significance of the collected sample set (**Science brief** in the Samples tab);
+- instrument maintenance recommendations for a rover (**Maintenance brief** in the Instruments tab).
 
 LLM output is therefore used as an **explanation layer**, not as the sole source of mission-control truth.
 
@@ -698,13 +704,13 @@ Streaming explanations are delivered using Server-Sent Events.
 │                                                                      │
 │  ┌────────────────────────────────────────────────────────────────┐  │
 │  │                        Event Bus                               │  │
-│  │       In-memory implementation → Redis Streams                │  │
+│  │       In-memory (default)  ↔  Redis Streams (USE_REDIS)        │  │
 │  └────────────────────────────────────────────────────────────────┘  │
 └───────────────────────┬───────────────────────────┬───────────────────┘
                         │                           │
                         ▼                           ▼
-                     Redis                     PostgreSQL
-                  Event Streams                Persistence
+              Redis Streams (optional)    SQLite (dev) / PostgreSQL
+                                                 Persistence
 ```
 
 ### Core Services
@@ -733,8 +739,8 @@ Streaming explanations are delivered using Server-Sent Events.
 | Simulation | NumPy, custom digital-twin and environment simulation |
 | Planning | A\*, reinforcement learning, multi-agent coordination |
 | AI explainability | Anthropic Claude |
-| Persistence | PostgreSQL, SQLAlchemy, Alembic |
-| Event streaming | Redis Streams |
+| Persistence | SQLAlchemy (async), Alembic; SQLite by default, PostgreSQL in Docker |
+| Event streaming | In-memory event bus; Redis Streams optional |
 | Real-time communication | WebSockets, Server-Sent Events |
 | Frontend | React 18, TypeScript, Vite |
 | UI system | CSS design tokens (dark / light), Lucide icons, Inter + JetBrains Mono (self-hosted via Fontsource) |
@@ -742,8 +748,7 @@ Streaming explanations are delivered using Server-Sent Events.
 | Frontend state/data | Zustand, TanStack Query |
 | Charts | Recharts |
 | Infrastructure | Docker Compose |
-| Python tooling | uv, Ruff, pytest |
-| Database testing/dev support | SQLite / aiosqlite |
+| Python tooling | uv, pytest, pytest-asyncio (Ruff and mypy optional) |
 
 ---
 
@@ -874,7 +879,6 @@ The backend also exposes a REST API, WebSocket telemetry interfaces, and SSE end
 
 ---
 
-
 ## Documentation
 
 The README provides the high-level project overview. Detailed technical and operational documentation is available in `docs/`:
@@ -882,12 +886,12 @@ The README provides the high-level project overview. Detailed technical and oper
 | Document | Contents |
 |---|---|
 | [Architecture](docs/architecture.md) | Backend/frontend architecture, domain models, services, persistence, event bus, and real-time interfaces |
-| [API Workflows](docs/api-workflows.md) | V1, V3, V4 and V5 API workflows with `curl` examples (samples, opportunistic science, hazard maps, instruments, scheduling, metrics, fleet, replay) |
+| [API Workflows](docs/api-workflows.md) | Runnable `curl` workflows for every feature, from a single-rover mission to what-if branches, and the endpoint table |
 | [Mission Planning](docs/mission-planning.md) | A* planning, RL value-function planning, multi-agent coordination, science-value optimization, hazard-aware costs, sol forecasts, and mission replay / what-if branches |
-| [Autonomy](docs/autonomy.md) | Fault Protection System, AEGIS-style target selection, autonomy levels, anomalies, safe-mode behavior, opportunistic science, and shared hazard maps |
+| [Autonomy](docs/autonomy.md) | Fault Protection System, anomalies and safe mode, AEGIS-style target selection, autonomy levels, opportunistic science, shared hazard maps, and onboard vs ground control |
 | [Digital Twin](docs/digital-twin.md) | Rover state, physics-aware simulation, battery, resource budgets and sols, instrument health, terrain, fog of war, dynamic environmental events, and telemetry |
 | [Communications](docs/communications.md) | Communication windows, uplink gating and queues, delayed supervision, and event delivery |
-| [Development](docs/development.md) | Setup, Make targets, configuration, migrations, testing, extension points, and roadmap |
+| [Development](docs/development.md) | Setup, Make targets, configuration, migrations, testing, extension points, Claude integration, roadmap and feature backlog |
 
 For interactive REST API documentation, run the backend and open `http://localhost:8000/docs`.
 
@@ -896,7 +900,7 @@ For interactive REST API documentation, run the backend and open `http://localho
 ## Project Structure
 
 ```text
-space-mission-control-center/
+space-missions-control-center/
 │
 ├── backend/
 │   ├── main.py              FastAPI app, lifespan wiring, background listeners
@@ -912,7 +916,8 @@ space-mission-control-center/
 │   │   ├── explainability_service/  comm_service/  sample_service/  hazard_service/
 │   │   └── metrics_service/  fleet_service/  replay_service/
 │   ├── alembic/             schema migrations
-│   ├── tests/
+│   ├── tests/               pytest suite (unit tests per subsystem + API integration)
+│   ├── .env.example         every setting with its default
 │   ├── pyproject.toml
 │   └── Dockerfile
 │
@@ -931,6 +936,8 @@ space-mission-control-center/
 │   │   ├── lib/             shared logic (telemetry replay, checkpoint labels, KPI definitions)
 │   │   ├── hooks/ store/ services/ types/
 │   └── package.json
+│
+├── docs/                    architecture, API workflows, planning, autonomy, digital twin, communications, development
 │
 ├── infra/
 │   └── docker-compose.yml
@@ -959,11 +966,12 @@ The repository exposes common development tasks through `make`.
 | `make dev` | Start backend and frontend |
 | `make dev-backend` | Start FastAPI with hot reload |
 | `make dev-frontend` | Start the Vite development server |
+| `make stop` / `make restart` | Stop the dev servers / stop and start them again |
 | `make test` | Run backend tests |
 | `make test-unit` | Run unit tests |
 | `make test-api` | Run API integration tests |
-| `make lint` | Run Ruff |
-| `make build` | Build the frontend |
+| `make lint` | Run Ruff on the backend (optional dev tool) |
+| `make build` | Type-check and build the frontend |
 | `make docker-up-d` | Start the Docker stack |
 | `make docker-down` | Stop the Docker stack |
 | `make migrate` | Apply Alembic migrations |
@@ -975,7 +983,7 @@ Run:
 make help
 ```
 
-for the complete command reference.
+for the complete command reference, or see [Development → Make Targets](docs/development.md#make-targets).
 
 ---
 
@@ -1011,13 +1019,9 @@ The tests cover areas such as:
 - resource-aware scheduling (sols, rests, deferral and refusal);
 - the multi-mission fleet overview;
 - mission replay checkpoints, what-if branches and comparison;
-- API behavior.
+- API behavior (integration tests in `tests/test_mission_api.py`).
 
-Linting is available with:
-
-```bash
-make lint
-```
+Tests run against a throwaway SQLite file, so your development database is never touched.
 
 ---
 
@@ -1027,7 +1031,23 @@ The backend exposes several types of interfaces.
 
 ### REST
 
-Mission creation, planning, simulation control, rover state, anomalies, communications, and related operations are exposed through versioned FastAPI endpoints. V6 adds `POST /api/v1/simulation/rovers/{rover_id}/target` (send a rover to a ground-selected cell, gated by the uplink window). V5 adds mission replay (`/api/v1/replay`: checkpoints, branches, compare), the fleet overview (`GET /api/v1/fleet/overview`), resource budgets (uplink-gated `PATCH /api/v1/simulation/rovers/{rover_id}/resource-budget`), operations metrics (`GET /api/v1/metrics/missions` and `/metrics/missions/{mission_id}`), instrument health (`GET /api/v1/simulation/rovers/{rover_id}/instruments`, uplink-gated `POST …/instruments/{kind}/maintain`), the shared hazard map at `GET`/`DELETE /api/v1/hazards/mission/{mission_id}`, `PATCH /api/v1/simulation/rovers/{rover_id}/deviation-budget` (uplink-gated) for opportunistic science, and the sample registry under `/api/v1/samples` — list and summary per mission, `POST /samples/{id}/analyse` (uplink-gated) and `POST /samples/{id}/archive`; see [API Workflows](docs/api-workflows.md).
+Everything is exposed through versioned FastAPI endpoints under `/api/v1`, grouped by service:
+
+| Prefix | Covers |
+|---|---|
+| `/missions` | Mission CRUD, start and complete, environment |
+| `/planning` | A* / RL plans, manual waypoints, multi-agent coordination, science heatmap |
+| `/simulation` | Rovers, plan execution, autonomy and AEGIS proposals, ground targets, deviation and resource budgets, instruments |
+| `/telemetry` | Event history, the live WebSocket, anomalies and their resolution |
+| `/explain` | Structured explanations and Claude streaming |
+| `/comm` | Uplink-window status and queued commands |
+| `/samples` | Sample registry, onboard analysis, archiving |
+| `/hazards` | The shared hazard map |
+| `/metrics` | Operations KPIs |
+| `/fleet` | The multi-mission overview |
+| `/replay` | Checkpoints, what-if branches and comparisons |
+
+Ground-control actions are gated by the uplink window and return either the result or the queued command. See [API Workflows](docs/api-workflows.md) for runnable examples and the full endpoint table.
 
 Run the backend and open:
 
@@ -1053,17 +1073,17 @@ This separation keeps operational APIs, high-frequency telemetry, and streamed n
 
 The default development architecture supports lightweight local execution, while the Docker stack adds production-like infrastructure.
 
-### PostgreSQL
+### SQLite and PostgreSQL
 
-PostgreSQL is used for persistent mission-control data through SQLAlchemy's asynchronous interfaces.
+Mission-control data is persisted through SQLAlchemy's asynchronous interfaces: SQLite by default for local development, PostgreSQL in the Docker stack or whenever `DATABASE_URL` points at one.
 
-Alembic manages schema migrations.
+Alembic manages schema migrations (`make migrate`).
 
 ### Redis Streams
 
-Redis provides the production-like event-streaming implementation.
+Redis provides the production-like event-streaming implementation (`USE_REDIS=true`).
 
-The event bus is abstracted so that the application can use an in-memory implementation during simpler local runs and Redis Streams when configured.
+The event bus is abstracted so that the application uses an in-memory implementation by default and Redis Streams when configured, falling back to in-memory if Redis is unreachable.
 
 This keeps domain logic separated from the concrete event-transport mechanism.
 
@@ -1156,6 +1176,8 @@ Possible extensions include:
 - ROS 2 or robotics-simulator integration;
 - integration with higher-fidelity planetary simulation environments.
 
+Smaller, concrete items are tracked in [Development → Not yet built](docs/development.md#not-yet-built).
+
 ---
 
 ## License
@@ -1168,7 +1190,7 @@ See [LICENSE](LICENSE) for details.
 
 ## Author and AI-assisted tools
 
-This project was designed and implemented by **Antonio de Castro**, with AI-assisted development using Claude Code (model Sonnet4.6 / Sonnet5).
+This project was designed and implemented by **Antonio de Castro**, with AI-assisted development using Claude Code (model Sonnet4.6 / Sonnet5 / Opus 5.5).
 
 ---
 

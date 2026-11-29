@@ -67,11 +67,10 @@ A background flusher delivers queued actions when a communication window opens.
 
 Examples of gated actions include:
 
-- manual anomaly resolution;
-- changing rover autonomy level;
-- approving an AEGIS proposal;
-- rejecting an AEGIS proposal;
-- sending a rover to a ground-selected target (`POST /api/v1/simulation/rovers/{rover_id}/target`, kind `ground_target`), as used by **Send to target** in the 3D view.
+- resolving an anomaly (`PATCH /api/v1/telemetry/anomalies/{anomaly_id}/resolve`, kind `resolve_anomaly`) or dismissing all of a mission's anomalies (`POST /api/v1/telemetry/anomalies/{mission_id}/dismiss-all`);
+- changing a rover's autonomy level (kind `set_autonomy`);
+- approving or rejecting an AEGIS proposal (kinds `aegis_approve`, `aegis_reject`);
+- sending a rover to a ground-selected target (`POST /api/v1/simulation/rovers/{rover_id}/target`, kind `ground_target`), as used by **Send to target** in the 3D view;
 - commanding an onboard sample analysis (`POST /api/v1/samples/{sample_id}/analyse`, kind `analyse_sample`), as used by **Analyse sample** in the Samples tab;
 - changing a rover's opportunistic-science deviation budget (`PATCH /api/v1/simulation/rovers/{rover_id}/deviation-budget`, kind `set_deviation_budget`);
 - changing a rover's resource budget, meaning drive steps per sol and battery reserve (`PATCH /api/v1/simulation/rovers/{rover_id}/resource-budget`, kind `set_resource_budget`);
@@ -81,7 +80,7 @@ Ground targets are validated when submitted (mission active, rover idle, cell in
 
 Sample analyses are validated when submitted (sample still `collected`, not already requested, rover not in safe mode / stuck / error / comm loss, enough battery; otherwise `409`). Once delivered, the analysis waits onboard until the rover is parked, so a command uplinked while the rover is still driving runs at the end of its route. Archiving a sample is a ground-side registry action and is not gated.
 
-These actions use a consistent delivered/queued response concept.
+Every gated endpoint returns an `UplinkResult`: `{"delivered": true, "result": …}` when the window was open and the action ran, or `{"delivered": false, "uplink": {…}}` with the queued command. Queuing publishes `comm.uplink_queued`; delivery publishes `comm.uplink_delivered`.
 
 ## What Is Not Gated
 
@@ -109,7 +108,7 @@ The project also exposes:
 COMM_DELAY_SECONDS=2.5
 ```
 
-This represents a configurable simulated one-way delay within the educational simulation.
+This represents a configurable simulated one-way delay. The executor waits at most 0.1 s of it per command, so missions stay responsive; the communication windows are what model the operational effect of distance.
 
 The window model and delay model are abstractions designed to make delayed supervision visible in the software architecture; they are not intended as a precise orbital communications simulator.
 
@@ -137,4 +136,4 @@ curl -s $BASE/comm/status | python3 -m json.tool
 curl -s $BASE/comm/$MISSION_ID/queue | python3 -m json.tool
 ```
 
-See [API Workflows](api-workflows.md) for a complete V4 example.
+See [API Workflows](api-workflows.md) for more examples.

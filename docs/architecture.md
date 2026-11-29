@@ -27,7 +27,7 @@ Enceladus Mission Control Center is a full-stack autonomous mission-control simu
 └──────────────────────┬──────────────────────────┬────────────────────┘
                        │                          │
                        ▼                          ▼
-                  Redis Streams              PostgreSQL
+            Redis Streams (optional)   SQLite (dev) / PostgreSQL
 ```
 
 ## Domain Models
@@ -39,11 +39,11 @@ Enceladus Mission Control Center is a full-stack autonomous mission-control simu
 | `Rover` | Digital twin: position, battery, state, path history, autonomy level, deviation budget, detour and hazard-reroute counts, science instruments, resource budget and sol state |
 | `Plan` | Ordered command sequence produced by a planner, with metadata (coordinator, hazard avoidance) |
 | `PlanStep` | Command plus battery estimate and rationale |
-| `Command` | Typed action such as MOVE, COLLECT_SAMPLE, WAIT, CHARGE, ABORT |
+| `Command` | Typed action: `MOVE`, `COLLECT_SAMPLE`, `TRANSMIT`, `WAIT`, `CHARGE` or `ABORT` |
 | `TelemetryEvent` | Timestamped rover/mission event |
 | `Anomaly` | Detected failure with type, severity, and recovery information |
-| `Environment` | Grid world containing terrain, hazards, geysers, temperature, and pressure |
-| `Grid` / `Cell` | Terrain representation with movement cost, elevation, reveal state, and science value |
+| `Environment` | Grid world with terrain, geysers, temperature and pressure, plus the simulation tick and day/night state |
+| `Grid` / `Cell` | Terrain representation with movement cost, elevation, geyser state, reveal state and science value; the mission's hazard penalties are attached to the grid at planning time |
 | `UplinkCommand` | Ground command queued until an uplink window opens |
 | `Sample` | Registered sample: catalogue code, rover, site, terrain, vent distance, sim tick, lifecycle state, analysis and chain of custody |
 | `SampleAnalysis` | Onboard instrument results (water ice, salinity, silica, organics, phosphate, H₂, pH), significance 0–10 and habitability flags |
@@ -145,8 +145,7 @@ The frontend is built with React and TypeScript and uses:
 - WebSockets for telemetry;
 - SSE for streamed Claude explanations;
 - Recharts for telemetry visualization;
-- Three.js / React Three Fiber / Drei for 3D terrain.
-
+- Three.js / React Three Fiber / Drei for 3D terrain;
 - Lucide icons and self-hosted Inter / JetBrains Mono fonts (Fontsource).
 
 Major UI surfaces:
@@ -227,13 +226,12 @@ http://localhost:8000/docs
 Key API groups are:
 
 ```text
-/api/v1/missions
-/api/v1/planning
-/api/v1/simulation
-/api/v1/telemetry
-/api/v1/explain
-/api/v1/comm
-/api/v1/samples
+/api/v1/missions      /api/v1/comm
+/api/v1/planning      /api/v1/samples
+/api/v1/simulation    /api/v1/hazards
+/api/v1/telemetry     /api/v1/metrics
+/api/v1/explain       /api/v1/fleet
+                      /api/v1/replay
 ```
 
 See [API Workflows](api-workflows.md) for complete runnable examples.

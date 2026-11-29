@@ -2,7 +2,7 @@
 
 [← Back to README](../README.md)
 
-This document preserves the complete manual API workflows for exercising the mission-control backend. For interactive endpoint discovery, run the backend and open `http://localhost:8000/docs`.
+Runnable `curl` workflows for exercising the mission-control backend, grouped by the version that introduced each feature. Later sections reuse the `BASE`, `MISSION_ID`, `ROVER_ID` and `PLAN_ID` variables set in the first one. For interactive endpoint discovery, run the backend and open `http://localhost:8000/docs`.
 
 ## V1 — Single-Rover Mission
 
@@ -69,12 +69,13 @@ Create and start a mission as above, then spawn at least two rovers.
 ```bash
 BASE=http://localhost:8000/api/v1
 
-curl -s -X POST $BASE/simulation/rovers -H "Content-Type: application/json" -d "{
-  \"mission_id\": \"$MISSION_ID\",
-  \"name\": \"Enc-Rover-Beta\",
-  \"start_x\": 0,
-  \"start_y\": 0
-}"
+spawn() {
+  curl -s -X POST $BASE/simulation/rovers -H "Content-Type: application/json" \
+    -d "{\"mission_id\": \"$MISSION_ID\", \"name\": \"$1\", \"start_x\": 0, \"start_y\": 0}" \
+    | python3 -c "import sys,json; print(json.load(sys.stdin)['id'])"
+}
+ROVER_ID_1=$(spawn Enc-Rover-Beta)
+ROVER_ID_2=$(spawn Enc-Rover-Gamma)
 ```
 
 ### RL planning for one rover
@@ -89,20 +90,23 @@ curl -s -X POST $BASE/planning/auto -H "Content-Type: application/json" -d "{
 
 ### Multi-agent coordination
 
+The coordinator returns one plan per rover. Set `"optimize_science": true` to assign objectives by science ROI instead of travel cost.
+
 ```bash
-curl -s -X POST $BASE/planning/multi-agent -H "Content-Type: application/json" -d "{
+PLAN_IDS=$(curl -s -X POST $BASE/planning/multi-agent -H "Content-Type: application/json" -d "{
   \"mission_id\": \"$MISSION_ID\",
-  \"rover_ids\": [\"$ROVER_ID_1\", \"$ROVER_ID_2\"]
-}" | python3 -m json.tool
+  \"rover_ids\": [\"$ROVER_ID_1\", \"$ROVER_ID_2\"],
+  \"optimize_science\": false
+}" | python3 -c "import sys,json; print(' '.join(p['id'] for p in json.load(sys.stdin)))")
 ```
 
-Execute each returned rover plan separately:
+Execute each rover plan; they run concurrently:
 
 ```bash
-curl -s -X POST $BASE/simulation/run -H "Content-Type: application/json" -d "{
-  \"mission_id\": \"$MISSION_ID\",
-  \"plan_id\": \"$PLAN_ID\"
-}"
+for PLAN_ID in $PLAN_IDS; do
+  curl -s -X POST $BASE/simulation/run -H "Content-Type: application/json" \
+    -d "{\"mission_id\": \"$MISSION_ID\", \"plan_id\": \"$PLAN_ID\"}"
+done
 ```
 
 ### Claude explanation
@@ -140,13 +144,23 @@ Fault Protection and terrain events are background/probabilistic behaviors rathe
 watch -n 2 "curl -s $BASE/telemetry/anomalies/$MISSION_ID | python3 -m json.tool"
 ```
 
-The telemetry UI/event stream may contain events such as:
+FPS decisions and terrain changes are stored as `mission_event` telemetry, with the bus event in the payload (`fps.rule_triggered`, `fps.safe_mode_entered`, `terrain.geyser_eruption`, `terrain.geyser_dormancy`, `terrain.ice_fracture`, `terrain.frost_cycle_start`, `terrain.frost_cycle_end`):
 
-```text
-FPS_RULE_TRIGGERED
-GEYSER_ERUPTION
-ICE_FRACTURE
-FROST_CYCLE_START
+```bash
+curl -s "$BASE/telemetry/events/$MISSION_ID?types=mission_event&limit=50" | python3 -m json.tool
+```
+
+### Resolve anomalies
+
+Resolution is uplink-gated. It restores a stuck, comm-lost or safe-mode rover to idle (a `low_battery` resolution also recharges it).
+
+```bash
+ANOMALY_ID=$(curl -s $BASE/telemetry/anomalies/$MISSION_ID | python3 -c "import sys,json; print(json.load(sys.stdin)[0]['id'])")
+curl -s -X PATCH $BASE/telemetry/anomalies/$ANOMALY_ID/resolve \
+  -H "Content-Type: application/json" -d '{"resolution": "ignored"}' | python3 -m json.tool
+
+# Dismiss every pending anomaly of the mission
+curl -s -X POST $BASE/telemetry/anomalies/$MISSION_ID/dismiss-all | python3 -m json.tool
 ```
 
 ### Science-value heatmap
@@ -165,11 +179,14 @@ curl -s -X PATCH $BASE/simulation/rovers/$ROVER_ID/autonomy \
   -d '{"level": "fully_autonomous"}' | python3 -m json.tool
 ```
 
-Supported conceptual levels are:
+Supported levels are `supervised`, `semi_autonomous` and `fully_autonomous`.
 
-- `supervised`
-- `semi_autonomous`
-- `fully_autonomous`
+A supervised rover that runs out of objectives proposes an AEGIS target and waits:
+
+```bash
+curl -s $BASE/simulation/rovers/$ROVER_ID/aegis-proposal | python3 -m json.tool
+curl -s -X POST $BASE/simulation/rovers/$ROVER_ID/aegis-proposal/approve | python3 -m json.tool   # or /reject
+```
 
 ### Send a rover to a ground-selected target
 
@@ -182,6 +199,13 @@ curl -s -X POST $BASE/simulation/rovers/$ROVER_ID/target \
 ```
 
 The response is an `UplinkResult`: `delivered: true` when the route started now, or `delivered: false` with the queued `ground_target` uplink.
+
+### Inspect communication status and queued uplinks
+
+```bash
+curl -s $BASE/comm/status | python3 -m json.tool
+curl -s $BASE/comm/$MISSION_ID/queue | python3 -m json.tool
+```
 
 ## V5 — Sample Chain of Custody
 
@@ -266,37 +290,16 @@ curl -s -X POST $BASE/simulation/rovers/$ROVER_ID/instruments/spectrometer/maint
 curl -N $BASE/explain/llm/instruments/$ROVER_ID
 ```
 
-## V5 — Mission Replay & What-If
+## V5 — Operations Metrics
 
 ```bash
-# Checkpoints (automatic at plan start, sol end and completion; or save one now)
-curl -s $BASE/replay/missions/$MISSION_ID/checkpoints | python3 -m json.tool
-curl -s -X POST $BASE/replay/missions/$MISSION_ID/checkpoints -H "Content-Type: application/json" -d '{"label": "Before the ridge"}'
+# KPIs for every mission (as shown on the Dashboard)
+curl -s $BASE/metrics/missions | python3 -m json.tool
 
-# Branch from a checkpoint with a different strategy and budget, and run it
-BRANCH=$(curl -s -X POST $BASE/replay/checkpoints/$CHECKPOINT_ID/branch -H "Content-Type: application/json" \
-  -d '{"strategy": "multi_agent_science", "max_steps_per_sol": 15, "deviation_budget": 0}' \
-  | python3 -c "import json,sys; print(json.load(sys.stdin)['mission']['id'])")
-
-# Branches of a mission, and a side-by-side comparison
-curl -s $BASE/replay/missions/$MISSION_ID/branches | python3 -m json.tool
-curl -s "$BASE/replay/compare?a=$MISSION_ID&b=$BRANCH" \
-  | python3 -c "import json,sys; [print(k['label'], k['a'], '->', k['b'], k['better']) for k in json.load(sys.stdin)['kpis']]"
+# One mission with a per-rover breakdown
+curl -s $BASE/metrics/missions/$MISSION_ID \
+  | python3 -c "import json,sys; d=json.load(sys.stdin); print({k: d[k] for k in ('science_return_rate','plan_adherence_pct','uptime_pct','coverage_pct')})"
 ```
-
-## V5 — Multi-Mission Fleet View
-
-```bash
-# Every active mission at once: summary, compact maps with live rovers, alert roll-up
-curl -s $BASE/fleet/overview | python3 -c "
-import json, sys
-d = json.load(sys.stdin)
-print(d['summary'])
-for a in d['alerts'][:5]:
-    print(a['severity'], a['type'], a['mission_name'], a['rover_name'])"
-```
-
-Each mission's `terrain` is a list of rows of one-letter codes: `F` flat, `R` rocky, `I` ice, `C` crater, `G` active geyser, `D` dormant geyser and `X` crevasse. A lower-case code means the cell is still under fog of war.
 
 ## V5 — Resource-Aware Scheduling
 
@@ -315,54 +318,81 @@ curl -s "$BASE/telemetry/events/$MISSION_ID?limit=2000" \
   | python3 -c "import json,sys; [print(e['payload']) for e in json.load(sys.stdin) if e['type']=='sol_event']"
 ```
 
-## V5 — Operations Metrics
+## V5 — Multi-Mission Fleet View
 
 ```bash
-# KPIs for every mission (as shown on the Dashboard)
-curl -s $BASE/metrics/missions | python3 -m json.tool
-
-# One mission with a per-rover breakdown
-curl -s $BASE/metrics/missions/$MISSION_ID \
-  | python3 -c "import json,sys; d=json.load(sys.stdin); print({k: d[k] for k in ('science_return_rate','plan_adherence_pct','uptime_pct','coverage_pct')})"
+# Every active mission at once: summary, compact maps with live rovers, alert roll-up
+curl -s $BASE/fleet/overview | python3 -c "
+import json, sys
+d = json.load(sys.stdin)
+print(d['summary'])
+for a in d['alerts'][:5]:
+    print(a['severity'], a['type'], a['mission_name'], a['rover_name'])"
 ```
 
-### Inspect communication status and queued uplinks
+Each mission's `terrain` is a list of rows of one-letter codes: `F` flat, `R` rocky, `I` ice, `C` crater, `G` active geyser, `D` dormant geyser and `X` crevasse. A lower-case code means the cell is still under fog of war.
+
+## V5 — Mission Replay & What-If
 
 ```bash
-curl -s $BASE/comm/status | python3 -m json.tool
-curl -s $BASE/comm/$MISSION_ID/queue | python3 -m json.tool
+# Checkpoints (automatic at plan start, sol end and completion; or save one now)
+curl -s $BASE/replay/missions/$MISSION_ID/checkpoints | python3 -m json.tool
+CHECKPOINT_ID=$(curl -s -X POST $BASE/replay/missions/$MISSION_ID/checkpoints -H "Content-Type: application/json" \
+  -d '{"label": "Before the ridge"}' | python3 -c "import json,sys; print(json.load(sys.stdin)['id'])")
+
+# Branch from a checkpoint with a different strategy and budget, and run it
+# strategy: multi_agent | multi_agent_science | astar | rl
+BRANCH=$(curl -s -X POST $BASE/replay/checkpoints/$CHECKPOINT_ID/branch -H "Content-Type: application/json" \
+  -d '{"strategy": "multi_agent_science", "max_steps_per_sol": 15, "deviation_budget": 0}' \
+  | python3 -c "import json,sys; print(json.load(sys.stdin)['mission']['id'])")
+
+# Branches of a mission, and a side-by-side comparison
+curl -s $BASE/replay/missions/$MISSION_ID/branches | python3 -m json.tool
+curl -s "$BASE/replay/compare?a=$MISSION_ID&b=$BRANCH" \
+  | python3 -c "import json,sys; [print(k['label'], k['a'], '->', k['b'], k['better']) for k in json.load(sys.stdin)['kpis']]"
 ```
 
 ## Important API Groups
 
 | Method / group | Purpose |
 |---|---|
-| `/api/v1/missions` | Mission CRUD and lifecycle |
-| `/api/v1/planning/auto` | A* or RL plan generation |
-| `/api/v1/planning/manual` | Manual plan creation |
-| `/api/v1/planning/multi-agent` | Multi-rover objective distribution and planning |
+| `/api/v1/missions` | Mission CRUD; `POST …/{id}/start` and `…/complete`; `GET …/{id}/environment` |
+| `/api/v1/planning/auto` | A* or RL plan for one rover |
+| `/api/v1/planning/manual` | Plan through given waypoints |
+| `/api/v1/planning/multi-agent` | Distribute objectives across rovers and plan each (`optimize_science` for science ROI) |
+| `/api/v1/planning/mission/{mission_id}` | A mission's current plan (`/all` for every plan) |
 | `/api/v1/planning/environments/{id}/science-heatmap` | Science-value map |
-| `/api/v1/simulation/rovers` | Rover creation and state |
-| `/api/v1/simulation/run` | Plan execution |
-| `/api/v1/telemetry` | Events and anomalies |
-| `/api/v1/explain` | Structured and Claude-powered explanations |
+| `/api/v1/simulation/rovers` | Spawn and list rovers; `GET …/{rover_id}` for one |
+| `/api/v1/simulation/run` | Execute a plan |
+| `/api/v1/simulation/{mission_id}/status` · `/stop` | Execution status; stop every rover of the mission |
+| `/api/v1/simulation/rovers/{rover_id}/autonomy` | Set the autonomy level (uplink-gated) |
+| `/api/v1/simulation/rovers/{rover_id}/aegis-proposal` | Supervised AEGIS proposal; `/approve` and `/reject` (uplink-gated) |
+| `/api/v1/simulation/rovers/{rover_id}/target` | Send a rover to a ground-selected cell (uplink-gated) |
+| `/api/v1/simulation/rovers/{rover_id}/deviation-budget` | Set the opportunistic-science deviation budget (uplink-gated) |
+| `/api/v1/simulation/rovers/{rover_id}/resource-budget` | Set drive steps per sol and battery reserve (uplink-gated) |
+| `/api/v1/simulation/rovers/{rover_id}/instruments` | Instrument health and maintenance recommendations |
+| `/api/v1/simulation/rovers/{rover_id}/instruments/{kind}/maintain` | Recalibrate an instrument (uplink-gated) |
+| `/api/v1/telemetry/events/{mission_id}` | Telemetry history (`limit`, `types=` filter) |
+| `/api/v1/telemetry/ws/{mission_id}` | Live telemetry WebSocket |
+| `/api/v1/telemetry/anomalies` | All anomalies; `/{mission_id}` for one mission |
+| `/api/v1/telemetry/anomalies/{anomaly_id}/resolve` | Resolve an anomaly (uplink-gated) |
+| `/api/v1/telemetry/anomalies/{mission_id}/dismiss-all` | Dismiss every pending anomaly of a mission (uplink-gated) |
+| `/api/v1/explain/plan/{id}` · `/mission/{id}` · `/anomaly/{id}` | Structured explanations |
+| `/api/v1/explain/llm/{subject}/{id}` | Claude explanation over SSE (`plan`, `mission`, `anomaly`, `samples`, `instruments`) |
 | `/api/v1/comm/status` | Current uplink-window state |
 | `/api/v1/comm/{mission_id}/queue` | Pending uplinks |
 | `/api/v1/samples/mission/{mission_id}` | Sample registry for a mission (`/summary` for counts, flags and top samples) |
 | `/api/v1/samples/{sample_id}/analyse` | Command an onboard analysis (uplink-gated) |
 | `/api/v1/samples/{sample_id}/archive` | Archive an analysed sample |
-| `/api/v1/simulation/rovers/{rover_id}/deviation-budget` | Set the opportunistic-science deviation budget (uplink-gated) |
 | `/api/v1/hazards/mission/{mission_id}` | `GET` the shared hazard map; `DELETE` clears it |
-| `/api/v1/simulation/rovers/{rover_id}/resource-budget` | Set drive steps per sol and battery reserve (uplink-gated) |
+| `/api/v1/metrics/missions` | Operations KPIs for every mission (`/{mission_id}` for one, with per-rover breakdown) |
+| `/api/v1/fleet/overview` | Every active mission's map, rovers and alerts, plus a fleet summary |
 | `/api/v1/replay/missions/{mission_id}/checkpoints` | List or save mission checkpoints |
 | `/api/v1/replay/checkpoints/{checkpoint_id}/branch` | Branch a what-if mission from a checkpoint and run it |
 | `/api/v1/replay/missions/{mission_id}/branches` | What-if branches of a mission |
 | `/api/v1/replay/compare` | Compare two missions (`?a=…&b=…`) |
-| `/api/v1/fleet/overview` | Every active mission's map, rovers and alerts, plus a fleet summary |
-| `/api/v1/metrics/missions` | Operations KPIs for every mission (`/{mission_id}` for one, with per-rover breakdown) |
-| `/api/v1/simulation/rovers/{rover_id}/instruments` | Instrument health and maintenance recommendations |
-| `/api/v1/simulation/rovers/{rover_id}/instruments/{kind}/maintain` | Recalibrate an instrument (uplink-gated) |
+| `/health` | Liveness check |
 
-Ground-control operations such as anomaly resolution, autonomy-level changes, AEGIS proposal approval/rejection, ground-selected targets, sample analyses, deviation-budget and resource-budget changes and instrument recalibrations can be gated by the communication window. When closed, the action is queued and delivered when the next window opens.
+Ground-control operations such as anomaly resolution, autonomy-level changes, AEGIS proposal approval/rejection, ground-selected targets, sample analyses, deviation-budget and resource-budget changes and instrument recalibrations are gated by the communication window. When it is closed, the action is queued and delivered when the next window opens.
 
 For the authoritative endpoint schemas and current request/response models, use the generated OpenAPI documentation.

@@ -69,7 +69,7 @@ class Settings(BaseSettings):
     # Fault Protection System (V4)
     fps_wheel_stuck_retry_limit: int = 2   # retries before attempting reverse
     fps_comm_loss_retry_limit: int = 2     # wait cycles before safe mode on comm loss
-    fps_safe_mode_battery_pct: float = 10.0  # force safe mode when battery drops this low
+    fps_safe_mode_battery_pct: float = 15.0  # below this battery % a low_battery anomaly forces safe mode
 
     # Dynamic Terrain Events (V4)
     terrain_geyser_cycle_ticks: int = 15         # steps between geyser eruption/dormancy evaluations
@@ -79,7 +79,7 @@ class Settings(BaseSettings):
     terrain_frost_cost_factor: float = 1.4       # movement cost multiplier during night frost
 
     # AEGIS Autonomous Target Selection (V4)
-    aegis_max_auto_objectives: int = 10   # cap on self-generated objectives per mission run
+    aegis_max_auto_objectives: int = 10   # cap on self-generated objectives per rover (0 turns AEGIS off)
 
     # Communication Windows (V4)
     comm_slot_seconds: float = 60.0           # seconds between successive uplink window openings

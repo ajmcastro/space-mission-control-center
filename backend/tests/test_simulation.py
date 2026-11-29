@@ -5,6 +5,7 @@ from core.models.environment import Grid, Cell, TerrainType, Environment
 from core.models.command import Command, CommandType
 from services.simulation_service.anomaly_engine import AnomalyEngine
 from core.models.anomaly import AnomalyType
+from core.config import settings
 
 
 def flat_env(width: int = 5, height: int = 5) -> Environment:
@@ -75,7 +76,7 @@ class TestAnomalyEngine:
             geyser_hazard_prob=0.0,
         )
         rover = make_rover()
-        rover.battery = 100.0  # battery_pct = 10% → triggers LOW_BATTERY
+        rover.battery = rover.spec.max_battery * (settings.fps_safe_mode_battery_pct - 1) / 100
         env = flat_env()
         cmd = Command(mission_id="m1", rover_id=rover.id, type=CommandType.MOVE, target_x=1, target_y=0)
         anomaly = engine.check(rover, cmd, env)

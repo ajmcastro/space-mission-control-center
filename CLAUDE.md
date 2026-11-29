@@ -35,7 +35,7 @@ space-missions-control-center/
 | New planner type | `docs/development.md` / `docs/mission-planning.md` → Adding a Planner |
 | New telemetry / event type | `docs/digital-twin.md` → Telemetry table; `docs/architecture.md` → persisted events list |
 | Feature completed | `README.md` → Highlights, the Mission Control UI section and Key Capabilities; `docs/development.md` → Roadmap (`[ ]` → `[x]`) + Features Backlog "✅ Implemented"; CLAUDE.md current state |
-| New future work planned | `docs/development.md` → Roadmap + CLAUDE.md → Possible future work |
+| New future work planned | `docs/development.md` → Not yet built + CLAUDE.md → Possible future work |
 | Dev workflow changes | `README.md` → Quick Start; `docs/development.md` |
 | Visible UI change | Re-capture affected screenshots in `images/` (dark) and `images/light/` (light) at 1600×1000; use `?theme=light` and `?tab=<id>` URLs |
 
@@ -67,8 +67,10 @@ Do NOT use `pip install`, `pip freeze`, `pipenv`, or `poetry`.
 
 ```bash
 cd frontend && npm install <package>
-cd frontend && npm run dev | build | lint
+cd frontend && npm run dev | build   # build runs the strict TypeScript check
 ```
+
+`npm run lint` needs an ESLint flat config (`eslint.config.js`), which the frontend does not have yet.
 
 ---
 
@@ -150,7 +152,7 @@ await self._bus.publish(MissionEvent(
 ))
 ```
 
-The bus is `InMemoryEventBus` in V1. Do **not** hard-code Redis anywhere — use `settings.redis_url` and the abstraction in `core/events/`.
+The bus is `InMemoryEventBus` by default. Do **not** hard-code Redis anywhere — use `settings.redis_url` and the abstraction in `core/events/`.
 
 ---
 
@@ -167,12 +169,13 @@ The bus is `InMemoryEventBus` in V1. Do **not** hard-code Redis anywhere — use
 
 ---
 
-## V1 Constraints (do not violate without discussion)
+## Architecture Constraints (do not violate without discussion)
 
-- State lives **in-memory** (dicts, registries, ring buffers). No DB writes in V1.
-- The event bus is `InMemoryEventBus`. Swapping to Redis is a one-line change in `main.py`.
-- All services run in **one FastAPI process**. Do not split into microservices yet.
-- SQLite is the default `DATABASE_URL`. PostgreSQL is activated by env var.
+- All 11 services (mission, planning, simulation, telemetry, explainability, comm, samples, hazards, metrics, fleet, replay) run in **one FastAPI process**. Do not split into microservices.
+- Persistent state goes through the repositories in `core/repositories/` (SQLAlchemy async). SQLite is the default `DATABASE_URL`; PostgreSQL is activated by env var. Schema changes need an Alembic migration.
+- Short-lived runtime state (the uplink queue, AEGIS proposals, running plan loops, `SimulationService._live`) stays in memory by design.
+- The event bus abstraction must be preserved: `InMemoryEventBus` by default, `RedisStreamBus` with `USE_REDIS=true`, chosen in `main.py`'s lifespan.
+- Rover actions, telemetry and lifecycle events travel on the bus. Services are wired to each other in `main.py`'s lifespan (`wire`, `wire_hazards`) only where one must query another (hazard penalties, uplink counts, whether a rover is executing) or carry out a ground action (the uplink dispatcher, sample analysis holding a rover, replay branches re-planning and running). Keep new wiring to those cases and publish everything else as events.
 
 ---
 
@@ -189,11 +192,6 @@ All V1–V4 features are shipped. The system runs as a single FastAPI process wi
 - **Frontend shell** — navigation rail (Dashboard, Fleet view, Planner) + status bar (uplink countdown, DSN link, UTC clock), ⌘K command palette, `?` shortcuts overlay, toasts; dark / light / system themes from shared design tokens
 - **Frontend pages** — Dashboard (mission KPI strips, Operations metrics panel), Fleet view (`/fleet`), Mission Planner, Mission View, Compare outcomes (`/compare`)
 - **Frontend tabs** (mission workspace, `?tab=` in URL, keys `1`–`9`) — Map (hill-shaded 2D SVG, route lines, tracks, science and hazard overlays) · 3D (React Three Fiber heightfield scene with Saturn sky, plumes, fog of war, procedural rovers with rest phases and instrument lights, rover status panel, live detour / reroute marks, chase/mast cameras, send-to-target, 3D replay with sol lanes and checkpoints, Original-tracks layer for branches, quality presets) · Telemetry (filter by rover/type, paginated 50/page, up to 2 000 events) · Charts (per-rover stats + battery area chart) · Timeline (playback with uplink bands, sol lanes, detour markers, checkpoint flags, What-if panel) · Explain (step table + Claude SSE analysis side by side) · Anomalies (full history, sort + filter) · Samples (sample registry, analysis, custody log, Claude science brief) · Instruments (health, recalibration, fault log, recommendations, Claude maintenance brief); resizable side panel with rover cards (instrument meters, sol / budget / cache row), active anomalies and objectives
-
-### V1 constraints still in force
-- All services (now 11: mission, planning, simulation, telemetry, explainability, comm, samples, hazards, metrics, fleet, replay) run in **one FastAPI process**. Do not split into microservices without discussion.
-- SQLite is the default `DATABASE_URL`. PostgreSQL is activated by env var.
-- The event bus abstraction must be preserved — never call between services directly.
 
 ### V4 (complete)
 - **Fog of War** — `Cell.revealed` field; `Grid.reveal_around()` reveals cells in a Chebyshev radius; simulation service reveals cells on spawn and after every move; `CELLS_REVEALED` event published on the bus; frontend polls environment every 2s; 2D and 3D maps render fogged cells as uniform dark blocks; objectives visible as uncharted markers in fog; `FOG_OF_WAR=false` disables globally
@@ -225,6 +223,4 @@ Features Backlog items, in priority order. Full descriptions in `docs/developmen
 8. ~~Mission Replay & What-If Analysis (#12)~~ (done) — `core/models/checkpoint.py` (`Checkpoint`, `CheckpointReason`), `checkpoints` table + `CheckpointRepository` (list defers the large `state` column), `Mission.branch_of` / `branch_checkpoint_id` (Alembic `b8c2d3e4f5a6`); `services/replay_service/` (`ReplayService`: bus listeners on the mission and telemetry streams capture snapshots on `PLAN_EXECUTION_STARTED` / `SOL_ENDED` / `MISSION_COMPLETED`, shielded writes, cancel+await on shutdown; `branch()` clones state with fresh ids and re-plans via the wired planning service, then `simulation.run_plan`; `compare()` builds KPI deltas from `MetricsService` and maps via `fleet_service.encode_terrain`); mission delete removes checkpoints; frontend `components/WhatIfPanel.tsx` beside the Timeline (`.timeline-layout`), checkpoint flags in `TimelinePlayer`, `pages/Compare.tsx` at `/compare`, `hooks/useReplay.ts`, branch banner in `MissionHeader`, `what-if` badge on `MissionCard`. Also fixed while building it: FPS replans now keep `COLLECT_SAMPLE` at sample objectives (`fault_protection._replan_commands`), and plan loops re-read the mission before marking objectives (`SimulationService._refresh_mission` / `_mark_reached`) so concurrent rovers no longer overwrite each other's completions or report the mission complete twice — never save a plan loop's stale `Mission` copy without refreshing it first. FPS replans are scoped to the rover's own objectives (`SimulationService._replan_scope`, from `plan.metadata.assigned_objectives` plus AEGIS objectives the rover created; all objectives for uncoordinated plans), and `_replan_commands` returns `[]` (stop) rather than `None` (safe mode) when nothing is left in scope
 
 ### Possible future work
-- Trained neural policy for `RLPlanner` (swap `_value()` — no other changes needed).
-- Per-mission environment editing (add/remove terrain features via the UI).
-- Physics-based terrain simulation (momentum, wind, geyser pressure).
+The list lives in `docs/development.md` → Not yet built (FPS watchdog, anomaly-rate safe mode, uplink delivery estimates, explored-area heatmap, trained `RLPlanner` policy, per-mission environment editing, physics-based terrain). Add new items there.

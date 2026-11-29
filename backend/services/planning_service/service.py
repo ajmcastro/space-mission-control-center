@@ -18,8 +18,8 @@ log = structlog.get_logger(__name__)
 
 
 class PlannerInterface:
-    """Extension point — plug in RL or MAS planners here."""
-    async def plan(self, request: PlanRequest, grid: Grid) -> Plan:
+    """Contract for single-rover planners dispatched by PlanningService.create_plan."""
+    async def plan(self, request: PlanRequest, grid: Grid, objectives: list) -> Plan:
         raise NotImplementedError
 
 
