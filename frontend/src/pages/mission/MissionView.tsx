@@ -132,6 +132,11 @@ function MissionWorkspace({ missionId }: { missionId: string }) {
   );
   const pendingAnomalies = anomalies.filter(a => a.resolution === 'pending').length;
   const samplesAwaiting = samples.filter(x => x.state === 'collected').length;
+  const samplesHeld = useMemo(() => {
+    const m: Record<string, number> = {};
+    samples.forEach(x => { if (x.state !== 'archived') m[x.rover_id] = (m[x.rover_id] ?? 0) + 1; });
+    return m;
+  }, [samples]);
   const instrumentAlerts = rovers.reduce((n, r) => n + r.instruments.filter(i => i.status !== 'nominal').length, 0);
 
   // ── Actions ──────────────────────────────────────────────────────────────
@@ -284,6 +289,7 @@ function MissionWorkspace({ missionId }: { missionId: string }) {
               mission={mission}
               rovers={rovers}
               plansByRover={plansByRover}
+              samplesHeld={samplesHeld}
               anomalies={anomalies}
               selectedRoverId={selectedRoverId}
               onSelectRover={setSelectedRoverId}

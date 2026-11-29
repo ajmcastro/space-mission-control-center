@@ -29,6 +29,7 @@ _SYSTEM_PROMPT = (
     "Cover: planner strategy, key non-MOVE operations (sample collection, charging, waits), "
     "any opportunistic science deviations the rover made on its own and why, "
     "how the shared hazard map shaped the route and any hazard reroutes (which rover's anomaly it learned from), "
+    "how the plan splits into sols under the rover's resource budget (rest/charge phases, refused samples), "
     "battery budget risks, terrain or geyser hazards, objective completion status, and "
     "recommended next actions. Use bullet points for clarity. Be technically precise."
 )
@@ -96,6 +97,19 @@ class ExplainabilityService:
                 f"{d['extra_steps']} extra step(s), ~{d['battery_cost']} battery; rejoined at {tuple(d['rejoin'])}"
                 for d in deviations
             )
+        sol_plan = plan.metadata.get("sol_plan")
+        if sol_plan:
+            context += (
+                f"\nResource-aware sol forecast (budget {sol_plan['max_steps_per_sol']} drive steps per sol, "
+                f"{sol_plan['battery_reserve_pct']:.0f}% battery reserve, {sol_plan['samples_held']}/{sol_plan['sample_slots']} "
+                f"sample slots in use): {sol_plan['predicted_sols']} sol(s), {sol_plan['rests']} rest/charge phase(s), "
+                f"{sol_plan['refused_samples']} sample(s) refused for a full cache, ending at {sol_plan['end_battery_pct']}% battery.\n"
+                + "\n".join(
+                    f"  - sol {s['sol']}: steps {s['first_step']}-{s['last_step']}, {s['drive_steps']} drive steps, "
+                    f"~{s['battery_used']} battery" + (f", then rest ({s['rest_reason']})" if s['rest_reason'] else "")
+                    for s in sol_plan["sols"]
+                )
+            )
         reroutes = await self._hazard_reroutes(session, plan.mission_id, plan.rover_id)
         avoidance = plan.metadata.get("hazard_avoidance")
         if avoidance and avoidance.get("known_hazard_cells"):
@@ -125,6 +139,7 @@ class ExplainabilityService:
             "deviations": deviations,
             "hazard_avoidance": avoidance,
             "hazard_reroutes": reroutes,
+            "sol_plan": sol_plan,
             "llm_context": context,
         }
 

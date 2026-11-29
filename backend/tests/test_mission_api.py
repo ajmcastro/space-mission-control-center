@@ -394,3 +394,14 @@ class TestMetricsApi:
         r = await client.get("/api/v1/metrics/missions")
         assert r.status_code == 200 and any(m["mission_id"] == mission_id for m in r.json())
         assert (await client.get("/api/v1/metrics/missions/missing")).status_code == 404
+
+
+class TestResourceBudgetApi:
+    async def test_resource_budget_endpoint_queues_when_closed(self, client: AsyncClient, monkeypatch):
+        from core.config import settings
+        monkeypatch.setattr(settings, "comm_window_duration_seconds", 0.0)
+        r = await client.post("/api/v1/missions/", json={"name": "Resource API"})
+        rover = (await client.post("/api/v1/simulation/rovers", json={"mission_id": r.json()["id"], "name": "S"})).json()
+        assert rover["sol_state"]["sol"] == 1
+        r = await client.patch(f"/api/v1/simulation/rovers/{rover['id']}/resource-budget", json={"battery_reserve_pct": 25})
+        assert r.status_code == 200 and r.json()["uplink"]["kind"] == "set_resource_budget"

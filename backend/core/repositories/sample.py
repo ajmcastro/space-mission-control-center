@@ -80,5 +80,13 @@ class SampleRepository:
         )
         return int(result.scalar_one())
 
+    async def count_held(self, session: AsyncSession, rover_id: str) -> int:
+        """Samples still occupying a slot in the rover's cache (everything not yet archived)."""
+        result = await session.execute(
+            select(func.count()).select_from(SampleRow)
+            .where(SampleRow.rover_id == rover_id, SampleRow.state != SampleState.ARCHIVED.value)
+        )
+        return int(result.scalar_one())
+
     async def delete_for_mission(self, session: AsyncSession, mission_id: str) -> None:
         await session.execute(delete(SampleRow).where(SampleRow.mission_id == mission_id))

@@ -9,6 +9,7 @@ from .comm import UplinkKind, UplinkCommand
 from .sample import Sample, SampleState, SampleAnalysis, CustodyEntry
 from .hazard import HazardMark, HazardCell
 from .instrument import Instrument, InstrumentKind, InstrumentStatus
+from .resources import ResourceBudget, SolState
 
 __all__ = [
     "Mission", "MissionStatus", "Objective",
@@ -22,4 +23,5 @@ __all__ = [
     "Sample", "SampleState", "SampleAnalysis", "CustodyEntry",
     "HazardMark", "HazardCell",
     "Instrument", "InstrumentKind", "InstrumentStatus",
+    "ResourceBudget", "SolState",
 ]

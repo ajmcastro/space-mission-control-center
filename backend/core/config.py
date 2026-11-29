@@ -111,5 +111,12 @@ class Settings(BaseSettings):
     instrument_maintenance_restore: float = 35.0  # health a recalibration restores
     instrument_ceiling_loss: float = 5.0          # recoverable ceiling lost per recalibration
 
+    # Resource-Aware Scheduling (V5)
+    sol_max_steps: int = 20                       # default drive steps per sol before a rest/charge phase
+    sol_rest_seconds: float = 3.0                 # wall-clock length of a simulated rest phase
+    sol_recharge: float = 250.0                   # battery units an RTG rest phase restores
+    resource_battery_reserve_pct: float = 20.0    # default reserve no activity may dip below
+    resource_sample_slots: int = 6                # sealed-sample cache capacity per rover
+
 
 settings = Settings()

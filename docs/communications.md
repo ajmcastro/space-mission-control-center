@@ -74,6 +74,7 @@ Examples of gated actions include:
 - sending a rover to a ground-selected target (`POST /api/v1/simulation/rovers/{rover_id}/target`, kind `ground_target`), as used by **Send to target** in the 3D view.
 - commanding an onboard sample analysis (`POST /api/v1/samples/{sample_id}/analyse`, kind `analyse_sample`), as used by **Analyse sample** in the Samples tab;
 - changing a rover's opportunistic-science deviation budget (`PATCH /api/v1/simulation/rovers/{rover_id}/deviation-budget`, kind `set_deviation_budget`);
+- changing a rover's resource budget, meaning drive steps per sol and battery reserve (`PATCH /api/v1/simulation/rovers/{rover_id}/resource-budget`, kind `set_resource_budget`);
 - recalibrating a science instrument (`POST /api/v1/simulation/rovers/{rover_id}/instruments/{kind}/maintain`, kind `instrument_maintenance`), as used by **Recalibrate** in the Instruments tab. It is validated when submitted (rover parked, not disabled, enough battery; otherwise `409`) and again on delivery; if the rover is driving by then, the delivery result reports `maintained: false` with the reason.
 
 Ground targets are validated when submitted (mission active, rover idle, cell inside the grid and passable; otherwise `409`), then delivered through the gate. On delivery the backend plans an A* route, records a `Ground-selected target` objective on the mission and starts execution.

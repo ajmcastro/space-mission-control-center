@@ -7,7 +7,8 @@ from core.models.command import Command, CommandType
 from core.models.environment import Grid
 from core.events import EventBus, MissionEvent, EventType
 from core.config import settings
-from core.repositories import MissionRepository, EnvironmentRepository, PlanRepository, RoverRepository
+from core.repositories import MissionRepository, EnvironmentRepository, PlanRepository, RoverRepository, SampleRepository
+from services.simulation_service.scheduling import plan_sols
 from .astar import astar, path_battery_cost
 from .schemas import PlanRequest, WaypointRequest, MultiAgentPlanRequest
 from .rl_planner import RLPlanner
@@ -121,6 +122,7 @@ class PlanningService:
         self._environments = EnvironmentRepository()
         self._plans = PlanRepository()
         self._rovers = RoverRepository()
+        self._samples = SampleRepository()
         self._hazards = None  # HazardMapService, wired at startup
 
     def wire_hazards(self, hazards) -> None:  # type: ignore[no-untyped-def]
@@ -129,6 +131,13 @@ class PlanningService:
     async def _attach_hazards(self, session: AsyncSession, grid: Grid, mission_id: str) -> None:
         if self._hazards is not None:
             await self._hazards.attach(session, grid, mission_id)
+
+    async def _forecast_sols(self, session: AsyncSession, plan: Plan) -> None:
+        """Attach the resource-aware sol forecast for the plan's rover (V5)."""
+        rover = await self._rovers.get(session, plan.rover_id)
+        if rover and plan.steps:
+            held = await self._samples.count_held(session, rover.id)
+            plan.metadata["sol_plan"] = plan_sols(plan.steps, rover, held)
 
     async def create_plan(self, session: AsyncSession, request: PlanRequest) -> Plan | None:
         mission = await self._missions.get(session, request.mission_id)
@@ -141,6 +150,7 @@ class PlanningService:
         await self._attach_hazards(session, env.grid, mission.id)
         planner = self._rl if request.planner == PlannerType.RL else self._astar
         plan = await planner.plan(request, env.grid, mission.objectives)
+        await self._forecast_sols(session, plan)
         await self._plans.save(session, plan)
 
         mission.plan_id = plan.id
@@ -186,6 +196,7 @@ class PlanningService:
         )
 
         for plan in plans:
+            await self._forecast_sols(session, plan)
             await self._plans.save(session, plan)
             await self._bus.publish(MissionEvent(
                 type=EventType.PLAN_CREATED,

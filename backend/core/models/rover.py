@@ -4,6 +4,7 @@ from uuid import uuid4
 from pydantic import BaseModel, Field, computed_field
 
 from .instrument import Instrument, InstrumentKind, default_instruments
+from .resources import ResourceBudget, SolState
 
 
 class RoverState(str, Enum):
@@ -70,6 +71,10 @@ class Rover(BaseModel):
 
     # Instrument Health (V5)
     instruments: list[Instrument] = Field(default_factory=default_instruments)
+
+    # Resource-Aware Scheduling (V5)
+    budget: ResourceBudget = Field(default_factory=ResourceBudget)
+    sol_state: SolState = Field(default_factory=SolState)
 
     def instrument(self, kind: InstrumentKind) -> Instrument:
         for inst in self.instruments:

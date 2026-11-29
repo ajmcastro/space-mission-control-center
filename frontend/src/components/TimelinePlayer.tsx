@@ -1,6 +1,6 @@
 import { useState, useEffect, useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Play, Pause, SkipBack, SkipForward, StepBack, StepForward, History, SatelliteDish, GitBranch } from 'lucide-react';
+import { Play, Pause, SkipBack, SkipForward, StepBack, StepForward, History, SatelliteDish, GitBranch, Moon } from 'lucide-react';
 import { telemetryApi } from '@/services/api';
 import { useCommStatus } from '@/hooks/useComm';
 import { useHotkeys } from '@/hooks/useHotkeys';
@@ -39,6 +39,58 @@ function CommWindowBands({ events, slotSeconds, windowDurationSeconds, cursor }:
         <div key={i} style={{ flex: 1, background: open ? 'var(--c-ok)' : 'color-mix(in srgb, var(--c-warn) 30%, transparent)' }} />
       ))}
       <div style={{ position: 'absolute', top: 0, bottom: 0, left: `calc(${pos}% - 1px)`, width: 2, background: 'var(--text)' }} />
+    </div>
+  );
+}
+
+/** Sol number for a rover at a timestamp: 1 + the sols it had started by then. */
+function solAt(starts: string[], ts: string): number {
+  let n = 1;
+  for (const s of starts) if (s <= ts) n += 1;
+  return n;
+}
+
+interface SolRun { sol: number; from: number; to: number }
+
+/** One lane per rover: its sols across the replay, with a notch at every rest/charge phase. */
+function SolLanes({ events, solEvents, rovers, roverColors, cursor }: {
+  events: TelemetryEvent[]; solEvents: TelemetryEvent[]; rovers: Rover[]; roverColors: Record<string, string>; cursor: number;
+}) {
+  const lanes = useMemo(() => rovers.map(r => {
+    const starts = solEvents
+      .filter(e => e.rover_id === r.id && e.payload.event_type === 'sol.started')
+      .map(e => e.timestamp).sort();
+    const runs: SolRun[] = [];
+    events.forEach((e, i) => {
+      const sol = solAt(starts, e.timestamp);
+      const lastRun = runs[runs.length - 1];
+      if (lastRun && lastRun.sol === sol) lastRun.to = i;
+      else runs.push({ sol, from: i, to: i });
+    });
+    return { rover: r, runs, rests: starts.length };
+  }).filter(l => l.rests > 0), [events, solEvents, rovers]);
+
+  if (lanes.length === 0) return null;
+  const n = Math.max(1, events.length);
+  const pos = events.length > 1 ? (cursor / (events.length - 1)) * 100 : 0;
+  return (
+    <div className="sol-lanes" aria-label="Sols per rover">
+      {lanes.map(({ rover, runs, rests }) => (
+        <div key={rover.id} className="sol-lane" title={`${rover.name}: ${rests} rest/charge phase${rests === 1 ? '' : 's'}`}>
+          <span className="sol-lane-name" style={{ color: roverColors[rover.id] }}>{rover.name}</span>
+          <div className="sol-track">
+            {runs.map((run, i) => (
+              <div key={i} className="sol-run" data-odd={run.sol % 2 === 1 || undefined}
+                style={{ width: `${((run.to - run.from + 1) / n) * 100}%` }}
+                title={`Sol ${run.sol}`}>
+                {i > 0 && <span className="sol-rest" title={`Rest/charge phase before sol ${run.sol}`}><Moon size={8} /></span>}
+                <span className="sol-label">Sol {run.sol}</span>
+              </div>
+            ))}
+            <div className="sol-cursor" style={{ left: `calc(${pos}% - 1px)` }} />
+          </div>
+        </div>
+      ))}
     </div>
   );
 }
@@ -100,6 +152,7 @@ export function TimelinePlayer({ missionId, rovers, environment, targetCells = [
   const { data: commStatus } = useCommStatus();
 
   const events = useMemo(() => positionalEvents(rawEvents), [rawEvents]);
+  const solEvents = useMemo(() => rawEvents.filter(e => e.type === 'sol_event'), [rawEvents]);
   const detours = useMemo<Detour[]>(() => {
     const times = events.map(e => e.timestamp);
     return rawEvents
@@ -168,6 +221,12 @@ export function TimelinePlayer({ missionId, rovers, environment, targetCells = [
         <Stat label="Position" value={current ? `${current.x}, ${current.y}` : '—'} />
         <Stat label="Battery" value={current?.battery_pct != null
           ? <span style={{ color: toneVar(batteryTone(current.battery_pct)) }}>{current.battery_pct.toFixed(1)}%</span> : '—'} />
+        {current && solEvents.length > 0 && (
+          <Stat label="Sol" value={<span style={{ display: 'inline-flex', gap: 5, alignItems: 'center', color: 'var(--c-violet)' }}><Moon size={13} />{solAt(
+            solEvents.filter(e => e.rover_id === current.rover_id && e.payload.event_type === 'sol.started').map(e => e.timestamp),
+            current.timestamp,
+          )}</span>} />
+        )}
         {open !== null && (
           <Stat label="Uplink" value={<span style={{ display: 'inline-flex', gap: 5, alignItems: 'center', color: open ? 'var(--c-ok)' : 'var(--c-warn)' }}><SatelliteDish size={13} />{open ? 'Open' : 'Closed'}</span>} />
         )}
@@ -202,6 +261,7 @@ export function TimelinePlayer({ missionId, rovers, environment, targetCells = [
           <CommWindowBands events={events} cursor={cIdx}
             slotSeconds={commStatus.slot_seconds} windowDurationSeconds={commStatus.window_duration_seconds} />
         )}
+        <SolLanes events={events} solEvents={solEvents} rovers={rovers} roverColors={roverColors} cursor={cIdx} />
         <DetourMarkers detours={detours} last={last} cursor={cIdx} roverColors={roverColors}
           onJump={s => { setPlaying(false); setStepIdx(s); }} />
       </div>

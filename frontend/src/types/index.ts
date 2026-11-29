@@ -82,6 +82,8 @@ export interface Rover {
   opportunistic_detours: number;
   hazard_reroutes: number;
   instruments: Instrument[];
+  budget: ResourceBudget;
+  sol_state: SolState;
 }
 
 export type TerrainType = 'flat' | 'rocky' | 'ice' | 'crater' | 'geyser' | 'crevasse';
@@ -184,7 +186,7 @@ export interface TelemetryEvent {
 
 export type UplinkKind =
   | 'resolve_anomaly' | 'set_autonomy' | 'aegis_approve' | 'aegis_reject' | 'ground_target' | 'analyse_sample' | 'set_deviation_budget'
-  | 'instrument_maintenance';
+  | 'instrument_maintenance' | 'set_resource_budget';
 
 export interface UplinkCommand {
   id: string;
@@ -436,4 +438,41 @@ export interface MissionMetrics {
   anomalies: number;
   mttr_seconds: number | null;
   rovers: RoverMetrics[];
+}
+
+// ─── Resource-Aware Scheduling (V5) ──────────────────────────────────────────
+
+export interface ResourceBudget {
+  sample_slots: number;
+  max_steps_per_sol: number;
+  battery_reserve_pct: number;
+}
+
+export interface SolState {
+  sol: number;
+  steps_this_sol: number;
+  rests: number;
+  deferrals: number;
+  refusals: number;
+}
+
+export interface SolForecastEntry {
+  sol: number;
+  first_step: number;
+  last_step: number;
+  drive_steps: number;
+  battery_used: number;
+  rest_reason: string | null;
+}
+
+export interface SolPlan {
+  sols: SolForecastEntry[];
+  predicted_sols: number;
+  rests: number;
+  refused_samples: number;
+  end_battery_pct: number;
+  max_steps_per_sol: number;
+  battery_reserve_pct: number;
+  sample_slots: number;
+  samples_held: number;
 }

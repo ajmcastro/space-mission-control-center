@@ -58,6 +58,7 @@ interface Props {
   mission: Mission;
   rovers: Rover[];
   plansByRover: Record<string, Plan>;
+  samplesHeld?: Record<string, number>;
   anomalies: Anomaly[];
   selectedRoverId: string | null;
   onSelectRover: (id: string) => void;
@@ -85,7 +86,7 @@ export function SidePanel(p: Props) {
             {p.mission.status === 'active' ? 'Deploy a rover from the toolbar to begin exploring.' : 'Start the mission, then deploy rovers.'}
           </EmptyState>
         ) : p.rovers.map((r, i) => (
-          <RoverStatus key={r.id} rover={r} index={i} missionId={p.mission.id}
+          <RoverStatus key={r.id} rover={r} index={i} missionId={p.mission.id} samplesHeld={p.samplesHeld?.[r.id] ?? 0}
             selected={p.selectedRoverId === r.id} onSelect={() => p.onSelectRover(r.id)}>
             <PlanControls rover={r} mission={p.mission} plan={p.plansByRover[r.id] ?? null}
               onPlan={p.onPlan} onRun={p.onRun}

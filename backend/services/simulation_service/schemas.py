@@ -34,3 +34,8 @@ class InstrumentMaintenanceResult(BaseModel):
     health_before: float | None = None
     health_after: float | None = None
     ceiling: float | None = None
+
+
+class SetResourceBudgetRequest(BaseModel):
+    max_steps_per_sol: int | None = Field(default=None, ge=5, le=60, description="Drive steps per sol before a rest/charge phase")
+    battery_reserve_pct: float | None = Field(default=None, ge=5, le=50, description="Battery % no activity may dip below")

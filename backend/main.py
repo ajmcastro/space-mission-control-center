@@ -106,6 +106,11 @@ async def _event_persist_listener(bus: EventBus, inflight: set[asyncio.Task]) ->
         # Instrument Health
         EventType.INSTRUMENT_STATUS_CHANGED: TelemetryType.INSTRUMENT_EVENT,
         EventType.INSTRUMENT_MAINTAINED:     TelemetryType.INSTRUMENT_EVENT,
+        # Resource-Aware Scheduling
+        EventType.SOL_ENDED:                 TelemetryType.SOL_EVENT,
+        EventType.SOL_STARTED:               TelemetryType.SOL_EVENT,
+        EventType.ACTIVITY_DEFERRED:         TelemetryType.SOL_EVENT,
+        EventType.ACTIVITY_REFUSED:          TelemetryType.SOL_EVENT,
     }
 
     repo = TelemetryRepository()

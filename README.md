@@ -32,6 +32,7 @@ It is designed as an educational and portfolio project exploring how software ar
 - 🚧 **Shared hazard maps** — terrain that stuck or damaged one rover is avoided by every planner, and rovers already driving reroute around it
 - 🔧 **Instrument health** — each rover's camera, drill and spectrometer wear with use and anomalies, raise sensor faults when degraded, go offline when worn out, and are recalibrated by uplinked ground commands with rule-based and Claude maintenance advice
 - 📈 **Operations metrics** — science return per battery charge, plan adherence, rover uptime and terrain coverage for every mission, on the Dashboard
+- 🌗 **Resource-aware scheduling** — per-rover budgets (sample cache, drive steps per sol, battery reserve); rovers rest and recharge between sols or refuse activities rather than fail mid-drive, plans forecast their sols, and the Timeline shows sol bands
 - 🧪 **Sample chain of custody** — every sample registered at collection, analysed onboard via uplink-gated commands, archived by the science team, with a Claude science brief
 - 🌋 Dynamic terrain with geysers, ice fractures, frost cycles, and fog of war
 - 📡 Communication windows with delayed command uplink
@@ -114,7 +115,7 @@ Per-rover distance, samples and fault counts, plus battery state of charge over 
 
 ### Timeline Playback
 
-Replay recorded rover movement step by step, with uplink-window bands under the scrubber and a marker for every opportunistic detour; jumping to one shows why the rover left its route and highlights the target on the map.
+Replay recorded rover movement step by step, with uplink-window bands under the scrubber, a sol lane per rover (a notch marks each rest/charge phase) and a marker for every opportunistic detour; jumping to one shows why the rover left its route and highlights the target on the map.
 
 <p align="center">
   <img src="images/05.MissionTimelinePlayBack.png" alt="Mission timeline playback" width="950">
@@ -226,6 +227,8 @@ Onboard detours taken while the plan ran are listed above the step table and inc
   <img src="images/light/22.MissionInstruments.png" alt="Instrument health in light theme" width="470">
   <img src="images/light/23.MissionInstrumentsFaults.png" alt="Instrument faults in light theme" width="470">
   <img src="images/light/24.DashboardOperations.png" alt="Operations metrics in light theme" width="470">
+  <img src="images/light/25.MissionTimelineSols.png" alt="Sol lanes in light theme" width="470">
+  <img src="images/light/26.MissionExplainSols.png" alt="Sol forecast in light theme" width="470">
 </p>
 
 Light-theme versions of every screen are in [`images/light/`](images/light/).
@@ -466,6 +469,28 @@ Engineering and science efficiency KPIs per mission, computed by `services/metri
 Each mission also reports objectives done, samples, anomalies, mean time to resolve them, and a per-rover breakdown.
 
 The APIs are `GET /api/v1/metrics/missions` and `GET /api/v1/metrics/missions/{id}`. When ground brings a rover out of safe mode, stuck or comm-loss, a recovery event is now recorded so downtime has a measured end.
+
+---
+
+### Resource-Aware Scheduling
+
+Rovers work in **sols**. Each rover has a resource budget: a sample cache with a fixed number of slots, a maximum number of drive steps per sol, and a battery reserve.
+
+- **Deferral:** before every activity the rover checks its budget. When the sol's step budget is spent, or the activity would dip below the reserve, the activity is deferred: the rover ends the sol with a rest/charge phase and continues in the next one.
+- **Refusal:** sampling with a full cache is refused, and so is an activity the battery could never afford.
+- **Forecasts:** plans forecast how they split into sols (`plan.metadata.sol_plan`).
+- **Ground control:** ground can change the step budget and reserve through the uplink.
+- **In the UI:** rover cards show the sol, drive steps this sol, the cache and the reserve marker. The Timeline shows each rover's sols as bands, and the Explain tab shows the forecast.
+
+See [Digital Twin](docs/digital-twin.md#resource-budgets-and-sols).
+
+<p align="center">
+  <img src="images/25.MissionTimelineSols.png" alt="Timeline with sol lanes and rest phases" width="950">
+</p>
+
+<p align="center">
+  <img src="images/26.MissionExplainSols.png" alt="Plan explanation with the sol forecast" width="950">
+</p>
 
 ---
 
@@ -908,6 +933,7 @@ The tests cover areas such as:
 - shared hazard maps and dynamic replanning;
 - instrument health, sensor faults and maintenance;
 - operations metrics (KPI maths and the metrics API);
+- resource-aware scheduling (sols, rests, deferral and refusal);
 - API behavior.
 
 Linting is available with:
@@ -924,7 +950,7 @@ The backend exposes several types of interfaces.
 
 ### REST
 
-Mission creation, planning, simulation control, rover state, anomalies, communications, and related operations are exposed through versioned FastAPI endpoints. V6 adds `POST /api/v1/simulation/rovers/{rover_id}/target` (send a rover to a ground-selected cell, gated by the uplink window). V5 adds operations metrics (`GET /api/v1/metrics/missions` and `/metrics/missions/{mission_id}`), instrument health (`GET /api/v1/simulation/rovers/{rover_id}/instruments`, uplink-gated `POST …/instruments/{kind}/maintain`), the shared hazard map at `GET`/`DELETE /api/v1/hazards/mission/{mission_id}`, `PATCH /api/v1/simulation/rovers/{rover_id}/deviation-budget` (uplink-gated) for opportunistic science, and the sample registry under `/api/v1/samples` — list and summary per mission, `POST /samples/{id}/analyse` (uplink-gated) and `POST /samples/{id}/archive`; see [API Workflows](docs/api-workflows.md).
+Mission creation, planning, simulation control, rover state, anomalies, communications, and related operations are exposed through versioned FastAPI endpoints. V6 adds `POST /api/v1/simulation/rovers/{rover_id}/target` (send a rover to a ground-selected cell, gated by the uplink window). V5 adds resource budgets (uplink-gated `PATCH /api/v1/simulation/rovers/{rover_id}/resource-budget`), operations metrics (`GET /api/v1/metrics/missions` and `/metrics/missions/{mission_id}`), instrument health (`GET /api/v1/simulation/rovers/{rover_id}/instruments`, uplink-gated `POST …/instruments/{kind}/maintain`), the shared hazard map at `GET`/`DELETE /api/v1/hazards/mission/{mission_id}`, `PATCH /api/v1/simulation/rovers/{rover_id}/deviation-budget` (uplink-gated) for opportunistic science, and the sample registry under `/api/v1/samples` — list and summary per mission, `POST /samples/{id}/analyse` (uplink-gated) and `POST /samples/{id}/archive`; see [API Workflows](docs/api-workflows.md).
 
 Run the backend and open:
 

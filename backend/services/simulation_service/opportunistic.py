@@ -84,6 +84,7 @@ def find_opportunity(
     idx: int,
     objectives: list[Objective],
     investigated: set[tuple[int, int]],
+    cache_full: bool = False,
 ) -> Opportunity | None:
     budget = rover.deviation_budget
     if budget <= 0:
@@ -98,7 +99,7 @@ def find_opportunity(
 
     # Worn-out instruments (V5): no sampling without a drill, no surveys without camera and spectrometer.
     unavailable = set()
-    if is_offline(rover, InstrumentKind.DRILL):
+    if is_offline(rover, InstrumentKind.DRILL) or cache_full:
         unavailable.add("sample")
     if is_offline(rover, InstrumentKind.CAMERA) or is_offline(rover, InstrumentKind.SPECTROMETER):
         unavailable.add("feature")

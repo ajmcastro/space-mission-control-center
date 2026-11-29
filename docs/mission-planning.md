@@ -152,6 +152,8 @@ Replanning may be triggered when:
 - AEGIS selects a new science target;
 - another rover's anomaly adds a hazard ahead on the route (shared hazard map, `hazard_reroute.py`).
 
+Every plan also carries a **sol forecast** (`plan.metadata.sol_plan`, from `scheduling.py::plan_sols`). It shows how the steps split into sols under the rover's resource budget, where it must rest to recharge, and which samples a full cache would refuse. During execution the rover applies the same rules, deferring activities to the next sol instead of failing mid-drive. See [Digital Twin → Resource Budgets and Sols](digital-twin.md#resource-budgets-and-sols).
+
 The rover therefore participates in a loop:
 
 ```text

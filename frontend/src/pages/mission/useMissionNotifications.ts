@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { CheckCircle2, GitBranch, Route, Shield, Target, Construction, Wrench } from 'lucide-react';
+import { Ban, CheckCircle2, GitBranch, Route, Shield, Target, Construction, Wrench } from 'lucide-react';
 import { toast } from '@/store/uiStore';
 import { ANOMALY_ICON, SEVERITY_TONE, humanize } from '@/theme/semantic';
 import type { Anomaly, HazardMap, Mission, Rover } from '@/types';
@@ -19,6 +19,7 @@ export function useMissionNotifications(
   const roverReroutes = useRef<Map<string, number> | null>(null);
   const seenMarks = useRef<Set<string> | null>(null);
   const instrumentStatus = useRef<Map<string, string> | null>(null);
+  const roverRefusals = useRef<Map<string, number> | null>(null);
   const doneObjectives = useRef<Set<string> | null>(null);
   const missionStatus = useRef<string | null>(null);
 
@@ -96,6 +97,18 @@ export function useMissionNotifications(
         }
         instrumentStatus.current.set(key, i.status);
       }
+    }
+  }, [rovers, ready]);
+
+  useEffect(() => {
+    if (!ready) return;
+    if (!roverRefusals.current) { roverRefusals.current = new Map(rovers.map(r => [r.id, r.sol_state.refusals])); return; }
+    for (const r of rovers) {
+      const prev = roverRefusals.current.get(r.id) ?? 0;
+      if (r.sol_state.refusals > prev) {
+        toast({ tone: 'warn', icon: Ban, title: `${r.name} refused an activity`, body: 'It would break the rover\'s resource budget (for example a full sample cache). See the Telemetry tab for the reason.' });
+      }
+      roverRefusals.current.set(r.id, r.sol_state.refusals);
     }
   }, [rovers, ready]);
 

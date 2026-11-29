@@ -265,6 +265,23 @@ curl -s -X POST $BASE/simulation/rovers/$ROVER_ID/instruments/spectrometer/maint
 curl -N $BASE/explain/llm/instruments/$ROVER_ID
 ```
 
+## V5 — Resource-Aware Scheduling
+
+```bash
+# Tighten a rover's budget (uplink-gated)
+curl -s -X PATCH $BASE/simulation/rovers/$ROVER_ID/resource-budget \
+  -H "Content-Type: application/json" -d '{"max_steps_per_sol": 12, "battery_reserve_pct": 25}' | python3 -m json.tool
+
+# A new plan carries its sol forecast
+curl -s -X POST $BASE/planning/auto -H "Content-Type: application/json" \
+  -d "{\"mission_id\": \"$MISSION_ID\", \"rover_id\": \"$ROVER_ID\", \"start_x\": 0, \"start_y\": 0}" \
+  | python3 -c "import json,sys; print(json.dumps(json.load(sys.stdin)['metadata']['sol_plan'], indent=2))"
+
+# Sols, rests, deferrals and refusals while executing
+curl -s "$BASE/telemetry/events/$MISSION_ID?limit=2000" \
+  | python3 -c "import json,sys; [print(e['payload']) for e in json.load(sys.stdin) if e['type']=='sol_event']"
+```
+
 ## V5 — Operations Metrics
 
 ```bash
@@ -303,10 +320,11 @@ curl -s $BASE/comm/$MISSION_ID/queue | python3 -m json.tool
 | `/api/v1/samples/{sample_id}/archive` | Archive an analysed sample |
 | `/api/v1/simulation/rovers/{rover_id}/deviation-budget` | Set the opportunistic-science deviation budget (uplink-gated) |
 | `/api/v1/hazards/mission/{mission_id}` | `GET` the shared hazard map; `DELETE` clears it |
+| `/api/v1/simulation/rovers/{rover_id}/resource-budget` | Set drive steps per sol and battery reserve (uplink-gated) |
 | `/api/v1/metrics/missions` | Operations KPIs for every mission (`/{mission_id}` for one, with per-rover breakdown) |
 | `/api/v1/simulation/rovers/{rover_id}/instruments` | Instrument health and maintenance recommendations |
 | `/api/v1/simulation/rovers/{rover_id}/instruments/{kind}/maintain` | Recalibrate an instrument (uplink-gated) |
 
-Ground-control operations such as anomaly resolution, autonomy-level changes, AEGIS proposal approval/rejection, ground-selected targets, sample analyses, deviation-budget changes and instrument recalibrations can be gated by the communication window. When closed, the action is queued and delivered when the next window opens.
+Ground-control operations such as anomaly resolution, autonomy-level changes, AEGIS proposal approval/rejection, ground-selected targets, sample analyses, deviation-budget and resource-budget changes and instrument recalibrations can be gated by the communication window. When closed, the action is queued and delivered when the next window opens.
 
 For the authoritative endpoint schemas and current request/response models, use the generated OpenAPI documentation.

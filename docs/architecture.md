@@ -34,7 +34,7 @@ Enceladus Mission Control Center is a full-stack autonomous mission-control simu
 |---|---|
 | `Mission` | Top-level mission container: status, objectives, rover list |
 | `Objective` | Typed goal with target coordinates and priority |
-| `Rover` | Digital twin: position, battery, state, path history, autonomy level, deviation budget, detour and hazard-reroute counts, science instruments |
+| `Rover` | Digital twin: position, battery, state, path history, autonomy level, deviation budget, detour and hazard-reroute counts, science instruments, resource budget and sol state |
 | `Plan` | Ordered command sequence produced by a planner, with metadata (coordinator, hazard avoidance) |
 | `PlanStep` | Command plus battery estimate and rationale |
 | `Command` | Typed action such as MOVE, COLLECT_SAMPLE, WAIT, CHARGE, ABORT |
@@ -48,6 +48,7 @@ Enceladus Mission Control Center is a full-stack autonomous mission-control simu
 | `CustodyEntry` | One custody-log entry: time, state, actor and note |
 | `HazardMark` | One terrain-caused anomaly on the shared hazard map: cell, anomaly type, severity, rover, penalty |
 | `Instrument` | A science instrument (camera, drill, spectrometer): health, recoverable ceiling, uses, faults, recalibrations; status nominal / degraded / offline |
+| `ResourceBudget` / `SolState` | Per-rover budget (sample slots, drive steps per sol, battery reserve) and position in the working day (sol, steps this sol, rests, deferrals, refusals) |
 | `HazardCell` | Aggregated hazard at a cell: planning penalty, mark count, anomaly types and reporting rovers |
 
 ## Service Responsibilities
@@ -108,7 +109,8 @@ A background event-persistence listener subscribes to telemetry, anomaly, and mi
 - sample analysis and archive events (stored as `science_event` telemetry);
 - opportunistic science detours (stored as `opportunistic_science` telemetry);
 - hazard-map marks, reroutes and clears (stored as `hazard_event` telemetry);
-- instrument status changes and recalibrations (stored as `instrument_event` telemetry).
+- instrument status changes and recalibrations (stored as `instrument_event` telemetry);
+- sol ends and starts, deferred and refused activities (stored as `sol_event` telemetry).
 
 The hazard service has its own subscriber on the anomaly stream: it turns each `anomaly.detected` into a hazard mark (deduplicated by anomaly id, since the executor and the plan loop both publish it).
 

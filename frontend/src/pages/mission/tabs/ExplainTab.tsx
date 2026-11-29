@@ -1,12 +1,12 @@
 import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import Markdown from 'react-markdown';
-import { Sparkles, Square, RefreshCw, Route, CircleCheck, GitBranch, Construction } from 'lucide-react';
+import { Sparkles, Square, RefreshCw, Route, CircleCheck, GitBranch, Construction, Moon } from 'lucide-react';
 import { useLLMExplain } from '@/hooks/useExplain';
 import { explainApi } from '@/services/api';
 import { Badge, Button, EmptyState, Pagination, Select, Stat } from '@/components/ui/primitives';
 import { humanize } from '@/theme/semantic';
-import type { HazardAvoidance, HazardReroute, OpportunisticDeviation, Plan, Rover } from '@/types';
+import type { HazardAvoidance, HazardReroute, OpportunisticDeviation, Plan, Rover, SolPlan } from '@/types';
 
 const PAGE_SIZE = 30;
 
@@ -23,6 +23,7 @@ export function ExplainTab({ rovers, plansByRover, roverId, setRoverId }: {
     queryKey: ['explain-plan', plan?.id],
     queryFn: () => explainApi.plan(plan!.id) as Promise<{
       deviations?: OpportunisticDeviation[]; hazard_avoidance?: HazardAvoidance | null; hazard_reroutes?: HazardReroute[];
+      sol_plan?: SolPlan | null;
     }>,
     enabled: !!plan,
     refetchInterval: 5000,
@@ -30,6 +31,7 @@ export function ExplainTab({ rovers, plansByRover, roverId, setRoverId }: {
   const deviations = explained?.deviations ?? [];
   const reroutes = explained?.hazard_reroutes ?? [];
   const avoidance = explained?.hazard_avoidance?.known_hazard_cells ? explained.hazard_avoidance : null;
+  const solPlan = explained?.sol_plan ?? (plan?.metadata.sol_plan as SolPlan | undefined) ?? null;
   const [typeFilter, setTypeFilter] = useState('all');
   const [page, setPage] = useState(0);
 
@@ -84,6 +86,29 @@ export function ExplainTab({ rovers, plansByRover, roverId, setRoverId }: {
           <Stat label="Onboard detours" value={deviations.length} tone={deviations.length ? 'violet' : undefined} />
           <Stat label="Hazard reroutes" value={reroutes.length} tone={reroutes.length ? 'orange' : undefined} />
         </div>
+        {solPlan && (
+          <div className="deviations sol-notes">
+            <div className="eyebrow" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+              <Moon size={12} style={{ color: 'var(--c-violet)' }} /> Sol forecast
+              <span className="muted" style={{ textTransform: 'none', letterSpacing: 0, marginLeft: 6 }}>
+                {solPlan.max_steps_per_sol} steps/sol · {solPlan.battery_reserve_pct}% reserve · cache {solPlan.samples_held}/{solPlan.sample_slots}
+              </span>
+            </div>
+            <div className="sol-forecast">
+              {solPlan.sols.map(s => (
+                <div key={s.sol} className="sol-forecast-item" title={s.rest_reason ? `Rest after: ${s.rest_reason}` : 'Final sol of this plan'}>
+                  <span className="mono" style={{ fontWeight: 700 }}>Sol {s.sol}</span>
+                  <span className="muted mono">steps {s.first_step}–{s.last_step} · {s.drive_steps} drives · ~{s.battery_used.toFixed(0)} bat</span>
+                  {s.rest_reason && <Badge tone="violet">rest: {s.rest_reason}</Badge>}
+                </div>
+              ))}
+            </div>
+            <div className="muted" style={{ fontSize: 11.5 }}>
+              {solPlan.predicted_sols} sol{solPlan.predicted_sols === 1 ? '' : 's'}, {solPlan.rests} rest/charge phase{solPlan.rests === 1 ? '' : 's'}, ends near {solPlan.end_battery_pct.toFixed(0)}% battery
+              {solPlan.refused_samples > 0 && <span style={{ color: 'var(--c-warn)' }}> · {solPlan.refused_samples} sample{solPlan.refused_samples === 1 ? '' : 's'} would be refused (cache full)</span>}
+            </div>
+          </div>
+        )}
         {(avoidance || reroutes.length > 0) && (
           <div className="deviations hazard-notes">
             <div className="eyebrow" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>

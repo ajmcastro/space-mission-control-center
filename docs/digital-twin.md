@@ -75,6 +75,42 @@ ROVER_MOVE_COST=10.0
 
 Battery state is exposed through telemetry and charts and is also used by safety/autonomy behavior.
 
+## Resource Budgets and Sols
+
+Each rover carries a **resource budget** (`Rover.budget`, persisted as JSON):
+
+- **Sample slots:** the sealed-sample cache capacity (`RESOURCE_SAMPLE_SLOTS`). Collected, analysing and analysed samples each hold a slot; archiving a sample frees it.
+- **Drive steps per sol:** `SOL_MAX_STEPS` by default.
+- **Battery reserve:** a percentage no activity may dip below, `RESOURCE_BATTERY_RESERVE_PCT` by default.
+
+It also tracks where it is in its working day (`Rover.sol_state`): the current sol, drive steps taken this sol, rests, deferrals and refusals.
+
+Before every activity the plan loop checks the budget (`services/simulation_service/scheduling.py`):
+
+| Situation | What the rover does |
+|---|---|
+| The sol's drive-step budget is used up | **Defers**: ends the sol with a rest/charge phase, then drives in the next sol |
+| The activity would take the battery below the reserve | **Defers**: rests (an RTG trickle charge of `SOL_RECHARGE`, lasting `SOL_REST_SECONDS`) as many sols as needed, then acts |
+| The sample cache is full | **Refuses** the sample (no amount of rest frees a slot), and carries on with the plan |
+| The activity costs more than the battery can hold above the reserve | **Refuses** it |
+
+So a rover no longer fails mid-drive for lack of battery, and its battery stays above the reserve, short of the critical low-battery safe-mode threshold.
+
+While resting, the rover is in the `charging` state. The plan loop publishes these events, all stored as `sol_event` telemetry:
+- `sol.ended`: the sol number, drive steps, the reason for resting and the battery level;
+- `sol.started`: the new sol number and the battery recharged;
+- `activity.deferred` and `activity.refused`.
+
+**Sol planning:** every plan made by A*, RL or the multi-agent coordinator carries a forecast in `plan.metadata.sol_plan`, worked out from the rover's current battery, sol and cache:
+- the plan's steps grouped into sols, with each sol's drive steps, expected battery use and why it ends;
+- the number of rests;
+- samples that would be refused;
+- the expected end battery.
+
+The plan explanation, Claude's context and the Explain tab show this forecast.
+
+Ground changes the step budget and reserve with `PATCH /api/v1/simulation/rovers/{id}/resource-budget` (uplink-gated, `set_resource_budget`). Changes made while the rover is driving apply to the running plan once delivered.
+
 ## Fog of War
 
 The environment can start partially unknown.

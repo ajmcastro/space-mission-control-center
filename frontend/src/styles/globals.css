@@ -888,3 +888,26 @@ h1, h2, h3, h4 { margin: 0; letter-spacing: -0.01em; }
 .ops-bar .meter { flex: 1; }
 .ops-bar .mono { width: 38px; text-align: right; }
 .ops-summary { display: flex; gap: 22px; flex-wrap: wrap; padding: 4px 0 12px; }
+
+/* Resource-aware scheduling (V5) */
+.reserve-mark { position: absolute; top: -2px; bottom: -2px; width: 2px; border-radius: 1px; background: var(--c-violet); opacity: 0.85; }
+.resource-row { display: flex; align-items: center; gap: 8px; font-size: 11px; }
+.resource-chip { display: inline-flex; align-items: center; gap: 4px; font-family: var(--font-mono); color: var(--text-sec); white-space: nowrap; }
+.resource-meter { display: flex; align-items: center; gap: 6px; flex: 1; min-width: 0; }
+.resource-meter .meter { flex: 1; }
+.resource-meter .mono { color: var(--text-sec); }
+.resource-edit { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.resource-edit label { display: flex; align-items: center; gap: 6px; }
+.resource-edit select { flex: 1; min-width: 0; }
+.sol-lanes { display: flex; flex-direction: column; gap: 4px; }
+.sol-lane { display: grid; grid-template-columns: 96px 1fr; align-items: center; gap: 8px; }
+.sol-lane-name { font-size: 10.5px; font-weight: 650; font-family: var(--font-mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sol-track { position: relative; display: flex; height: 14px; border-radius: 4px; overflow: hidden; background: var(--surface-2); }
+.sol-run { position: relative; height: 100%; background: color-mix(in srgb, var(--c-cyan) 22%, transparent); display: flex; align-items: center; min-width: 0; }
+.sol-run[data-odd] { background: color-mix(in srgb, var(--c-violet) 26%, transparent); }
+.sol-label { font-size: 9px; font-family: var(--font-mono); color: var(--text-sec); padding-left: 10px; white-space: nowrap; overflow: hidden; }
+.sol-rest { position: absolute; left: -5px; top: 0; bottom: 0; width: 10px; display: grid; place-items: center; background: var(--bg-elev); color: var(--c-violet); border-left: 1px solid var(--border); border-right: 1px solid var(--border); z-index: 1; }
+.sol-cursor { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--text); z-index: 2; }
+.sol-notes { background: color-mix(in srgb, var(--c-violet) 5%, transparent); }
+.sol-forecast { display: flex; gap: 8px; flex-wrap: wrap; }
+.sol-forecast-item { display: flex; flex-direction: column; gap: 3px; padding: 6px 9px; border-radius: var(--radius-sm); border: 1px solid var(--border); background: var(--surface); font-size: 11px; }

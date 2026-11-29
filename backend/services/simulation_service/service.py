@@ -12,7 +12,7 @@ from core.events import EventBus, MissionEvent, EventType
 from core.config import settings
 from core.repositories import (
     MissionRepository, RoverRepository, PlanRepository,
-    AnomalyRepository, EnvironmentRepository,
+    AnomalyRepository, EnvironmentRepository, SampleRepository,
 )
 from core.models.environment import Environment
 from .executor import CommandExecutor
@@ -22,6 +22,7 @@ from .aegis import select_target, AegisTarget
 from .opportunistic import find_opportunity, Opportunity
 from .hazard_reroute import find_reroute, Reroute
 from .instruments import fault_probability, maintain, recommend, uses_until_degraded
+from .scheduling import MAX_RESTS_PER_ACTIVITY, activity_cost, apply_rest, can_ever_afford, rest_reason
 from core.models.instrument import InstrumentKind, InstrumentReport
 
 log = structlog.get_logger(__name__)
@@ -45,6 +46,7 @@ class SimulationService:
         self._rovers = RoverRepository()
         self._plans = PlanRepository()
         self._anomalies = AnomalyRepository()
+        self._samples = SampleRepository()
         # AEGIS supervised proposals: rover_id → AegisTarget (pending approval)
         self._aegis_proposals: dict[str, AegisTarget] = {}
         self._executing: dict[str, str] = {}   # rover_id → plan_id currently driving it
@@ -267,6 +269,22 @@ class SimulationService:
         return {"maintained": True, "instrument": kind.value, "health_before": before,
                 "health_after": after, "ceiling": inst.ceiling}
 
+    async def set_resource_budget(
+        self, session: AsyncSession, rover_id: str, max_steps_per_sol: int | None, battery_reserve_pct: float | None,
+    ) -> Rover | None:
+        rover = await self._rovers.get(session, rover_id)
+        if not rover:
+            return None
+        for target in filter(None, (rover, self._live.get(rover_id))):
+            if max_steps_per_sol is not None:
+                target.budget.max_steps_per_sol = max_steps_per_sol
+            if battery_reserve_pct is not None:
+                target.budget.battery_reserve_pct = battery_reserve_pct
+        await self._rovers.save(session, rover)
+        await session.commit()
+        log.info("rover_budget_updated", rover=rover.name, budget=rover.budget.model_dump())
+        return rover
+
     def get_aegis_proposal(self, rover_id: str) -> AegisTarget | None:
         return self._aegis_proposals.get(rover_id)
 
@@ -459,6 +477,85 @@ class SimulationService:
         ))
         return steps
 
+    async def _resource_gate(
+        self, session: AsyncSession, mission_id: str, rover: Rover, env: Environment, step: PlanStep
+    ) -> str:
+        """Keep the next activity within the rover's budget: "go" (after resting if needed) or "skip"."""
+        cmd = step.command
+        if cmd.type == CommandType.COLLECT_SAMPLE:
+            held = await self._samples.count_held(session, rover.id)
+            if held >= rover.budget.sample_slots:
+                await self._refuse(session, mission_id, rover, cmd, "sample cache full",
+                                   {"held": held, "slots": rover.budget.sample_slots})
+                return "skip"
+        cost = activity_cost(rover, env, cmd)
+        if cost > 0 and not can_ever_afford(rover, cost):
+            await self._refuse(session, mission_id, rover, cmd, "costs more than the battery holds above reserve",
+                               {"cost": round(cost, 1)})
+            return "skip"
+        rests = 0
+        while (reason := rest_reason(rover, cmd, cost)) and rests < MAX_RESTS_PER_ACTIVITY:
+            if rests == 0:
+                rover.sol_state.deferrals += 1
+                await self._bus.publish(MissionEvent(
+                    type=EventType.ACTIVITY_DEFERRED,
+                    stream=settings.telemetry_stream,
+                    mission_id=mission_id,
+                    rover_id=rover.id,
+                    payload={"activity": cmd.type.value, "x": cmd.target_x, "y": cmd.target_y,
+                             "reason": reason, "sol": rover.sol_state.sol, "cost": round(cost, 1),
+                             "battery_pct": rover.battery_pct, "rover_name": rover.name},
+                ))
+            await self._rest(session, mission_id, rover, reason)
+            rests += 1
+        return "go"
+
+    async def _refuse(
+        self, session: AsyncSession, mission_id: str, rover: Rover, cmd: Command, reason: str, extra: dict
+    ) -> None:
+        rover.sol_state.refusals += 1
+        await self._rovers.save(session, rover)
+        await session.commit()
+        await self._bus.publish(MissionEvent(
+            type=EventType.ACTIVITY_REFUSED,
+            stream=settings.telemetry_stream,
+            mission_id=mission_id,
+            rover_id=rover.id,
+            payload={"activity": cmd.type.value, "x": cmd.target_x, "y": cmd.target_y, "reason": reason,
+                     "sol": rover.sol_state.sol, "rover_name": rover.name, **extra},
+        ))
+        log.info("activity_refused", rover=rover.name, activity=cmd.type.value, reason=reason)
+
+    async def _rest(self, session: AsyncSession, mission_id: str, rover: Rover, reason: str) -> None:
+        """End the sol: park in a rest/charge phase, then start the next sol."""
+        ended = rover.sol_state.sol
+        steps = rover.sol_state.steps_this_sol
+        rover.state = RoverState.CHARGING
+        await self._rovers.save(session, rover)
+        await session.commit()
+        await self._bus.publish(MissionEvent(
+            type=EventType.SOL_ENDED,
+            stream=settings.telemetry_stream,
+            mission_id=mission_id,
+            rover_id=rover.id,
+            payload={"sol": ended, "drive_steps": steps, "reason": reason,
+                     "battery_pct": rover.battery_pct, "rover_name": rover.name},
+        ))
+        await asyncio.sleep(settings.sol_rest_seconds)
+        gained = apply_rest(rover)
+        rover.state = RoverState.IDLE
+        await self._rovers.save(session, rover)
+        await session.commit()
+        await self._bus.publish(MissionEvent(
+            type=EventType.SOL_STARTED,
+            stream=settings.telemetry_stream,
+            mission_id=mission_id,
+            rover_id=rover.id,
+            payload={"sol": rover.sol_state.sol, "recharged": gained,
+                     "battery_pct": rover.battery_pct, "rover_name": rover.name},
+        ))
+        log.info("sol_rest", rover=rover.name, sol=ended, reason=reason, recharged=gained)
+
     @staticmethod
     def _anomaly_payload(anomaly: Anomaly, rover: Rover) -> dict:
         # x/y/rover_name let the hazard service place the anomaly on the shared map.
@@ -607,7 +704,14 @@ class SimulationService:
                     await session.commit()
                     await self._publish_reroute(mission_id, rover, rr)
 
+            # ── Resource budget (V5): rest to a new sol, or refuse, before acting ─
+            if await self._resource_gate(session, mission_id, rover, env, step) == "skip":
+                idx += 1
+                continue
+
             cmd, anomaly = await self._executor.execute(step.command, rover, env, session)
+            if cmd.type == CommandType.MOVE and cmd.status == CommandStatus.COMPLETED:
+                rover.sol_state.steps_this_sol += 1
             await self._rovers.save(session, rover)
 
             # Reveal terrain around the rover's new position after every move.
@@ -824,7 +928,8 @@ class SimulationService:
                 and detours < settings.opportunistic_max_per_plan
             ):
                 investigated = self._investigated.setdefault(mission_id, set())
-                opp = find_opportunity(rover, env, pending, idx, mission.objectives, investigated)
+                cache_full = await self._samples.count_held(session, rover.id) >= rover.budget.sample_slots
+                opp = find_opportunity(rover, env, pending, idx, mission.objectives, investigated, cache_full)
                 if opp:
                     detours += 1
                     investigated.add((opp.x, opp.y))
@@ -859,7 +964,12 @@ class SimulationService:
                     if not rover.is_operational:
                         break
 
+                    if await self._resource_gate(session, mission_id, rover, env, step) == "skip":
+                        idx += 1
+                        continue
                     cmd, anomaly = await self._executor.execute(step.command, rover, env, session)
+                    if cmd.type == CommandType.MOVE and cmd.status == CommandStatus.COMPLETED:
+                        rover.sol_state.steps_this_sol += 1
                     await self._rovers.save(session, rover)
                     await self._reveal(session, env, mission_id, rover.id, rover.x, rover.y)
 

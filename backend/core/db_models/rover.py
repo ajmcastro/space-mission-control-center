@@ -35,3 +35,5 @@ class RoverRow(Base):
     opportunistic_detours: Mapped[int]           = mapped_column(Integer, default=0)
     hazard_reroutes:       Mapped[int]           = mapped_column(Integer, default=0)
     instruments:           Mapped[list | None]   = mapped_column(JSON, nullable=True)
+    resource_budget:       Mapped[dict | None]   = mapped_column(JSON, nullable=True)
+    sol_state:             Mapped[dict | None]   = mapped_column(JSON, nullable=True)

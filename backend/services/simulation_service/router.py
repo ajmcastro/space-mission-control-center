@@ -9,6 +9,7 @@ from services.comm_service.service import CommWindowService
 from services.comm_service.schemas import UplinkResult
 from .service import SimulationService
 from .schemas import (
+    SetResourceBudgetRequest,
     SpawnRoverRequest, RunPlanRequest, SetAutonomyRequest, GroundTargetRequest, SetDeviationBudgetRequest,
 )
 
@@ -107,6 +108,27 @@ async def set_deviation_budget(
         raise HTTPException(404, f"Rover {rover_id} not found")
     result = await comm.gate(
         session, rover.mission_id, rover_id, UplinkKind.SET_DEVIATION_BUDGET, {"budget": req.budget}
+    )
+    await session.commit()
+    return result
+
+
+@router.patch("/rovers/{rover_id}/resource-budget", response_model=UplinkResult)
+async def set_resource_budget(
+    rover_id: str,
+    req: SetResourceBudgetRequest,
+    svc: SimulationService = Depends(get_simulation_service),
+    session: AsyncSession = Depends(get_session),
+    comm: CommWindowService = Depends(get_comm_service),
+) -> UplinkResult:
+    """Change a rover's per-sol step budget and battery reserve (uplink-gated)."""
+    rover = await svc.get_rover(session, rover_id)
+    if not rover or not rover.mission_id:
+        raise HTTPException(404, f"Rover {rover_id} not found")
+    if req.max_steps_per_sol is None and req.battery_reserve_pct is None:
+        raise HTTPException(422, "Nothing to change")
+    result = await comm.gate(
+        session, rover.mission_id, rover_id, UplinkKind.SET_RESOURCE_BUDGET, req.model_dump(exclude_none=True)
     )
     await session.commit()
     return result

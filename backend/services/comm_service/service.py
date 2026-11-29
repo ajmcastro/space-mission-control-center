@@ -153,6 +153,11 @@ class CommWindowService:
                 session, rover_id, AutonomyLevel(payload["level"])
             )
             return rover.model_dump(mode="json") if rover else None
+        if kind == UplinkKind.SET_RESOURCE_BUDGET:
+            rover = await self._simulation.set_resource_budget(
+                session, rover_id, payload.get("max_steps_per_sol"), payload.get("battery_reserve_pct")
+            )
+            return rover.model_dump(mode="json") if rover else None
         if kind == UplinkKind.INSTRUMENT_MAINTENANCE:
             return await self._simulation.maintain_instrument(session, rover_id, InstrumentKind(payload["instrument"]))
         if kind == UplinkKind.SET_DEVIATION_BUDGET:

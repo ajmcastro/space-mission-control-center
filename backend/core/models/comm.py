@@ -14,6 +14,7 @@ class UplinkKind(str, Enum):
     ANALYSE_SAMPLE = "analyse_sample"
     SET_DEVIATION_BUDGET = "set_deviation_budget"
     INSTRUMENT_MAINTENANCE = "instrument_maintenance"
+    SET_RESOURCE_BUDGET = "set_resource_budget"
 
 
 class UplinkCommand(BaseModel):

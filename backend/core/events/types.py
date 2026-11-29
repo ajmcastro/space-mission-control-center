@@ -72,6 +72,12 @@ class EventType(str, Enum):
     INSTRUMENT_STATUS_CHANGED = "instrument.status_changed"  # crossed into degraded / offline
     INSTRUMENT_MAINTAINED     = "instrument.maintained"      # ground-commanded recalibration ran
 
+    # Resource-Aware Scheduling (V5)
+    SOL_ENDED          = "sol.ended"           # rover stopped for a rest/charge phase
+    SOL_STARTED        = "sol.started"         # rest over, next sol begins
+    ACTIVITY_DEFERRED  = "activity.deferred"   # pushed to the next sol to stay within budget
+    ACTIVITY_REFUSED   = "activity.refused"    # skipped: it would violate a hard budget
+
 
 class MissionEvent(BaseModel):
     id: str = Field(default_factory=lambda: str(uuid4()))

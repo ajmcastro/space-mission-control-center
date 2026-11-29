@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Bot, Check, Construction, GitBranch, Shield, X, Battery, BatteryWarning } from 'lucide-react';
+import { Bot, Check, Construction, GitBranch, Shield, X, Battery, BatteryWarning, Moon, Package } from 'lucide-react';
 import type { Rover, AutonomyLevel, AegisProposal, UplinkResult } from '@/types';
 import { simulationApi } from '@/services/api';
 import { toast } from '@/store/uiStore';
@@ -8,7 +8,7 @@ import {
   INSTRUMENT_ICON, INSTRUMENT_LABEL, INSTRUMENT_STATUS_TONE,
   AUTONOMY_META, ROVER_STATE_TONE, batteryTone, humanize, roverColorVar, toneVar,
 } from '@/theme/semantic';
-import { Badge, Button, Callout, Meter, Segmented, Stat } from '@/components/ui/primitives';
+import { Badge, Button, Callout, Meter, Segmented, Select, Stat } from '@/components/ui/primitives';
 
 interface Props {
   rover: Rover;
@@ -17,9 +17,13 @@ interface Props {
   selected?: boolean;
   onSelect?: () => void;
   children?: ReactNode;
+  /** Samples occupying the rover's cache (collected, analysing or analysed; archiving frees a slot). */
+  samplesHeld?: number;
 }
 
 const DEVIATION_OPTIONS = [0, 1, 2, 3, 4, 5];
+const STEPS_PER_SOL = [10, 15, 20, 30, 40];
+const RESERVES = [10, 15, 20, 30];
 
 function notifyQueued(result: UplinkResult, action: string) {
   if (!result.delivered) {
@@ -27,7 +31,7 @@ function notifyQueued(result: UplinkResult, action: string) {
   }
 }
 
-export function RoverStatus({ rover, index = 0, missionId, selected, onSelect, children }: Props) {
+export function RoverStatus({ rover, index = 0, missionId, selected, onSelect, children, samplesHeld = 0 }: Props) {
   const qc = useQueryClient();
   const stateTone = ROVER_STATE_TONE[rover.state] ?? 'neutral';
   const bTone = batteryTone(rover.battery_pct);
@@ -51,6 +55,17 @@ export function RoverStatus({ rover, index = 0, missionId, selected, onSelect, c
       qc.invalidateQueries({ queryKey: ['comm-queue', missionId] });
     },
   });
+
+  const setResources = useMutation({
+    mutationFn: (b: { max_steps_per_sol?: number; battery_reserve_pct?: number }) => simulationApi.setResourceBudget(rover.id, b),
+    onSuccess: (result) => {
+      notifyQueued(result, 'Resource budget change');
+      qc.invalidateQueries({ queryKey: ['rovers'] });
+      qc.invalidateQueries({ queryKey: ['comm-queue', missionId] });
+    },
+  });
+  const { budget, sol_state: sol } = rover;
+  const cacheFull = samplesHeld >= budget.sample_slots;
 
   // AEGIS proposals only exist in supervised mode.
   const { data: proposal } = useQuery<AegisProposal>({
@@ -120,7 +135,46 @@ export function RoverStatus({ rover, index = 0, missionId, selected, onSelect, c
           <span className="eyebrow" style={{ fontSize: 9.5 }}>Battery</span>
           <span className="mono" style={{ marginLeft: 'auto', fontWeight: 700, color: toneVar(bTone) }}>{rover.battery_pct.toFixed(1)}%</span>
         </div>
-        <Meter value={rover.battery_pct} tone={bTone} segmented />
+        <div style={{ position: 'relative' }}>
+          <Meter value={rover.battery_pct} tone={bTone} segmented />
+          <span className="reserve-mark" style={{ left: `${budget.battery_reserve_pct}%` }} title={`Battery reserve ${budget.battery_reserve_pct}%: activities that would dip below it wait for a recharge`} />
+        </div>
+      </div>
+
+      {rover.state === 'charging' && (
+        <Callout tone="violet" icon={Moon}>
+          <b>Resting at the end of sol {sol.sol}</b>: recharging before the next sol.
+        </Callout>
+      )}
+
+      <div className="resource-row" onClick={e => e.stopPropagation()}>
+        <span className="resource-chip" title={`${sol.rests} rest/charge phase${sol.rests === 1 ? '' : 's'} so far · ${sol.deferrals} deferral${sol.deferrals === 1 ? '' : 's'} · ${sol.refusals} refusal${sol.refusals === 1 ? '' : 's'}`}>
+          <Moon size={11} /> Sol {sol.sol}
+        </span>
+        <span className="resource-meter" title={`Drive steps this sol: ${sol.steps_this_sol} of ${budget.max_steps_per_sol}`}>
+          <Meter value={(sol.steps_this_sol / budget.max_steps_per_sol) * 100} tone="violet" height={4} />
+          <span className="mono">{sol.steps_this_sol}/{budget.max_steps_per_sol}</span>
+        </span>
+        <span className="resource-chip" style={{ color: cacheFull ? 'var(--c-warn)' : undefined }}
+          title={cacheFull ? 'Sample cache full: sampling is refused until a sample is archived' : `Sample cache: ${samplesHeld} of ${budget.sample_slots} slots used`}>
+          <Package size={11} /> {samplesHeld}/{budget.sample_slots}
+        </span>
+      </div>
+      <div className="resource-edit" onClick={e => e.stopPropagation()}>
+        <label>
+          <span className="eyebrow" style={{ fontSize: 9 }}>Steps / sol</span>
+          <Select compact value={String(budget.max_steps_per_sol)} disabled={setResources.isPending}
+            onChange={e => setResources.mutate({ max_steps_per_sol: Number(e.target.value) })} aria-label="Drive steps per sol">
+            {[...new Set([...STEPS_PER_SOL, budget.max_steps_per_sol])].sort((a, b) => a - b).map(n => <option key={n} value={n}>{n}</option>)}
+          </Select>
+        </label>
+        <label>
+          <span className="eyebrow" style={{ fontSize: 9 }}>Reserve</span>
+          <Select compact value={String(budget.battery_reserve_pct)} disabled={setResources.isPending}
+            onChange={e => setResources.mutate({ battery_reserve_pct: Number(e.target.value) })} aria-label="Battery reserve">
+            {[...new Set([...RESERVES, budget.battery_reserve_pct])].sort((a, b) => a - b).map(n => <option key={n} value={n}>{n}%</option>)}
+          </Select>
+        </label>
       </div>
 
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8 }}>
