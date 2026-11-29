@@ -183,6 +183,37 @@ curl -s -X POST $BASE/simulation/rovers/$ROVER_ID/target \
 
 The response is an `UplinkResult`: `delivered: true` when the route started now, or `delivered: false` with the queued `ground_target` uplink.
 
+## V5 — Sample Chain of Custody
+
+Every executed `collect_sample` command registers a sample. List the registry and its summary:
+
+```bash
+curl -s $BASE/samples/mission/$MISSION_ID | python3 -m json.tool
+curl -s $BASE/samples/mission/$MISSION_ID/summary | python3 -m json.tool
+SAMPLE_ID=$(curl -s $BASE/samples/mission/$MISSION_ID | python3 -c "import json,sys; print(json.load(sys.stdin)[0]['id'])")
+```
+
+Command an onboard analysis. It is uplink-gated (`UplinkResult`, kind `analyse_sample`) and validated first (`409` with a reason if the sample is not `collected`, the rover is disabled, or it lacks battery). Results arrive after `SAMPLE_ANALYSIS_SECONDS` once the rover is parked:
+
+```bash
+curl -s -X POST $BASE/samples/$SAMPLE_ID/analyse | python3 -m json.tool
+curl -s $BASE/samples/$SAMPLE_ID | python3 -m json.tool   # state, analysis, custody
+```
+
+Archive an analysed sample with an optional note (`409` until it is analysed):
+
+```bash
+curl -s -X POST $BASE/samples/$SAMPLE_ID/archive \
+  -H "Content-Type: application/json" \
+  -d '{"note": "Priority sample for return"}' | python3 -m json.tool
+```
+
+Claude science brief for the whole sample set (requires `ANTHROPIC_API_KEY`):
+
+```bash
+curl -sN "$BASE/explain/llm/samples/$MISSION_ID" | grep '^data:' | head -5
+```
+
 ### Inspect communication status and queued uplinks
 
 ```bash
@@ -205,7 +236,10 @@ curl -s $BASE/comm/$MISSION_ID/queue | python3 -m json.tool
 | `/api/v1/explain` | Structured and Claude-powered explanations |
 | `/api/v1/comm/status` | Current uplink-window state |
 | `/api/v1/comm/{mission_id}/queue` | Pending uplinks |
+| `/api/v1/samples/mission/{mission_id}` | Sample registry for a mission (`/summary` for counts, flags and top samples) |
+| `/api/v1/samples/{sample_id}/analyse` | Command an onboard analysis (uplink-gated) |
+| `/api/v1/samples/{sample_id}/archive` | Archive an analysed sample |
 
-Ground-control operations such as anomaly resolution, autonomy-level changes, and AEGIS proposal approval/rejection can be gated by the communication window. When closed, the action is queued and delivered when the next window opens.
+Ground-control operations such as anomaly resolution, autonomy-level changes, AEGIS proposal approval/rejection, ground-selected targets and sample analyses can be gated by the communication window. When closed, the action is queued and delivered when the next window opens.
 
 For the authoritative endpoint schemas and current request/response models, use the generated OpenAPI documentation.

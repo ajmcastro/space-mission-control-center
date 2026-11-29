@@ -85,5 +85,9 @@ class Settings(BaseSettings):
     comm_slot_seconds: float = 60.0           # seconds between successive uplink window openings
     comm_window_duration_seconds: float = 15.0  # how long each uplink window stays open
 
+    # Sample Chain of Custody (V5)
+    sample_analysis_cost: float = 40.0      # battery units drawn by one onboard analysis
+    sample_analysis_seconds: float = 4.0    # instrument run time before results are available
+
 
 settings = Settings()

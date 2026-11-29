@@ -28,6 +28,7 @@ It is designed as an educational and portfolio project exploring how software ar
 - 🌐 Physics-aware **digital twin** simulation
 - 🛡️ Autonomous fault detection, protection, and recovery
 - 🔭 **AEGIS-style science autonomy** for self-directed target selection
+- 🧪 **Sample chain of custody** — every sample registered at collection, analysed onboard via uplink-gated commands, archived by the science team, with a Claude science brief
 - 🌋 Dynamic terrain with geysers, ice fractures, frost cycles, and fog of war
 - 📡 Communication windows with delayed command uplink
 - 📊 Real-time telemetry over WebSockets
@@ -46,9 +47,9 @@ The interface is designed as an operations console: realistic and data-dense, wi
 **Workspace highlights**
 
 - **Global status bar** — live uplink-window countdown, DSN link health, UTC clock and the command palette are always visible.
-- **Mission workspace** — mission header with actions, a full-height tabbed view (Map, 3D, Telemetry, Charts, Timeline, Explain, Anomalies) and a resizable, collapsible side panel with rover cards, active anomalies and objectives. The active tab is part of the URL (`?tab=3d`), so views can be bookmarked and shared.
+- **Mission workspace** — mission header with actions, a full-height tabbed view (Map, 3D, Telemetry, Charts, Timeline, Explain, Anomalies, Samples) and a resizable, collapsible side panel with rover cards, active anomalies and objectives. The active tab is part of the URL (`?tab=3d`), so views can be bookmarked and shared.
 - **Command palette (⌘K)** — jump to any mission, switch tabs, deploy rovers, plan or execute routes, toggle the theme.
-- **Keyboard shortcuts** — press `?` for the full list (`1`–`7` switch tabs, `O` / `T` / `V` / `C` / `M` switch 3D cameras, `X` sends a rover to a clicked cell, `B` replays in 3D, `\` toggles the side panel, `S` toggles the science overlay, `G D` / `G P` navigate, `⇧L` toggles the theme, `Space` / `←` `→` drive timeline playback).
+- **Keyboard shortcuts** — press `?` for the full list (`1`–`8` switch tabs, `O` / `T` / `V` / `C` / `M` switch 3D cameras, `X` sends a rover to a clicked cell, `B` replays in 3D, `J` / `K` / `A` / `I` browse, analyse and brief in the Samples tab, `\` toggles the side panel, `S` toggles the science overlay, `G D` / `G P` navigate, `⇧L` toggles the theme, `Space` / `←` `→` drive timeline playback).
 - **Notifications** — toasts for new anomalies, rovers entering safe mode, completed objectives, mission completion and commands queued behind a closed uplink window.
 
 ### Dashboard
@@ -137,6 +138,18 @@ Every detected fault with its autonomous or ground resolution, filterable by sta
   <img src="images/07.MissionAnomaliesHistory.png" alt="Mission anomaly history" width="950">
 </p>
 
+### Sample Registry
+
+Every sample a rover seals is registered with its site, terrain, distance to the nearest geyser vent, sim tick and day/night state. Ground control commands an onboard analysis through the uplink window; results (water ice, salinity, silica, organics, phosphate, H₂, pH) yield a 0–10 scientific-significance score and habitability flags, and the analysed sample can then be archived. The full chain of custody — collected, commanded, analysing, analysed, archived, with actor and note — is kept per sample. The **Science brief** asks Claude to summarise the significance of the whole set.
+
+<p align="center">
+  <img src="images/16.MissionSamples.png" alt="Sample registry with chain of custody" width="950">
+</p>
+
+<p align="center">
+  <img src="images/17.MissionSamplesBrief.png" alt="Sample registry science brief" width="950">
+</p>
+
 ### Plan Explanation and Claude Analysis
 
 The full command sequence with per-step rationale and battery cost, side by side with a streamed Claude analysis of the plan (requires `ANTHROPIC_API_KEY`).
@@ -162,6 +175,8 @@ The full command sequence with per-step rationale and battery cost, side by side
   <img src="images/light/11.Mission3DHorizon.png" alt="3D horizon view in light theme" width="470">
   <img src="images/light/13.Mission3DChaseCam.png" alt="Chase camera in light theme" width="470">
   <img src="images/light/14.Mission3DMastcam.png" alt="Mast camera in light theme" width="470">
+  <img src="images/light/16.MissionSamples.png" alt="Sample registry in light theme" width="470">
+  <img src="images/light/17.MissionSamplesBrief.png" alt="Sample science brief in light theme" width="470">
 </p>
 
 Light-theme versions of every screen are in [`images/light/`](images/light/).
@@ -352,6 +367,17 @@ This models a useful concept in future robotic exploration: rather than treating
 
 ---
 
+### Sample Chain of Custody
+
+Real missions track every sample from collection through analysis. Each `COLLECT_SAMPLE` command registers a `Sample` (catalogue code `ENC-001`, `ENC-002`, …) with its collection context. Its lifecycle is `collected → analysing → analysed → archived`:
+
+- **Analyse** is a ground command gated by the uplink window. Onboard, it waits until the rover is parked (no plan executing), holds the rover so no new plan starts mid-run, draws `SAMPLE_ANALYSIS_COST` battery and reports after `SAMPLE_ANALYSIS_SECONDS`. One analysis runs per rover at a time.
+- **Results** are deterministic per sample and shaped by vent proximity, following the plume chemistry Cassini measured at Enceladus: ocean-sourced salts, hydrothermal silica, molecular hydrogen, organics and phosphate.
+- **Archive** is a ground-side curation step with an optional note.
+- Every transition is appended to the sample's chain of custody and published on the bus (`sample.analysis_started`, `sample.analysed`, `sample.archived`), so it also appears as a `science_event` in telemetry.
+
+---
+
 ### Dynamic Enceladus Environment
 
 The simulated environment is designed to evolve during the mission.
@@ -447,7 +473,8 @@ When an Anthropic API key is configured, Claude can use that structured context 
 - mission plans;
 - mission outcomes;
 - anomalies;
-- autonomous decisions.
+- autonomous decisions;
+- the scientific significance of the collected sample set.
 
 LLM output is therefore used as an **explanation layer**, not as the sole source of mission-control truth.
 
@@ -498,6 +525,7 @@ Streaming explanations are delivered using Server-Sent Events.
 | Telemetry service | Real-time WebSocket telemetry and event history |
 | Explainability service | Structured decision records and Claude-powered explanations |
 | Communication service | Communication windows and queued uplink commands |
+| Sample service | Sample registry, uplink-gated onboard analysis, archiving and chain of custody |
 
 ---
 
@@ -773,6 +801,7 @@ The tests cover areas such as:
 - autonomous behavior;
 - AEGIS-style target selection;
 - communication windows;
+- sample chain of custody;
 - API behavior.
 
 Linting is available with:
@@ -789,7 +818,7 @@ The backend exposes several types of interfaces.
 
 ### REST
 
-Mission creation, planning, simulation control, rover state, anomalies, communications, and related operations are exposed through versioned FastAPI endpoints. V6 adds `POST /api/v1/simulation/rovers/{rover_id}/target` (send a rover to a ground-selected cell, gated by the uplink window); see [API Workflows](docs/api-workflows.md).
+Mission creation, planning, simulation control, rover state, anomalies, communications, and related operations are exposed through versioned FastAPI endpoints. V6 adds `POST /api/v1/simulation/rovers/{rover_id}/target` (send a rover to a ground-selected cell, gated by the uplink window). V5 adds the sample registry under `/api/v1/samples` — list and summary per mission, `POST /samples/{id}/analyse` (uplink-gated) and `POST /samples/{id}/archive`; see [API Workflows](docs/api-workflows.md).
 
 Run the backend and open:
 

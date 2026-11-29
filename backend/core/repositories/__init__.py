@@ -4,6 +4,7 @@ from .rover import RoverRepository
 from .plan import PlanRepository
 from .telemetry import TelemetryRepository
 from .anomaly import AnomalyRepository
+from .sample import SampleRepository
 
 __all__ = [
     "MissionRepository",
@@ -12,4 +13,5 @@ __all__ = [
     "PlanRepository",
     "TelemetryRepository",
     "AnomalyRepository",
+    "SampleRepository",
 ]

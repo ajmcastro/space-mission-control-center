@@ -12,6 +12,7 @@ from services.planning_service.service import PlanningService
 from services.simulation_service.service import SimulationService
 from services.explainability_service.service import ExplainabilityService
 from services.comm_service.service import CommWindowService
+from services.sample_service.service import SampleService
 
 
 async def get_session() -> AsyncGenerator[AsyncSession, None]:
@@ -37,3 +38,7 @@ def get_explainability_service(request: Request) -> ExplainabilityService:
 
 def get_comm_service(request: Request) -> CommWindowService:
     return request.app.state.comm_service
+
+
+def get_sample_service(request: Request) -> SampleService:
+    return request.app.state.sample_service

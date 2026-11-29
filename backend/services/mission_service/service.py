@@ -8,6 +8,7 @@ from core.config import settings
 from core.repositories import (
     MissionRepository, EnvironmentRepository,
     RoverRepository, PlanRepository, TelemetryRepository, AnomalyRepository,
+    SampleRepository,
 )
 from .schemas import MissionCreate, MissionUpdate
 from .store import generate_env
@@ -22,6 +23,7 @@ class MissionService:
         self._plans = PlanRepository()
         self._telemetry = TelemetryRepository()
         self._anomalies = AnomalyRepository()
+        self._samples = SampleRepository()
 
     async def create_mission(self, session: AsyncSession, data: MissionCreate) -> Mission:
         env_id = data.environment_id or str(uuid.uuid4())
@@ -115,6 +117,7 @@ class MissionService:
             return False
         await self._telemetry.delete_for_mission(session, mission_id)
         await self._anomalies.delete_for_mission(session, mission_id)
+        await self._samples.delete_for_mission(session, mission_id)
         await self._rovers.delete_for_mission(session, mission_id)
         await self._plans.delete_for_mission(session, mission_id)
         await self._environments.delete(session, mission.environment_id)

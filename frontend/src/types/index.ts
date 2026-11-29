@@ -35,7 +35,7 @@ export interface Mission {
 }
 
 export type RoverState =
-  | 'idle' | 'moving' | 'sampling' | 'charging'
+  | 'idle' | 'moving' | 'sampling' | 'analysing' | 'charging'
   | 'stuck' | 'comm_lost' | 'error' | 'safe_mode';
 
 export type AutonomyLevel = 'supervised' | 'semi_autonomous' | 'fully_autonomous';
@@ -177,7 +177,8 @@ export interface TelemetryEvent {
 
 // ─── Communication Windows (V4) ────────────────────────────────────────────
 
-export type UplinkKind = 'resolve_anomaly' | 'set_autonomy' | 'aegis_approve' | 'aegis_reject' | 'ground_target';
+export type UplinkKind =
+  | 'resolve_anomaly' | 'set_autonomy' | 'aegis_approve' | 'aegis_reject' | 'ground_target' | 'analyse_sample';
 
 export interface UplinkCommand {
   id: string;
@@ -202,4 +203,63 @@ export interface UplinkResult {
   delivered: boolean;
   uplink: UplinkCommand | null;
   result: Record<string, unknown> | null;
+}
+
+// ─── Sample Chain of Custody (V5) ────────────────────────────────────────────
+
+export type SampleState = 'collected' | 'analysing' | 'analysed' | 'archived';
+
+export interface CustodyEntry {
+  at: string;
+  state: SampleState;
+  actor: string;
+  note: string;
+}
+
+export interface SampleAnalysis {
+  water_ice_pct: number;
+  salinity_ppt: number;
+  silica_ppm: number;
+  organics_ppm: number;
+  phosphate_ppm: number;
+  h2_detected: boolean;
+  ph: number;
+  significance: number;
+  flags: string[];
+  summary: string;
+}
+
+export interface Sample {
+  id: string;
+  code: string;
+  mission_id: string;
+  rover_id: string;
+  rover_name: string;
+  x: number;
+  y: number;
+  terrain: TerrainType;
+  elevation: number;
+  science_value: number;
+  geyser_distance: number | null;
+  sim_tick: number;
+  night: boolean;
+  collected_at: string;
+  state: SampleState;
+  analysis: SampleAnalysis | null;
+  analysed_at: string | null;
+  archived_at: string | null;
+  custody: CustodyEntry[];
+}
+
+export interface SampleSummary {
+  mission_id: string;
+  total: number;
+  analysis_cost: number;
+  analysis_seconds: number;
+  by_state: Record<SampleState, number>;
+  by_terrain: Record<string, number>;
+  by_rover: Record<string, number>;
+  mean_significance: number | null;
+  flags: Record<string, number>;
+  top: { id: string; code: string; significance: number; summary: string }[];
 }

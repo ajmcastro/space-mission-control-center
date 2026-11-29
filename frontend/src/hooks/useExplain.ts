@@ -1,8 +1,8 @@
 import { useState, useCallback, useRef } from 'react';
-import { explainApi } from '@/services/api';
+import { explainApi, type ExplainSubject } from '@/services/api';
 
 export function useLLMExplain(
-  subject: 'plan' | 'mission' | 'anomaly',
+  subject: ExplainSubject,
   id: string | null,
 ) {
   const [text, setText] = useState('');

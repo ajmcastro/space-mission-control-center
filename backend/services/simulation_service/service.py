@@ -23,7 +23,9 @@ from .aegis import select_target, AegisTarget
 log = structlog.get_logger(__name__)
 
 # States in which a rover is already carrying out (or recovering from) a plan.
-_BUSY_STATES = {RoverState.MOVING, RoverState.SAMPLING, RoverState.STUCK, RoverState.SAFE_MODE}
+_BUSY_STATES = {
+    RoverState.MOVING, RoverState.SAMPLING, RoverState.ANALYSING, RoverState.STUCK, RoverState.SAFE_MODE,
+}
 
 
 class SimulationService:
@@ -41,6 +43,18 @@ class SimulationService:
         self._anomalies = AnomalyRepository()
         # AEGIS supervised proposals: rover_id → AegisTarget (pending approval)
         self._aegis_proposals: dict[str, AegisTarget] = {}
+        self._executing: dict[str, str] = {}   # rover_id → plan_id currently driving it
+        self._held: set[str] = set()           # rovers parked for an onboard activity (sample analysis)
+
+    def is_executing(self, rover_id: str) -> bool:
+        return rover_id in self._executing
+
+    def hold_rover(self, rover_id: str) -> None:
+        """Keep plan execution from starting on this rover until `release_rover`."""
+        self._held.add(rover_id)
+
+    def release_rover(self, rover_id: str) -> None:
+        self._held.discard(rover_id)
 
     async def _reveal(
         self,
@@ -219,6 +233,8 @@ class SimulationService:
             return "Mission is not active"
         if rover.state in _BUSY_STATES:
             return f"Rover is {rover.state.value.replace('_', ' ')}; wait until it is idle"
+        if rover_id in self._held:
+            return "Rover is busy with an onboard activity; wait until it is idle"
         env = await EnvironmentRepository().get(session, mission.environment_id)
         cell = env.grid.get_cell(x, y) if env else None
         if cell is None:
@@ -367,435 +383,445 @@ class SimulationService:
             if not plan:
                 log.warning("execute_plan_no_plan", plan_id=plan_id)
                 return
+            # A rover parked for an onboard activity finishes it before driving again.
+            while plan.rover_id in self._held:
+                await asyncio.sleep(0.25)
+            self._executing[plan.rover_id] = plan_id
+            try:
+                await self._drive_plan(session, mission_id, plan_id, plan)
+            finally:
+                if self._executing.get(plan.rover_id) == plan_id:
+                    self._executing.pop(plan.rover_id, None)
 
-            mission = await self._missions.get(session, mission_id)
-            if not mission:
-                log.warning("execute_plan_no_mission", mission_id=mission_id)
-                return
+    async def _drive_plan(self, session: AsyncSession, mission_id: str, plan_id: str, plan: Plan) -> None:
+        mission = await self._missions.get(session, mission_id)
+        if not mission:
+            log.warning("execute_plan_no_mission", mission_id=mission_id)
+            return
 
-            env_repo = EnvironmentRepository()
-            env = await env_repo.get(session, mission.environment_id)
-            if not env:
-                log.warning("execute_plan_no_env", env_id=mission.environment_id)
-                return
+        env_repo = EnvironmentRepository()
+        env = await env_repo.get(session, mission.environment_id)
+        if not env:
+            log.warning("execute_plan_no_env", env_id=mission.environment_id)
+            return
 
-            rover = await self._rovers.get(session, plan.rover_id)
-            if not rover:
-                log.warning("execute_plan_no_rover", rover_id=plan.rover_id)
-                return
+        rover = await self._rovers.get(session, plan.rover_id)
+        if not rover:
+            log.warning("execute_plan_no_rover", rover_id=plan.rover_id)
+            return
 
-            log.info(
-                "execute_plan_ready",
-                plan_id=plan_id, rover=rover.name,
-                steps=len(plan.steps), rover_pos=(rover.x, rover.y),
-            )
+        log.info(
+            "execute_plan_ready",
+            plan_id=plan_id, rover=rover.name,
+            steps=len(plan.steps), rover_pos=(rover.x, rover.y),
+        )
 
-            anomalies: list[Anomaly] = []
+        anomalies: list[Anomaly] = []
 
-            # Resume from the rover's current position only when it has already moved
-            # (steps_taken > 0). A fresh rover always starts from step 0, even if its
-            # spawn point happens to match a later waypoint in the plan (e.g. return_to_base).
-            resume_idx = 0
-            if rover.steps_taken > 0:
-                for i, step in enumerate(plan.steps):
-                    if (step.command.type == CommandType.MOVE
-                            and step.command.target_x == rover.x
-                            and step.command.target_y == rover.y):
-                        resume_idx = i + 1
+        # Resume from the rover's current position only when it has already moved
+        # (steps_taken > 0). A fresh rover always starts from step 0, even if its
+        # spawn point happens to match a later waypoint in the plan (e.g. return_to_base).
+        resume_idx = 0
+        if rover.steps_taken > 0:
+            for i, step in enumerate(plan.steps):
+                if (step.command.type == CommandType.MOVE
+                        and step.command.target_x == rover.x
+                        and step.command.target_y == rover.y):
+                    resume_idx = i + 1
 
-            log.info("execute_plan_resume", resume_idx=resume_idx, total_steps=len(plan.steps))
+        log.info("execute_plan_resume", resume_idx=resume_idx, total_steps=len(plan.steps))
 
-            pending = list(plan.steps[resume_idx:])
-            idx = 0
-            while idx < len(pending):
-                step = pending[idx]
+        pending = list(plan.steps[resume_idx:])
+        idx = 0
+        while idx < len(pending):
+            step = pending[idx]
 
-                # Non-operational state: FPS already decided last iteration; honour it.
-                if not rover.is_operational:
-                    log.info(
-                        "execute_plan_halted",
-                        rover_state=rover.state.value, step=step.sequence,
-                    )
-                    break
+            # Non-operational state: FPS already decided last iteration; honour it.
+            if not rover.is_operational:
+                log.info(
+                    "execute_plan_halted",
+                    rover_state=rover.state.value, step=step.sequence,
+                )
+                break
 
-                cmd, anomaly = await self._executor.execute(step.command, rover, env, session)
-                await self._rovers.save(session, rover)
+            cmd, anomaly = await self._executor.execute(step.command, rover, env, session)
+            await self._rovers.save(session, rover)
 
-                # Reveal terrain around the rover's new position after every move.
-                await self._reveal(session, env, mission_id, rover.id, rover.x, rover.y)
+            # Reveal terrain around the rover's new position after every move.
+            await self._reveal(session, env, mission_id, rover.id, rover.x, rover.y)
 
-                if anomaly:
-                    anomalies.append(anomaly)
-                    await self._anomalies.append(session, anomaly)
+            if anomaly:
+                anomalies.append(anomaly)
+                await self._anomalies.append(session, anomaly)
+                await self._bus.publish(MissionEvent(
+                    type=EventType.ANOMALY_DETECTED,
+                    stream=settings.anomaly_stream,
+                    mission_id=mission_id,
+                    rover_id=rover.id,
+                    payload={"type": anomaly.type.value, "severity": anomaly.severity.value},
+                ))
+
+                # ── Fault Protection System ──────────────────────────────
+                fps_result = self._fps.handle(
+                    rover, anomaly, mission.objectives, env.grid
+                )
+
+                await self._bus.publish(MissionEvent(
+                    type=EventType.FPS_RULE_TRIGGERED,
+                    stream=settings.telemetry_stream,
+                    mission_id=mission_id,
+                    rover_id=rover.id,
+                    payload={
+                        "anomaly_type": anomaly.type.value,
+                        "action": fps_result.action.value,
+                        "reason": fps_result.reason,
+                        "streak": rover.anomaly_streak,
+                    },
+                ))
+
+                if fps_result.action == FPSAction.SAFE_MODE:
+                    rover.state = RoverState.SAFE_MODE
+                    rover.safe_mode_reason = fps_result.reason
+                    await self._rovers.save(session, rover)
+                    await session.commit()
                     await self._bus.publish(MissionEvent(
-                        type=EventType.ANOMALY_DETECTED,
-                        stream=settings.anomaly_stream,
-                        mission_id=mission_id,
-                        rover_id=rover.id,
-                        payload={"type": anomaly.type.value, "severity": anomaly.severity.value},
-                    ))
-
-                    # ── Fault Protection System ──────────────────────────────
-                    fps_result = self._fps.handle(
-                        rover, anomaly, mission.objectives, env.grid
-                    )
-
-                    await self._bus.publish(MissionEvent(
-                        type=EventType.FPS_RULE_TRIGGERED,
+                        type=EventType.SAFE_MODE_ENTERED,
                         stream=settings.telemetry_stream,
                         mission_id=mission_id,
                         rover_id=rover.id,
-                        payload={
-                            "anomaly_type": anomaly.type.value,
-                            "action": fps_result.action.value,
-                            "reason": fps_result.reason,
-                            "streak": rover.anomaly_streak,
-                        },
+                        payload={"reason": fps_result.reason},
                     ))
+                    log.warning(
+                        "fps_safe_mode_entered",
+                        rover=rover.name, reason=fps_result.reason,
+                    )
+                    break
 
-                    if fps_result.action == FPSAction.SAFE_MODE:
-                        rover.state = RoverState.SAFE_MODE
-                        rover.safe_mode_reason = fps_result.reason
-                        await self._rovers.save(session, rover)
-                        await session.commit()
-                        await self._bus.publish(MissionEvent(
-                            type=EventType.SAFE_MODE_ENTERED,
-                            stream=settings.telemetry_stream,
+                if fps_result.action == FPSAction.CONTINUE:
+                    anomaly.resolve(fps_result.resolution)
+                    await self._anomalies.resolve(
+                        session, anomaly.id, fps_result.resolution.value
+                    )
+                    await session.commit()
+                    # Fall through: advance idx normally below.
+
+                elif fps_result.action == FPSAction.RETRY:
+                    # Restore IDLE so the executor can run the step again.
+                    rover.state = RoverState.IDLE
+                    await self._rovers.save(session, rover)
+                    await session.commit()
+                    await asyncio.sleep(1.0)
+                    # Do NOT advance idx — same step will be retried.
+                    continue
+
+                elif fps_result.action == FPSAction.REVERSE:
+                    if rover.path_history:
+                        px, py = rover.path_history[-1]
+                        reverse_cmd = Command(
                             mission_id=mission_id,
                             rover_id=rover.id,
-                            payload={"reason": fps_result.reason},
-                        ))
-                        log.warning(
-                            "fps_safe_mode_entered",
-                            rover=rover.name, reason=fps_result.reason,
-                        )
-                        break
-
-                    if fps_result.action == FPSAction.CONTINUE:
-                        anomaly.resolve(fps_result.resolution)
-                        await self._anomalies.resolve(
-                            session, anomaly.id, fps_result.resolution.value
-                        )
-                        await session.commit()
-                        # Fall through: advance idx normally below.
-
-                    elif fps_result.action == FPSAction.RETRY:
-                        # Restore IDLE so the executor can run the step again.
-                        rover.state = RoverState.IDLE
-                        await self._rovers.save(session, rover)
-                        await session.commit()
-                        await asyncio.sleep(1.0)
-                        # Do NOT advance idx — same step will be retried.
-                        continue
-
-                    elif fps_result.action == FPSAction.REVERSE:
-                        if rover.path_history:
-                            px, py = rover.path_history[-1]
-                            reverse_cmd = Command(
-                                mission_id=mission_id,
-                                rover_id=rover.id,
-                                type=CommandType.MOVE,
-                                sequence=-1,
-                                target_x=px,
-                                target_y=py,
-                            )
-                            rover.state = RoverState.IDLE
-                            await self._rovers.save(session, rover)
-                            await session.commit()
-                            await self._executor.execute(reverse_cmd, rover, env, session)
-                            await self._rovers.save(session, rover)
-                            await self._reveal(session, env, mission_id, rover.id, rover.x, rover.y)
-                        anomaly.resolve(fps_result.resolution)
-                        await self._anomalies.resolve(
-                            session, anomaly.id, fps_result.resolution.value
+                            type=CommandType.MOVE,
+                            sequence=-1,
+                            target_x=px,
+                            target_y=py,
                         )
                         rover.state = RoverState.IDLE
                         await self._rovers.save(session, rover)
                         await session.commit()
-                        # Retry the original step (do NOT advance idx).
-                        continue
-
-                    elif fps_result.action == FPSAction.REPLAN:
-                        # Swap remaining steps for the freshly computed commands.
-                        new_steps = [
-                            PlanStep(
-                                sequence=i,
-                                command=c,
-                                rationale="FPS replan",
-                            )
-                            for i, c in enumerate(fps_result.new_commands)
-                        ]
-                        pending = new_steps
-                        idx = 0
-                        anomaly.resolve(fps_result.resolution)
-                        await self._anomalies.resolve(
-                            session, anomaly.id, fps_result.resolution.value
-                        )
-                        rover.state = RoverState.IDLE
-                        await self._rovers.save(session, rover)
-                        await session.commit()
-                        await self._bus.publish(MissionEvent(
-                            type=EventType.REPLAN_TRIGGERED,
-                            stream=settings.mission_stream,
-                            mission_id=mission_id,
-                            rover_id=rover.id,
-                            payload={"reason": fps_result.reason, "new_steps": len(new_steps)},
-                        ))
-                        log.info(
-                            "fps_replanned",
-                            rover=rover.name,
-                            reason=fps_result.reason,
-                            new_steps=len(new_steps),
-                        )
-                        continue
-                else:
-                    # Clean step — reset the anomaly streak.
-                    self._fps.reset_streak(rover)
-
-                # ── Dynamic terrain tick (V4) ────────────────────────────────
-                terrain_changes = self._terrain.tick(env, mission_id, rover.id)
-                if terrain_changes:
-                    await env_repo.save(session, env)
-                    for change in terrain_changes:
-                        await self._bus.publish(MissionEvent(
-                            type=change.event_type,
-                            stream=settings.telemetry_stream,
-                            mission_id=mission_id,
-                            rover_id=rover.id,
-                            payload=change.payload | {"description": change.description,
-                                                       "x": change.x, "y": change.y},
-                        ))
-                        # If an ice fracture or geyser eruption blocks the planned path,
-                        # synthesise a PATH_BLOCKED anomaly so the FPS can replan.
-                        affected = (change.x, change.y)
-                        path_coords = {
-                            (s.command.target_x, s.command.target_y)
-                            for s in pending[idx:]
-                            if s.command.target_x is not None
-                        }
-                        if affected in path_coords and change.event_type in (
-                            EventType.ICE_FRACTURE, EventType.GEYSER_ERUPTION
-                        ):
-                            from core.models.anomaly import Anomaly, AnomalyType, AnomalySeverity
-                            path_anomaly = Anomaly(
-                                type=AnomalyType.PATH_BLOCKED,
-                                severity=AnomalySeverity.HIGH,
-                                mission_id=mission_id,
-                                rover_id=rover.id,
-                                x=change.x, y=change.y,
-                                description=change.description,
-                            )
-                            await self._anomalies.append(session, path_anomaly)
-                            await self._bus.publish(MissionEvent(
-                                type=EventType.ANOMALY_DETECTED,
-                                stream=settings.anomaly_stream,
-                                mission_id=mission_id,
-                                rover_id=rover.id,
-                                payload={"type": path_anomaly.type.value,
-                                         "severity": path_anomaly.severity.value},
-                            ))
-                            fps_result = self._fps.handle(
-                                rover, path_anomaly, mission.objectives, env.grid
-                            )
-                            if fps_result.action == FPSAction.REPLAN and fps_result.new_commands:
-                                new_steps = [
-                                    PlanStep(sequence=i, command=c, rationale="terrain replan")
-                                    for i, c in enumerate(fps_result.new_commands)
-                                ]
-                                pending = new_steps
-                                idx = 0
-                                path_anomaly.resolve(fps_result.resolution)
-                                await self._anomalies.resolve(
-                                    session, path_anomaly.id, fps_result.resolution.value
-                                )
-                                await self._bus.publish(MissionEvent(
-                                    type=EventType.REPLAN_TRIGGERED,
-                                    stream=settings.mission_stream,
-                                    mission_id=mission_id,
-                                    rover_id=rover.id,
-                                    payload={"reason": fps_result.reason,
-                                             "new_steps": len(new_steps)},
-                                ))
-                                # Restart the loop from step 0 of the new plan so that
-                                # pending[0] is not skipped by the idx += 1 below.
-                                continue
-
-                # Mark objectives completed when rover reaches a target position.
-                for obj in mission.objectives:
-                    if not obj.completed and (rover.x, rover.y) == (obj.target_x, obj.target_y):
-                        obj.complete()
-                await self._missions.save(session, mission)
-                await session.commit()
-
-                idx += 1
-
-            log.info("execute_plan_done", plan_id=plan_id, rover_pos=(rover.x, rover.y))
-
-            # ── AEGIS autonomous continuation ────────────────────────────────
-            # When the rover exhausts its assigned plan and is still operational,
-            # use AEGIS scoring to pick the next science target automatically
-            # (semi/fully autonomous) or propose it for ground control (supervised).
-            if (
-                rover.is_operational
-                and rover.autonomy_level != AutonomyLevel.SUPERVISED
-                and rover.aegis_objectives_generated < settings.aegis_max_auto_objectives
-            ):
-                aegis_steps = await self._aegis_extend(
-                    session, mission, rover, env, mission_id, env_repo
-                )
-                if aegis_steps:
-                    # Run AEGIS steps through the same full execution loop (reuse pending/idx).
-                    pending = aegis_steps
-                    idx = 0
-                    while idx < len(pending):
-                        step = pending[idx]
-                        if not rover.is_operational:
-                            break
-
-                        cmd, anomaly = await self._executor.execute(step.command, rover, env, session)
+                        await self._executor.execute(reverse_cmd, rover, env, session)
                         await self._rovers.save(session, rover)
                         await self._reveal(session, env, mission_id, rover.id, rover.x, rover.y)
+                    anomaly.resolve(fps_result.resolution)
+                    await self._anomalies.resolve(
+                        session, anomaly.id, fps_result.resolution.value
+                    )
+                    rover.state = RoverState.IDLE
+                    await self._rovers.save(session, rover)
+                    await session.commit()
+                    # Retry the original step (do NOT advance idx).
+                    continue
 
-                        if anomaly:
-                            anomalies.append(anomaly)
-                            await self._anomalies.append(session, anomaly)
-                            await self._bus.publish(MissionEvent(
-                                type=EventType.ANOMALY_DETECTED,
-                                stream=settings.anomaly_stream,
-                                mission_id=mission_id,
-                                rover_id=rover.id,
-                                payload={"type": anomaly.type.value, "severity": anomaly.severity.value},
-                            ))
-                            fps_result = self._fps.handle(rover, anomaly, mission.objectives, env.grid)
-                            await self._bus.publish(MissionEvent(
-                                type=EventType.FPS_RULE_TRIGGERED,
-                                stream=settings.telemetry_stream,
-                                mission_id=mission_id,
-                                rover_id=rover.id,
-                                payload={
-                                    "anomaly_type": anomaly.type.value,
-                                    "action": fps_result.action.value,
-                                    "reason": fps_result.reason,
-                                    "streak": rover.anomaly_streak,
-                                },
-                            ))
-                            if fps_result.action == FPSAction.SAFE_MODE:
-                                rover.state = RoverState.SAFE_MODE
-                                rover.safe_mode_reason = fps_result.reason
-                                await self._rovers.save(session, rover)
-                                await session.commit()
-                                break
-                            elif fps_result.action == FPSAction.CONTINUE:
-                                anomaly.resolve(fps_result.resolution)
-                                await self._anomalies.resolve(session, anomaly.id, fps_result.resolution.value)
-                                await session.commit()
-                            elif fps_result.action == FPSAction.RETRY:
-                                rover.state = RoverState.IDLE
-                                await self._rovers.save(session, rover)
-                                await session.commit()
-                                await asyncio.sleep(1.0)
-                                continue
-                            elif fps_result.action == FPSAction.REVERSE:
-                                if rover.path_history:
-                                    px, py = rover.path_history[-1]
-                                    reverse_cmd = Command(
-                                        mission_id=mission_id, rover_id=rover.id,
-                                        type=CommandType.MOVE, sequence=-1,
-                                        target_x=px, target_y=py,
-                                    )
-                                    rover.state = RoverState.IDLE
-                                    await self._rovers.save(session, rover)
-                                    await session.commit()
-                                    await self._executor.execute(reverse_cmd, rover, env, session)
-                                    await self._rovers.save(session, rover)
-                                    await self._reveal(session, env, mission_id, rover.id, rover.x, rover.y)
-                                anomaly.resolve(fps_result.resolution)
-                                await self._anomalies.resolve(session, anomaly.id, fps_result.resolution.value)
-                                rover.state = RoverState.IDLE
-                                await self._rovers.save(session, rover)
-                                await session.commit()
-                                continue
-                            elif fps_result.action == FPSAction.REPLAN:
-                                new_steps = [
-                                    PlanStep(sequence=i, command=c, rationale="AEGIS FPS replan")
-                                    for i, c in enumerate(fps_result.new_commands)
-                                ]
-                                pending = new_steps
-                                idx = 0
-                                anomaly.resolve(fps_result.resolution)
-                                await self._anomalies.resolve(session, anomaly.id, fps_result.resolution.value)
-                                rover.state = RoverState.IDLE
-                                await self._rovers.save(session, rover)
-                                await session.commit()
-                                continue
-                        else:
-                            self._fps.reset_streak(rover)
-
-                        terrain_changes = self._terrain.tick(env, mission_id, rover.id)
-                        if terrain_changes:
-                            await env_repo.save(session, env)
-                            for change in terrain_changes:
-                                await self._bus.publish(MissionEvent(
-                                    type=change.event_type,
-                                    stream=settings.telemetry_stream,
-                                    mission_id=mission_id,
-                                    rover_id=rover.id,
-                                    payload=change.payload | {"description": change.description,
-                                                               "x": change.x, "y": change.y},
-                                ))
-
-                        for obj in mission.objectives:
-                            if not obj.completed and (rover.x, rover.y) == (obj.target_x, obj.target_y):
-                                obj.complete()
-                        await self._missions.save(session, mission)
-                        await session.commit()
-
-                        idx += 1
-
-            elif (
-                rover.is_operational
-                and rover.autonomy_level == AutonomyLevel.SUPERVISED
-                and rover.aegis_objectives_generated < settings.aegis_max_auto_objectives
-            ):
-                target = select_target(rover, env.grid, AutonomyLevel.SUPERVISED)
-                if target:
-                    self._aegis_proposals[rover.id] = target
+                elif fps_result.action == FPSAction.REPLAN:
+                    # Swap remaining steps for the freshly computed commands.
+                    new_steps = [
+                        PlanStep(
+                            sequence=i,
+                            command=c,
+                            rationale="FPS replan",
+                        )
+                        for i, c in enumerate(fps_result.new_commands)
+                    ]
+                    pending = new_steps
+                    idx = 0
+                    anomaly.resolve(fps_result.resolution)
+                    await self._anomalies.resolve(
+                        session, anomaly.id, fps_result.resolution.value
+                    )
+                    rover.state = RoverState.IDLE
+                    await self._rovers.save(session, rover)
+                    await session.commit()
                     await self._bus.publish(MissionEvent(
-                        type=EventType.AEGIS_TARGET_PROPOSED,
+                        type=EventType.REPLAN_TRIGGERED,
                         stream=settings.mission_stream,
                         mission_id=mission_id,
                         rover_id=rover.id,
-                        payload={
-                            "x": target.x, "y": target.y,
-                            "score": round(target.score, 3),
-                            "reason": target.reason,
-                        },
+                        payload={"reason": fps_result.reason, "new_steps": len(new_steps)},
                     ))
                     log.info(
-                        "aegis_proposal_pending",
+                        "fps_replanned",
                         rover=rover.name,
-                        target=(target.x, target.y),
-                        reason=target.reason,
+                        reason=fps_result.reason,
+                        new_steps=len(new_steps),
                     )
+                    continue
+            else:
+                # Clean step — reset the anomaly streak.
+                self._fps.reset_streak(rover)
 
-            # Final objective check — guards against objectives whose matching step was
-            # skipped by a terrain-replan or whose loop iteration exited early.
-            final_obj_changed = False
+            # ── Dynamic terrain tick (V4) ────────────────────────────────
+            terrain_changes = self._terrain.tick(env, mission_id, rover.id)
+            if terrain_changes:
+                await env_repo.save(session, env)
+                for change in terrain_changes:
+                    await self._bus.publish(MissionEvent(
+                        type=change.event_type,
+                        stream=settings.telemetry_stream,
+                        mission_id=mission_id,
+                        rover_id=rover.id,
+                        payload=change.payload | {"description": change.description,
+                                                   "x": change.x, "y": change.y},
+                    ))
+                    # If an ice fracture or geyser eruption blocks the planned path,
+                    # synthesise a PATH_BLOCKED anomaly so the FPS can replan.
+                    affected = (change.x, change.y)
+                    path_coords = {
+                        (s.command.target_x, s.command.target_y)
+                        for s in pending[idx:]
+                        if s.command.target_x is not None
+                    }
+                    if affected in path_coords and change.event_type in (
+                        EventType.ICE_FRACTURE, EventType.GEYSER_ERUPTION
+                    ):
+                        from core.models.anomaly import Anomaly, AnomalyType, AnomalySeverity
+                        path_anomaly = Anomaly(
+                            type=AnomalyType.PATH_BLOCKED,
+                            severity=AnomalySeverity.HIGH,
+                            mission_id=mission_id,
+                            rover_id=rover.id,
+                            x=change.x, y=change.y,
+                            description=change.description,
+                        )
+                        await self._anomalies.append(session, path_anomaly)
+                        await self._bus.publish(MissionEvent(
+                            type=EventType.ANOMALY_DETECTED,
+                            stream=settings.anomaly_stream,
+                            mission_id=mission_id,
+                            rover_id=rover.id,
+                            payload={"type": path_anomaly.type.value,
+                                     "severity": path_anomaly.severity.value},
+                        ))
+                        fps_result = self._fps.handle(
+                            rover, path_anomaly, mission.objectives, env.grid
+                        )
+                        if fps_result.action == FPSAction.REPLAN and fps_result.new_commands:
+                            new_steps = [
+                                PlanStep(sequence=i, command=c, rationale="terrain replan")
+                                for i, c in enumerate(fps_result.new_commands)
+                            ]
+                            pending = new_steps
+                            idx = 0
+                            path_anomaly.resolve(fps_result.resolution)
+                            await self._anomalies.resolve(
+                                session, path_anomaly.id, fps_result.resolution.value
+                            )
+                            await self._bus.publish(MissionEvent(
+                                type=EventType.REPLAN_TRIGGERED,
+                                stream=settings.mission_stream,
+                                mission_id=mission_id,
+                                rover_id=rover.id,
+                                payload={"reason": fps_result.reason,
+                                         "new_steps": len(new_steps)},
+                            ))
+                            # Restart the loop from step 0 of the new plan so that
+                            # pending[0] is not skipped by the idx += 1 below.
+                            continue
+
+            # Mark objectives completed when rover reaches a target position.
             for obj in mission.objectives:
                 if not obj.completed and (rover.x, rover.y) == (obj.target_x, obj.target_y):
                     obj.complete()
-                    final_obj_changed = True
-            if final_obj_changed:
-                await self._missions.save(session, mission)
-                await session.commit()
+            await self._missions.save(session, mission)
+            await session.commit()
 
-            # Final mission completion check
-            if all(o.completed for o in mission.objectives):
-                mission.complete()
-                await self._missions.save(session, mission)
-                await session.commit()
+            idx += 1
+
+        log.info("execute_plan_done", plan_id=plan_id, rover_pos=(rover.x, rover.y))
+
+        # ── AEGIS autonomous continuation ────────────────────────────────
+        # When the rover exhausts its assigned plan and is still operational,
+        # use AEGIS scoring to pick the next science target automatically
+        # (semi/fully autonomous) or propose it for ground control (supervised).
+        if (
+            rover.is_operational
+            and rover.autonomy_level != AutonomyLevel.SUPERVISED
+            and rover.aegis_objectives_generated < settings.aegis_max_auto_objectives
+        ):
+            aegis_steps = await self._aegis_extend(
+                session, mission, rover, env, mission_id, env_repo
+            )
+            if aegis_steps:
+                # Run AEGIS steps through the same full execution loop (reuse pending/idx).
+                pending = aegis_steps
+                idx = 0
+                while idx < len(pending):
+                    step = pending[idx]
+                    if not rover.is_operational:
+                        break
+
+                    cmd, anomaly = await self._executor.execute(step.command, rover, env, session)
+                    await self._rovers.save(session, rover)
+                    await self._reveal(session, env, mission_id, rover.id, rover.x, rover.y)
+
+                    if anomaly:
+                        anomalies.append(anomaly)
+                        await self._anomalies.append(session, anomaly)
+                        await self._bus.publish(MissionEvent(
+                            type=EventType.ANOMALY_DETECTED,
+                            stream=settings.anomaly_stream,
+                            mission_id=mission_id,
+                            rover_id=rover.id,
+                            payload={"type": anomaly.type.value, "severity": anomaly.severity.value},
+                        ))
+                        fps_result = self._fps.handle(rover, anomaly, mission.objectives, env.grid)
+                        await self._bus.publish(MissionEvent(
+                            type=EventType.FPS_RULE_TRIGGERED,
+                            stream=settings.telemetry_stream,
+                            mission_id=mission_id,
+                            rover_id=rover.id,
+                            payload={
+                                "anomaly_type": anomaly.type.value,
+                                "action": fps_result.action.value,
+                                "reason": fps_result.reason,
+                                "streak": rover.anomaly_streak,
+                            },
+                        ))
+                        if fps_result.action == FPSAction.SAFE_MODE:
+                            rover.state = RoverState.SAFE_MODE
+                            rover.safe_mode_reason = fps_result.reason
+                            await self._rovers.save(session, rover)
+                            await session.commit()
+                            break
+                        elif fps_result.action == FPSAction.CONTINUE:
+                            anomaly.resolve(fps_result.resolution)
+                            await self._anomalies.resolve(session, anomaly.id, fps_result.resolution.value)
+                            await session.commit()
+                        elif fps_result.action == FPSAction.RETRY:
+                            rover.state = RoverState.IDLE
+                            await self._rovers.save(session, rover)
+                            await session.commit()
+                            await asyncio.sleep(1.0)
+                            continue
+                        elif fps_result.action == FPSAction.REVERSE:
+                            if rover.path_history:
+                                px, py = rover.path_history[-1]
+                                reverse_cmd = Command(
+                                    mission_id=mission_id, rover_id=rover.id,
+                                    type=CommandType.MOVE, sequence=-1,
+                                    target_x=px, target_y=py,
+                                )
+                                rover.state = RoverState.IDLE
+                                await self._rovers.save(session, rover)
+                                await session.commit()
+                                await self._executor.execute(reverse_cmd, rover, env, session)
+                                await self._rovers.save(session, rover)
+                                await self._reveal(session, env, mission_id, rover.id, rover.x, rover.y)
+                            anomaly.resolve(fps_result.resolution)
+                            await self._anomalies.resolve(session, anomaly.id, fps_result.resolution.value)
+                            rover.state = RoverState.IDLE
+                            await self._rovers.save(session, rover)
+                            await session.commit()
+                            continue
+                        elif fps_result.action == FPSAction.REPLAN:
+                            new_steps = [
+                                PlanStep(sequence=i, command=c, rationale="AEGIS FPS replan")
+                                for i, c in enumerate(fps_result.new_commands)
+                            ]
+                            pending = new_steps
+                            idx = 0
+                            anomaly.resolve(fps_result.resolution)
+                            await self._anomalies.resolve(session, anomaly.id, fps_result.resolution.value)
+                            rover.state = RoverState.IDLE
+                            await self._rovers.save(session, rover)
+                            await session.commit()
+                            continue
+                    else:
+                        self._fps.reset_streak(rover)
+
+                    terrain_changes = self._terrain.tick(env, mission_id, rover.id)
+                    if terrain_changes:
+                        await env_repo.save(session, env)
+                        for change in terrain_changes:
+                            await self._bus.publish(MissionEvent(
+                                type=change.event_type,
+                                stream=settings.telemetry_stream,
+                                mission_id=mission_id,
+                                rover_id=rover.id,
+                                payload=change.payload | {"description": change.description,
+                                                           "x": change.x, "y": change.y},
+                            ))
+
+                    for obj in mission.objectives:
+                        if not obj.completed and (rover.x, rover.y) == (obj.target_x, obj.target_y):
+                            obj.complete()
+                    await self._missions.save(session, mission)
+                    await session.commit()
+
+                    idx += 1
+
+        elif (
+            rover.is_operational
+            and rover.autonomy_level == AutonomyLevel.SUPERVISED
+            and rover.aegis_objectives_generated < settings.aegis_max_auto_objectives
+        ):
+            target = select_target(rover, env.grid, AutonomyLevel.SUPERVISED)
+            if target:
+                self._aegis_proposals[rover.id] = target
                 await self._bus.publish(MissionEvent(
-                    type=EventType.MISSION_COMPLETED,
+                    type=EventType.AEGIS_TARGET_PROPOSED,
                     stream=settings.mission_stream,
                     mission_id=mission_id,
+                    rover_id=rover.id,
+                    payload={
+                        "x": target.x, "y": target.y,
+                        "score": round(target.score, 3),
+                        "reason": target.reason,
+                    },
                 ))
+                log.info(
+                    "aegis_proposal_pending",
+                    rover=rover.name,
+                    target=(target.x, target.y),
+                    reason=target.reason,
+                )
+
+        # Final objective check — guards against objectives whose matching step was
+        # skipped by a terrain-replan or whose loop iteration exited early.
+        final_obj_changed = False
+        for obj in mission.objectives:
+            if not obj.completed and (rover.x, rover.y) == (obj.target_x, obj.target_y):
+                obj.complete()
+                final_obj_changed = True
+        if final_obj_changed:
+            await self._missions.save(session, mission)
+            await session.commit()
+
+        # Final mission completion check
+        if all(o.completed for o in mission.objectives):
+            mission.complete()
+            await self._missions.save(session, mission)
+            await session.commit()
+            await self._bus.publish(MissionEvent(
+                type=EventType.MISSION_COMPLETED,
+                stream=settings.mission_stream,
+                mission_id=mission_id,
+            ))

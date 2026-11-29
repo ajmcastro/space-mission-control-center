@@ -6,6 +6,7 @@ from .anomaly import Anomaly, AnomalyType, AnomalySeverity
 from .environment import Environment, Grid, Cell, TerrainType
 from .plan import Plan, PlanStep
 from .comm import UplinkKind, UplinkCommand
+from .sample import Sample, SampleState, SampleAnalysis, CustodyEntry
 
 __all__ = [
     "Mission", "MissionStatus", "Objective",
@@ -16,4 +17,5 @@ __all__ = [
     "Environment", "Grid", "Cell", "TerrainType",
     "Plan", "PlanStep",
     "UplinkKind", "UplinkCommand",
+    "Sample", "SampleState", "SampleAnalysis", "CustodyEntry",
 ]

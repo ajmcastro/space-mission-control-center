@@ -72,8 +72,11 @@ Examples of gated actions include:
 - approving an AEGIS proposal;
 - rejecting an AEGIS proposal;
 - sending a rover to a ground-selected target (`POST /api/v1/simulation/rovers/{rover_id}/target`, kind `ground_target`), as used by **Send to target** in the 3D view.
+- commanding an onboard sample analysis (`POST /api/v1/samples/{sample_id}/analyse`, kind `analyse_sample`), as used by **Analyse sample** in the Samples tab.
 
 Ground targets are validated when submitted (mission active, rover idle, cell inside the grid and passable; otherwise `409`), then delivered through the gate. On delivery the backend plans an A* route, records a `Ground-selected target` objective on the mission and starts execution.
+
+Sample analyses are validated when submitted (sample still `collected`, not already requested, rover not in safe mode / stuck / error / comm loss, enough battery; otherwise `409`). Once delivered, the analysis waits onboard until the rover is parked, so a command uplinked while the rover is still driving runs at the end of its route. Archiving a sample is a ground-side registry action and is not gated.
 
 These actions use a consistent delivered/queued response concept.
 

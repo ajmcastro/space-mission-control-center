@@ -10,7 +10,7 @@ Enceladus Mission Control Center is a full-stack autonomous mission-control simu
 ┌──────────────────────────────────────────────────────────────────────┐
 │                          Frontend (React + TS)                        │
 │ Dashboard · Planner · Map (2D/3D) · Telemetry · Charts · Timeline   │
-│ Explain · Anomalies · Multi-rover coordination                      │
+│ Explain · Anomalies · Samples · Multi-rover coordination            │
 └───────────────────────────┬──────────────────────────────────────────┘
                             │ REST + WebSocket + SSE
 ┌───────────────────────────▼──────────────────────────────────────────┐
@@ -18,6 +18,7 @@ Enceladus Mission Control Center is a full-stack autonomous mission-control simu
 │                                                                      │
 │ mission_service   planning_service   simulation_service              │
 │ telemetry_service   explainability_service   comm_service            │
+│ sample_service                                                       │
 │                                                                      │
 │                  Abstract Event Bus                                  │
 │          InMemoryEventBus ↔ RedisStreamBus                           │
@@ -42,6 +43,9 @@ Enceladus Mission Control Center is a full-stack autonomous mission-control simu
 | `Environment` | Grid world containing terrain, hazards, geysers, temperature, and pressure |
 | `Grid` / `Cell` | Terrain representation with movement cost, elevation, reveal state, and science value |
 | `UplinkCommand` | Ground command queued until an uplink window opens |
+| `Sample` | Registered sample: catalogue code, rover, site, terrain, vent distance, sim tick, lifecycle state, analysis and chain of custody |
+| `SampleAnalysis` | Onboard instrument results (water ice, salinity, silica, organics, phosphate, H₂, pH), significance 0–10 and habitability flags |
+| `CustodyEntry` | One custody-log entry: time, state, actor and note |
 
 ## Service Responsibilities
 
@@ -53,6 +57,7 @@ Enceladus Mission Control Center is a full-stack autonomous mission-control simu
 | Telemetry | `/api/v1/telemetry` | Event history, WebSocket streaming, anomaly resolution |
 | Explainability | `/api/v1/explain` | Structured decision context and Claude streaming explanations |
 | Communications | `/api/v1/comm` | Communication-window schedule and queued uplinks |
+| Samples | `/api/v1/samples` | Sample registry and summary, uplink-gated onboard analysis, archiving |
 
 ## Backend Layers
 
@@ -94,7 +99,8 @@ A background event-persistence listener subscribes to telemetry, anomaly, and mi
 - anomalies;
 - FPS decisions;
 - terrain changes;
-- mission lifecycle events.
+- mission lifecycle events;
+- sample analysis and archive events (stored as `science_event` telemetry).
 
 If Redis is configured but unavailable, the application falls back to the in-memory bus and logs a warning.
 
@@ -170,7 +176,7 @@ Shaders share the GLSL noise in `noise.ts`. Replay frames come from `lib/replay.
 
 ### Mission workspace
 
-`pages/mission/MissionView.tsx` owns data fetching and actions; presentation is split into `MissionHeader`, `SidePanel` (rover cards with plan controls, active anomalies, objectives) and one component per tab in `pages/mission/tabs/`. The active tab is stored in the URL (`?tab=`). `useMissionNotifications` turns new anomalies, safe-mode entries and completed objectives into toasts, and `useAnomalyActions` wraps anomaly resolution through the uplink gate.
+`pages/mission/MissionView.tsx` owns data fetching and actions; presentation is split into `MissionHeader`, `SidePanel` (rover cards with plan controls, active anomalies, objectives) and one component per tab in `pages/mission/tabs/`. The active tab is stored in the URL (`?tab=`). `useMissionNotifications` turns new anomalies, safe-mode entries and completed objectives into toasts, and `useAnomalyActions` wraps anomaly resolution through the uplink gate. The Samples tab (`tabs/SamplesTab.tsx`) reads the registry through `hooks/useSamples.ts`, shows queued and commanded analyses from the uplink queue, and streams the Claude science brief through `useLLMExplain('samples', missionId)`.
 
 ## Real-Time Interfaces
 
@@ -203,6 +209,7 @@ Key API groups are:
 /api/v1/telemetry
 /api/v1/explain
 /api/v1/comm
+/api/v1/samples
 ```
 
 See [API Workflows](api-workflows.md) for complete runnable examples.

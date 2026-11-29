@@ -11,6 +11,7 @@ class UplinkKind(str, Enum):
     AEGIS_APPROVE = "aegis_approve"
     AEGIS_REJECT = "aegis_reject"
     GROUND_TARGET = "ground_target"
+    ANALYSE_SAMPLE = "analyse_sample"
 
 
 class UplinkCommand(BaseModel):

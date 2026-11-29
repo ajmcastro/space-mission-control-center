@@ -4,6 +4,7 @@ from .plan import PlanRow, PlanStepRow
 from .telemetry import TelemetryEventRow
 from .anomaly import AnomalyRow
 from .environment import EnvironmentRow
+from .sample import SampleRow
 
 __all__ = [
     "MissionRow", "ObjectiveRow",
@@ -12,4 +13,5 @@ __all__ = [
     "TelemetryEventRow",
     "AnomalyRow",
     "EnvironmentRow",
+    "SampleRow",
 ]

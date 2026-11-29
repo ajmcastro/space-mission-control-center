@@ -48,7 +48,7 @@ async def explain_anomaly(
 
 @router.get("/llm/{subject}/{subject_id}")
 async def explain_llm_stream(
-    subject: Literal["plan", "mission", "anomaly"],
+    subject: Literal["plan", "mission", "anomaly", "samples"],
     subject_id: str,
     svc: ExplainabilityService = Depends(get_explainability_service),
     session: AsyncSession = Depends(get_session),

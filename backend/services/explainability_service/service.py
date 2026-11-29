@@ -16,6 +16,7 @@ from core.repositories import (
     TelemetryRepository,
     AnomalyRepository,
     EnvironmentRepository,
+    SampleRepository,
 )
 
 log = structlog.get_logger(__name__)
@@ -28,6 +29,16 @@ _SYSTEM_PROMPT = (
     "recommended next actions. Use bullet points for clarity. Be technically precise."
 )
 
+_SAMPLES_SYSTEM_PROMPT = (
+    "You are the lead astrobiologist on the Enceladus rover science team. You receive the mission's "
+    "sample registry: where each sample was collected, its terrain and distance to the nearest geyser "
+    "vent, and onboard analysis results (water ice, salinity, silica, organics, phosphate, H2, pH). "
+    "Summarise the scientific significance of the set for the science team: what the chemistry says "
+    "about the subsurface ocean and hydrothermal activity, which samples matter most and why, gaps "
+    "in coverage, and which unanalysed samples or new sites to prioritise next. Use short sections "
+    "and bullet points. Do not overstate: chemistry consistent with habitability is not evidence of life."
+)
+
 
 class ExplainabilityService:
 
@@ -37,6 +48,7 @@ class ExplainabilityService:
         self._telemetry = TelemetryRepository()
         self._anomalies = AnomalyRepository()
         self._environments = EnvironmentRepository()
+        self._samples = SampleRepository()
 
     async def explain_plan(self, session: AsyncSession, plan_id: str) -> dict:
         plan = await self._plans.get(session, plan_id)
@@ -118,10 +130,35 @@ class ExplainabilityService:
                 }
         return {"error": "Anomaly not found"}
 
+    async def explain_samples(self, session: AsyncSession, mission_id: str) -> dict:
+        mission = await self._missions.get(session, mission_id)
+        if not mission:
+            return {"error": "Mission not found"}
+        samples = await self._samples.list_for_mission(session, mission_id)
+        if not samples:
+            return {"error": "No samples have been collected on this mission yet."}
+        return {
+            "mission": mission.name,
+            "samples": [
+                {
+                    "code": s.code,
+                    "rover": s.rover_name,
+                    "location": [s.x, s.y],
+                    "terrain": s.terrain.value,
+                    "geyser_distance_cells": s.geyser_distance,
+                    "cell_science_value": s.science_value,
+                    "collected_at_night": s.night,
+                    "state": s.state.value,
+                    "analysis": s.analysis.model_dump() if s.analysis else None,
+                }
+                for s in samples
+            ],
+        }
+
     async def explain_with_claude(
         self,
         session: AsyncSession,
-        subject: Literal["plan", "mission", "anomaly"],
+        subject: Literal["plan", "mission", "anomaly", "samples"],
         subject_id: str,
     ) -> AsyncIterator[str]:
         """Stream a natural-language explanation from Claude. Yields text chunks."""
@@ -130,7 +167,12 @@ class ExplainabilityService:
             return
 
         # Build structured context for Claude.
-        if subject == "plan":
+        system = _SYSTEM_PROMPT
+        if subject == "samples":
+            data = await self.explain_samples(session, subject_id)
+            context = json.dumps(data, default=str)
+            system = _SAMPLES_SYSTEM_PROMPT
+        elif subject == "plan":
             data = await self.explain_plan(session, subject_id)
             context = data.get("llm_context", json.dumps(data, default=str))
         elif subject == "mission":
@@ -152,7 +194,7 @@ class ExplainabilityService:
             async with client.messages.stream(
                 model=settings.claude_model,
                 max_tokens=settings.claude_max_tokens,
-                system=_SYSTEM_PROMPT,
+                system=system,
                 messages=[{"role": "user", "content": context}],
             ) as stream:
                 async for chunk in stream.text_stream:

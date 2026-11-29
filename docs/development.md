@@ -58,7 +58,7 @@ Swagger:  http://localhost:8000/docs
 | `make dev-frontend` | Vite dev server |
 | `make test` | Run backend tests |
 | `make test-verbose` | Run tests with full output |
-| `make test-unit` | Unit tests |
+| `make test-unit` | Unit tests (A\*, simulation, AEGIS, comm windows, samples) |
 | `make test-api` | API integration tests |
 | `make lint` | Run Ruff |
 | `make build` | Build frontend |
@@ -184,6 +184,13 @@ TERRAIN_FROST_COST_FACTOR=1.4
 ```bash
 COMM_SLOT_SECONDS=60
 COMM_WINDOW_DURATION_SECONDS=15
+```
+
+### Sample chain of custody
+
+```bash
+SAMPLE_ANALYSIS_COST=40       # battery units drawn by one onboard analysis
+SAMPLE_ANALYSIS_SECONDS=4     # instrument run time before results are available
 ```
 
 ### Claude
@@ -332,11 +339,11 @@ Delivered in three stages, each reviewed before the next starts.
 - [x] **Stage 2: 3D terrain and atmosphere** — continuous heightfield terrain (`components/three/heightfield.ts`) with crevasse trenches, crater bowls, vent mounds and rubble, blended frost-aware surface colours and a tileable bump texture; surrounding landscape beyond the operating area; black airless sky with stars, procedural Saturn and rings on the horizon (full phase and Saturnshine at local night); low Sun with soft shadows and eased day/night transitions; GPU particle plumes over active and dormant geysers; shader-driven drifting fog of war over uncharted cells; draped animated route ribbons, tracks, science heatmap, objective beacons and sample crystals; Overview / Top / Horizon camera presets, layer toggles and 3D hover details
 - [x] **Stage 3: 3D rover and camera modes** — procedural six-wheel rocker-bogie rover (`components/three/Rover3D.tsx`) with warm electronics box, RTG, mast camera, high-gain antenna and robotic arm, animated from telemetry (driving, steering, terrain pitch/roll, wheel spin, arm deployment while sampling, antenna tracking Saturn during uplink windows, state beacon, safe-mode ring, night headlight); wheel-rut ribbons; chase camera and mast camera with HUD; **Send to target** from the 3D view through a new uplink-gated `POST /api/v1/simulation/rovers/{id}/target` (`UplinkKind.GROUND_TARGET`, validated with `409` reasons, recorded as a mission objective); floating 3D anomaly markers with inspect/resolve; 3D replay sharing `lib/replay.ts` with the Timeline tab; Low / Medium / High quality presets with FPS readout, High by default on Apple Silicon
 
-### V5 (to be implemented)
+### V5 (in progress)
 
 Remaining Features Backlog items, in priority order. See the Features Backlog section below for full descriptions and the V5 Priority Summary table for rationale.
 
-- [ ] **Sample Chain of Custody** (#8) — sample ID, timestamp, location, terrain type, and `collected → analysed → archived` state; Sample Registry tab; Claude summarises scientific significance
+- [x] **Sample Chain of Custody** (#8) — `Sample` registered by the executor on every `COLLECT_SAMPLE` (catalogue code, rover, site, terrain, elevation, cell science value, nearest-vent distance, sim tick, day/night); lifecycle `collected → analysing → analysed → archived` with an append-only custody log; `sample_service` with uplink-gated onboard analysis (`UplinkKind.ANALYSE_SAMPLE`, waits for the rover to park, holds it from new plans, one run per rover, `SAMPLE_ANALYSIS_COST` battery, `SAMPLE_ANALYSIS_SECONDS`), deterministic vent-driven chemistry (salts, silica, H₂, organics, phosphate, pH) with a 0–10 significance score and habitability flags, and ground-side archiving; `samples` table (Alembic `c3d9e1f2a4b5`); `SAMPLE_ANALYSIS_STARTED` / `SAMPLE_ANALYSED` / `SAMPLE_ARCHIVED` events persisted as `science_event` telemetry; rover state `analysing`; **Samples** tab (registry table with filters and sort, lifecycle stepper, composition meters, custody timeline, `J`/`K`/`A`/`I` shortcuts, palette commands including *Analyse all collected samples*) and a Claude **Science brief** (`GET /explain/llm/samples/{mission_id}`). Also fixed: a collected cell's `has_sample` flag is now persisted immediately so a cell cannot be sampled twice
 - [ ] **Opportunistic Science** (#4) — configurable off-path deviation budget; rovers grab a sample or investigate a feature without a ground command; deviations logged as `opportunistic_science` telemetry events
 - [ ] **Dynamic Replanning with Shared Hazard Maps** (#5) — shared hazard map accumulates a cost penalty at cells where anomalies occurred; persists across replans; multi-agent coordinator uses it so one rover avoids cells that stuck another
 - [ ] **Instrument Health Dashboard** (#9) — per-instrument health % that degrades with use and anomaly events; low health raises `sensor_fault` probability; maintenance recommendations from Claude
@@ -404,7 +411,7 @@ Enceladus is ~1.3 billion km from Earth — a fundamental operational constraint
 
 ### 🧪 Science Operations
 
-#### 8. Sample Chain of Custody
+#### 8. Sample Chain of Custody — ✅ Implemented
 Real missions track every sample from collection through analysis:
 - Samples carry an ID, collection timestamp, location, terrain type, and analysis state (`collected → analysed → archived`).
 - A **Sample Registry** tab — table of all collected samples with full metadata, sortable and filterable.

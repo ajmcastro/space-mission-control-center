@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useParams, useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  Map as MapIcon, Box, Radio, LineChart, History, Sparkles, TriangleAlert, Play, Plus, Network, PanelRight, Rocket,
+  Map as MapIcon, Box, Radio, LineChart, History, Sparkles, TriangleAlert, Play, Plus, Network, PanelRight, Rocket, FlaskConical,
   type LucideIcon,
 } from 'lucide-react';
 import {
@@ -28,8 +28,10 @@ import { TelemetryTab } from './tabs/TelemetryTab';
 import { ChartsTab } from './tabs/ChartsTab';
 import { ExplainTab } from './tabs/ExplainTab';
 import { AnomaliesTab } from './tabs/AnomaliesTab';
+import { SamplesTab } from './tabs/SamplesTab';
+import { useSamples } from '@/hooks/useSamples';
 
-type TabId = 'map' | '3d' | 'telemetry' | 'charts' | 'timeline' | 'explain' | 'anomalies';
+type TabId = 'map' | '3d' | 'telemetry' | 'charts' | 'timeline' | 'explain' | 'anomalies' | 'samples';
 const TABS: { id: TabId; label: string; icon: LucideIcon }[] = [
   { id: 'map', label: 'Map', icon: MapIcon },
   { id: '3d', label: '3D', icon: Box },
@@ -38,6 +40,7 @@ const TABS: { id: TabId; label: string; icon: LucideIcon }[] = [
   { id: 'timeline', label: 'Timeline', icon: History },
   { id: 'explain', label: 'Explain', icon: Sparkles },
   { id: 'anomalies', label: 'Anomalies', icon: TriangleAlert },
+  { id: 'samples', label: 'Samples', icon: FlaskConical },
 ];
 
 const SIDE_MIN = 300, SIDE_MAX = 560, SIDE_DEFAULT = 360;
@@ -78,6 +81,7 @@ function MissionWorkspace({ missionId }: { missionId: string }) {
     refetchInterval: 2000,
     enabled: !!missionId,
   });
+  const { data: samples = [] } = useSamples(missionId);
   const telemetryBuffer = useMissionStore(s => s.telemetryBuffer);
   useTelemetrySocket(missionId);
   useMissionNotifications(mission, rovers, anomalies, roversLoaded && anomaliesLoaded);
@@ -121,6 +125,7 @@ function MissionWorkspace({ missionId }: { missionId: string }) {
     [mission?.objectives],
   );
   const pendingAnomalies = anomalies.filter(a => a.resolution === 'pending').length;
+  const samplesAwaiting = samples.filter(x => x.state === 'collected').length;
 
   // ── Actions ──────────────────────────────────────────────────────────────
   const handleStart = () => startMission.mutate(missionId, {
@@ -218,11 +223,12 @@ function MissionWorkspace({ missionId }: { missionId: string }) {
                   <t.icon size={14} />
                   {t.label}
                   {t.id === 'anomalies' && <Count n={pendingAnomalies} />}
+                  {t.id === 'samples' && <Count n={samplesAwaiting} tone="warn" />}
                   <Kbd>{i + 1}</Kbd>
                 </button>
               ))}
             </div>
-            <div className="tab-body" style={{ overflow: tab === '3d' ? 'hidden' : undefined }}>
+            <div className="tab-body" style={{ overflow: tab === '3d' || tab === 'samples' ? 'hidden' : undefined }}>
               {tab === 'map' && (
                 <MapTab env={env} rovers={rovers} paths={paths} allWaypoints={allWaypoints} targetCells={targetCells}
                   roverColors={roverColors} scienceOverlay={scienceOverlay} setScienceOverlay={setScienceOverlay}
@@ -240,6 +246,7 @@ function MissionWorkspace({ missionId }: { missionId: string }) {
               {tab === 'explain' && (
                 <ExplainTab rovers={rovers} plansByRover={plansByRover} roverId={selectedRoverId} setRoverId={setSelectedRoverId} />
               )}
+              {tab === 'samples' && <SamplesTab missionId={missionId} samples={samples} rovers={rovers} roverColors={roverColors} />}
               {tab === 'anomalies' && (
                 <AnomaliesTab anomalies={anomalies} rovers={rovers}
                   onResolve={id => resolve.mutate(id)} onDismissAll={() => dismissAll.mutate()} dismissing={dismissAll.isPending} />

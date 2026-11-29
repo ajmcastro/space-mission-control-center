@@ -301,3 +301,20 @@ class TestGroundTargetEndpoint:
     async def test_target_unknown_rover_is_404(self, client: AsyncClient):
         r = await client.post("/api/v1/simulation/rovers/does-not-exist/target", json={"x": 1, "y": 1})
         assert r.status_code == 404
+
+
+class TestSampleEndpoints:
+    async def test_mission_without_samples_has_empty_registry(self, client: AsyncClient):
+        r = await client.post("/api/v1/missions/", json={"name": "Registry"})
+        mission_id = r.json()["id"]
+        r = await client.get(f"/api/v1/samples/mission/{mission_id}")
+        assert r.status_code == 200
+        assert r.json() == []
+        r = await client.get(f"/api/v1/samples/mission/{mission_id}/summary")
+        assert r.json()["total"] == 0
+        assert r.json()["mean_significance"] is None
+
+    async def test_unknown_sample_is_404(self, client: AsyncClient):
+        assert (await client.get("/api/v1/samples/nope")).status_code == 404
+        assert (await client.post("/api/v1/samples/nope/analyse")).status_code == 404
+        assert (await client.post("/api/v1/samples/nope/archive", json={})).status_code == 404

@@ -9,7 +9,8 @@ from core.models.anomaly import Anomaly, AnomalyResolution
 from core.models.environment import Environment, TerrainType
 from core.events import EventBus, MissionEvent, EventType
 from core.config import settings
-from core.repositories import TelemetryRepository, RoverRepository
+from core.repositories import TelemetryRepository, RoverRepository, SampleRepository, EnvironmentRepository
+from services.sample_service.analysis import new_sample
 from .anomaly_engine import AnomalyEngine
 
 
@@ -19,6 +20,8 @@ class CommandExecutor:
         self._anomaly_engine = AnomalyEngine()
         self._telemetry = TelemetryRepository()
         self._rovers = RoverRepository()
+        self._samples = SampleRepository()
+        self._environments = EnvironmentRepository()
 
     async def execute(
         self,
@@ -126,15 +129,23 @@ class CommandExecutor:
         await session.commit()
         await asyncio.sleep(settings.sim_step_delay_seconds * 2)
         rover.collect_sample()
+        sequence = await self._samples.count_for_mission(session, command.mission_id) + 1
+        sample = new_sample(rover, env, sequence)
+        sample.mission_id = command.mission_id
+        await self._samples.save(session, sample)
         cell = env.grid.get_cell(rover.x, rover.y)
-        if cell:
+        if cell and cell.has_sample:
             cell.has_sample = False
+            # Persist now: the plan loop only saves the environment on reveals and terrain
+            # events, so the cleared flag could otherwise be lost and the cell sampled twice.
+            await self._environments.save(session, env)
         await self._bus.publish(MissionEvent(
             type=EventType.SAMPLE_COLLECTED,
             stream=settings.telemetry_stream,
             mission_id=command.mission_id,
             rover_id=rover.id,
-            payload={"x": rover.x, "y": rover.y, "total": rover.samples_collected},
+            payload={"x": rover.x, "y": rover.y, "total": rover.samples_collected,
+                     "sample_id": sample.id, "code": sample.code, "terrain": sample.terrain.value},
         ))
 
     async def _emit_anomaly(self, anomaly: Anomaly, rover: Rover) -> None:

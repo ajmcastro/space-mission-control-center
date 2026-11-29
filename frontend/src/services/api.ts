@@ -1,7 +1,7 @@
 import axios from 'axios';
 import type {
   Mission, Rover, Environment, Plan, Anomaly, TelemetryEvent,
-  AutonomyLevel, AegisProposal, CommStatus, UplinkCommand, UplinkResult,
+  AutonomyLevel, AegisProposal, CommStatus, UplinkCommand, UplinkResult, Sample, SampleSummary,
 } from '@/types';
 
 const http = axios.create({
@@ -107,12 +107,23 @@ export const commApi = {
   queue: (missionId: string) => http.get<UplinkCommand[]>(`/comm/${missionId}/queue`).then(r => r.data),
 };
 
+// ─── Samples (V5) ────────────────────────────────────────────────────────────
+
+export const samplesApi = {
+  list: (missionId: string) => http.get<Sample[]>(`/samples/mission/${missionId}`).then(r => r.data),
+  summary: (missionId: string) => http.get<SampleSummary>(`/samples/mission/${missionId}/summary`).then(r => r.data),
+  analyse: (sampleId: string) => http.post<UplinkResult>(`/samples/${sampleId}/analyse`).then(r => r.data),
+  archive: (sampleId: string, note = '') => http.post<Sample>(`/samples/${sampleId}/archive`, { note }).then(r => r.data),
+};
+
 // ─── Explainability ──────────────────────────────────────────────────────────
+
+export type ExplainSubject = 'plan' | 'mission' | 'anomaly' | 'samples';
 
 export const explainApi = {
   plan: (planId: string) => http.get(`/explain/plan/${planId}`).then(r => r.data),
   mission: (missionId: string) => http.get(`/explain/mission/${missionId}`).then(r => r.data),
   anomaly: (anomalyId: string) => http.get(`/explain/anomaly/${anomalyId}`).then(r => r.data),
-  llmStream: (subject: 'plan' | 'mission' | 'anomaly', id: string): EventSource =>
+  llmStream: (subject: ExplainSubject, id: string): EventSource =>
     new EventSource(`/api/v1/explain/llm/${subject}/${id}`),
 };

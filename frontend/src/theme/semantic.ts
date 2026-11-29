@@ -4,7 +4,7 @@ import {
   MapPin, FlaskConical, Telescope, TriangleAlert, House, type LucideIcon,
 } from 'lucide-react';
 import type {
-  AnomalySeverity, AnomalyType, AutonomyLevel, MissionStatus, ObjectiveType, RoverState,
+  AnomalySeverity, AnomalyType, AutonomyLevel, MissionStatus, ObjectiveType, RoverState, SampleState,
 } from '@/types';
 
 /**
@@ -22,7 +22,7 @@ export function tone(t: Tone): CSSProperties {
 }
 
 export const ROVER_STATE_TONE: Record<RoverState, Tone> = {
-  idle: 'ok', moving: 'info', sampling: 'warn', charging: 'violet',
+  idle: 'ok', moving: 'info', sampling: 'warn', analysing: 'violet', charging: 'violet',
   stuck: 'danger', comm_lost: 'orange', error: 'danger', safe_mode: 'cyan',
 };
 
@@ -34,6 +34,16 @@ export const MISSION_STATUS_TONE: Record<MissionStatus, Tone> = {
 export const SEVERITY_TONE: Record<AnomalySeverity, Tone> = {
   low: 'ok', medium: 'warn', high: 'orange', critical: 'danger',
 };
+
+export const SAMPLE_STATE_TONE: Record<SampleState, Tone> = {
+  collected: 'warn', analysing: 'violet', analysed: 'ok', archived: 'neutral',
+};
+
+export function significanceTone(score: number): Tone {
+  if (score >= 7) return 'ok';
+  if (score >= 4) return 'warn';
+  return 'neutral';
+}
 
 export const SEVERITY_ORDER: Record<AnomalySeverity, number> = {
   critical: 0, high: 1, medium: 2, low: 3,

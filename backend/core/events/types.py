@@ -55,6 +55,11 @@ class EventType(str, Enum):
     UPLINK_QUEUED    = "comm.uplink_queued"    # ground command held pending the next comm window
     UPLINK_DELIVERED = "comm.uplink_delivered" # queued ground command executed on window open
 
+    # Sample Chain of Custody (V5)
+    SAMPLE_ANALYSIS_STARTED = "sample.analysis_started"
+    SAMPLE_ANALYSED         = "sample.analysed"
+    SAMPLE_ARCHIVED         = "sample.archived"
+
 
 class MissionEvent(BaseModel):
     id: str = Field(default_factory=lambda: str(uuid4()))

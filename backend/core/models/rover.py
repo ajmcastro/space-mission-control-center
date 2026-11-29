@@ -8,6 +8,7 @@ class RoverState(str, Enum):
     IDLE = "idle"
     MOVING = "moving"
     SAMPLING = "sampling"
+    ANALYSING = "analysing"
     CHARGING = "charging"
     STUCK = "stuck"
     COMM_LOST = "comm_lost"

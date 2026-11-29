@@ -2,7 +2,7 @@
 
 Ground-control actions that intervene on an already-running rover (resolving
 an anomaly, changing autonomy level, approving/rejecting an AEGIS proposal,
-sending a rover to a ground-selected target)
+sending a rover to a ground-selected target, commanding a sample analysis)
 are only delivered immediately if a comm window is open; otherwise they are
 held in an in-memory uplink queue and delivered the next time `flush_ready`
 finds a window open. The onboard plan execution loop is never gated — rovers
@@ -34,12 +34,14 @@ class CommWindowService:
         self._queue: dict[str, list[UplinkCommand]] = {}   # mission_id -> pending items
         self._simulation = None
         self._resolve_anomaly_fn: ResolveAnomalyFn | None = None
+        self._samples = None
 
-    def wire(self, simulation_service, resolve_anomaly_fn: ResolveAnomalyFn) -> None:
+    def wire(self, simulation_service, resolve_anomaly_fn: ResolveAnomalyFn, sample_service=None) -> None:
         """Late-bind the collaborators needed to actually deliver a queued command.
         Called once at startup after every singleton service has been constructed."""
         self._simulation = simulation_service
         self._resolve_anomaly_fn = resolve_anomaly_fn
+        self._samples = sample_service
 
     def status(self) -> CommStatusResponse:
         return CommStatusResponse(
@@ -137,6 +139,11 @@ class CommWindowService:
             )
             await session.commit()
             return anomaly.model_dump(mode="json") if anomaly else None
+
+        if kind == UplinkKind.ANALYSE_SAMPLE:
+            assert self._samples is not None
+            sample = await self._samples.request_analysis(session, payload["sample_id"])
+            return {"accepted": sample is not None, "sample_id": payload["sample_id"]}
 
         assert self._simulation is not None
         if kind == UplinkKind.SET_AUTONOMY:
