@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Bot, Check, GitBranch, Shield, X, Battery, BatteryWarning } from 'lucide-react';
+import { Bot, Check, Construction, GitBranch, Shield, X, Battery, BatteryWarning } from 'lucide-react';
 import type { Rover, AutonomyLevel, AegisProposal, UplinkResult } from '@/types';
 import { simulationApi } from '@/services/api';
 import { toast } from '@/store/uiStore';
@@ -96,7 +96,12 @@ export function RoverStatus({ rover, index = 0, missionId, selected, onSelect, c
       <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
         <span style={{ width: 10, height: 10, borderRadius: 3, background: color, flexShrink: 0 }} />
         <span style={{ fontWeight: 650, fontSize: 13, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{rover.name}</span>
-        <span style={{ marginLeft: 'auto' }}>
+        <span style={{ marginLeft: 'auto', display: 'flex', gap: 4 }}>
+          {rover.hazard_reroutes > 0 && (
+            <span title="Times this rover changed route to avoid a hazard on the shared map">
+              <Badge tone="orange" icon={Construction}>{rover.hazard_reroutes}</Badge>
+            </span>
+          )}
           <Badge tone={stateTone}>{humanize(rover.state)}</Badge>
         </span>
       </div>

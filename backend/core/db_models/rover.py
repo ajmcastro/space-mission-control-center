@@ -33,3 +33,4 @@ class RoverRow(Base):
     # V5 Opportunistic Science
     deviation_budget:     Mapped[int]            = mapped_column(Integer, default=3)
     opportunistic_detours: Mapped[int]           = mapped_column(Integer, default=0)
+    hazard_reroutes:       Mapped[int]           = mapped_column(Integer, default=0)

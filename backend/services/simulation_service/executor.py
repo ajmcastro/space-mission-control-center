@@ -162,5 +162,6 @@ class CommandExecutor:
                 "description": anomaly.description,
                 "x": anomaly.x,
                 "y": anomaly.y,
+                "rover_name": rover.name,
             },
         ))

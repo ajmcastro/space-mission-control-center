@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Flame, Moon, Snowflake } from 'lucide-react';
-import type { Environment, Rover, TerrainType } from '@/types';
+import { Flame, Moon, Snowflake, Construction } from 'lucide-react';
+import type { Environment, HazardCell, Rover, TerrainType } from '@/types';
 import {
   GEYSER_DORMANT_COLOR, TERRAIN_COLOR, TERRAIN_DESCRIPTION, TERRAIN_LABEL,
-  labelOn, scienceOverlayColor, shade,
+  hazardOverlayColor, labelOn, scienceOverlayColor, shade,
 } from '@/theme/terrain';
 import { ROVER_STATE_TONE, batteryTone, humanize, toneVar } from '@/theme/semantic';
 import { useThemeColors } from '@/hooks/useThemeColors';
@@ -27,6 +27,9 @@ interface GridMapProps {
   cellSize?: number;
   maxCellSize?: number;
   showScienceOverlay?: boolean;
+  /** Shared hazard-map cells, drawn when showHazardOverlay is on. */
+  hazards?: HazardCell[];
+  showHazardOverlay?: boolean;
   showTerrainLabels?: boolean;
   showLegend?: boolean;
   /** Rover colours by rover id (falls back to the theme rover palette by index). */
@@ -47,6 +50,8 @@ export function GridMap({
   cellSize: fixedCell,
   maxCellSize = 34,
   showScienceOverlay = false,
+  hazards = [],
+  showHazardOverlay = false,
   showTerrainLabels = false,
   showLegend = true,
   roverColors,
@@ -69,6 +74,11 @@ export function GridMap({
 
   const pathSet = useMemo(() => new Set(highlightPath.map(([x, y]) => `${x},${y}`)), [highlightPath]);
   const targetSet = useMemo(() => new Set(targetCells.map(([x, y]) => `${x},${y}`)), [targetCells]);
+  const hazardAt = useMemo(() => {
+    const m: Record<string, HazardCell> = {};
+    hazards.forEach(hc => { m[`${hc.x},${hc.y}`] = hc; });
+    return m;
+  }, [hazards]);
   const roverAt = useMemo(() => {
     const m: Record<string, Rover> = {};
     rovers.forEach(r => { m[`${r.x},${r.y}`] = r; });
@@ -165,6 +175,25 @@ export function GridMap({
             {Array.from({ length: grid.height - 1 }, (_, i) => <line key={`gy${i}`} x1={0} y1={(i + 1) * cell} x2={w} y2={(i + 1) * cell} />)}
           </g>
 
+          {/* Shared hazard map: tint by penalty, outline + glyph where an anomaly actually happened */}
+          {showHazardOverlay && hazards.map(hc => {
+            const px = hc.x * cell, py = hc.y * cell;
+            const g = Math.max(6, cell * 0.3);
+            return (
+              <g key={`hz-${hc.x},${hc.y}`} pointerEvents="none">
+                <rect x={px} y={py} width={cell} height={cell} fill={hazardOverlayColor(hc.penalty)} />
+                {hc.marks > 0 && (
+                  <>
+                    <rect x={px + 1.5} y={py + 1.5} width={cell - 3} height={cell - 3} rx={2} fill="none"
+                      style={{ stroke: 'var(--c-danger)' }} strokeWidth={1.4} strokeDasharray="3 2" />
+                    <path d={`M${px + cell - 3 - g / 2},${py + 3} l${g / 2},${g * 0.86} h${-g} z`}
+                      style={{ fill: 'var(--c-danger)' }} stroke="rgba(0,0,0,0.4)" strokeWidth={0.6} />
+                  </>
+                )}
+              </g>
+            );
+          })}
+
           {/* Traversed tracks */}
           {rovers.map(r => r.path_history.length > 1 && (
             <polyline key={`trk-${r.id}`} points={line(r.path_history)} fill="none"
@@ -231,6 +260,7 @@ export function GridMap({
             elevation={hoveredCell.elevation ?? 0}
             geyserActive={hoveredCell.geyser_active}
             science={hoveredCell.science_value ?? 0}
+            hazard={hazardAt[`${hover.x},${hover.y}`]}
             sample={hoveredCell.has_sample}
             isTarget={targetSet.has(`${hover.x},${hover.y}`)}
             isPath={pathSet.has(`${hover.x},${hover.y}`)}
@@ -241,14 +271,14 @@ export function GridMap({
         </div>
       )}
 
-      {showLegend && <MapLegend night={environment.is_night} science={showScienceOverlay} />}
+      {showLegend && <MapLegend night={environment.is_night} science={showScienceOverlay} hazards={showHazardOverlay && hazards.length > 0} />}
     </div>
   );
 }
 
 export function CellDetails(p: {
   x: number; y: number; terrain: TerrainType; revealed: boolean; elevation: number; geyserActive: boolean;
-  science: number; sample: boolean; isTarget: boolean; isPath: boolean; night: boolean; rover?: Rover; roverColor?: string;
+  science: number; hazard?: HazardCell; sample: boolean; isTarget: boolean; isPath: boolean; night: boolean; rover?: Rover; roverColor?: string;
 }) {
   const tags: ReactNode[] = [];
   if (p.sample) tags.push(<Badge key="s" tone="warn">sample</Badge>);
@@ -279,6 +309,17 @@ export function CellDetails(p: {
             elev {p.elevation >= 0 ? '+' : ''}{p.elevation.toFixed(2)}
             {p.science > 0 && <> · science <span style={{ color: 'var(--c-warn)', fontWeight: 700 }}>{p.science.toFixed(1)}</span>/10</>}
           </div>
+          {p.hazard && (
+            <div style={{ fontSize: 11, marginTop: 4, color: 'var(--c-danger)', display: 'flex', gap: 5, alignItems: 'flex-start' }}>
+              <Construction size={12} style={{ flexShrink: 0, marginTop: 1 }} />
+              <span>
+                Hazard +{p.hazard.penalty.toFixed(1)} route cost
+                {p.hazard.marks > 0
+                  ? <> · {p.hazard.types.map(t => t.replace(/_/g, ' ')).join(', ')} ({p.hazard.rovers.join(', ') || 'rover'})</>
+                  : <> · next to a hazard</>}
+              </span>
+            </div>
+          )}
           {p.terrain === 'geyser' && (
             <div style={{ fontSize: 11, marginTop: 4, color: p.geyserActive ? 'var(--c-violet)' : 'var(--c-ok)' }}>
               {p.geyserActive ? 'Erupting: hazardous traversal' : 'Dormant: safe, high science value'}
@@ -291,7 +332,7 @@ export function CellDetails(p: {
   );
 }
 
-export function MapLegend({ night, science }: { night?: boolean; science?: boolean }) {
+export function MapLegend({ night, science, hazards }: { night?: boolean; science?: boolean; hazards?: boolean }) {
   return (
     <div className="legend" style={{ marginTop: 10 }}>
       {(Object.keys(TERRAIN_COLOR) as TerrainType[]).map(t => (
@@ -306,6 +347,12 @@ export function MapLegend({ night, science }: { night?: boolean; science?: boole
         <span className="legend-item">
           <span className="swatch" style={{ width: 40, background: 'linear-gradient(90deg, rgba(13,148,136,.7), rgba(132,204,22,.7), rgba(245,158,11,.85))' }} />
           Science value
+        </span>
+      )}
+      {hazards && (
+        <span className="legend-item">
+          <span className="swatch" style={{ width: 40, background: `linear-gradient(90deg, ${hazardOverlayColor(1)}, ${hazardOverlayColor(12)})` }} />
+          <Construction size={12} style={{ color: 'var(--c-danger)' }} /> Hazard (shared map)
         </span>
       )}
       <span className="legend-item"><Flame size={12} style={{ color: TERRAIN_COLOR.geyser }} /> Rings = active eruption</span>

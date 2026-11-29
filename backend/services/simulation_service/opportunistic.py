@@ -6,7 +6,8 @@ a collectable sample or a high-science feature lying within its deviation budget
 afford the detour plus the rest of the plan with a reserve to spare, the rover
 drives there, collects or investigates, and rejoins its route at the closest
 upcoming waypoint — never past the next non-MOVE step, so planned sampling at
-objectives is untouched.
+objectives is untouched. Detours never enter cells the shared hazard map rates at or
+above `hazard_reroute_threshold`.
 """
 from dataclasses import dataclass, field
 
@@ -118,6 +119,9 @@ def find_opportunity(
                 continue
             legs = out[1:] + back[1:]
             if any(min(_cheb(p, r) for r in route) > budget for p in legs):
+                continue
+            # Never detour into terrain the shared hazard map says has already hurt a rover.
+            if any(env.grid.hazard_at(*p) >= settings.hazard_reroute_threshold for p in legs):
                 continue
             extra = len(legs) - rejoin_i
             cost = sum(_move_cost(rover, env, env.grid.get_cell(*p)) for p in legs)

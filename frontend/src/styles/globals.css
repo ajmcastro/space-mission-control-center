@@ -840,5 +840,6 @@ h1, h2, h3, h4 { margin: 0; letter-spacing: -0.01em; }
 }
 .detour-marker[data-active] { box-shadow: 0 0 0 3px color-mix(in srgb, var(--c-violet) 45%, transparent); }
 .deviations { display: flex; flex-direction: column; gap: 6px; padding: 10px 14px; border-bottom: 1px solid var(--border); background: color-mix(in srgb, var(--c-violet) 5%, transparent); }
+.hazard-notes { background: color-mix(in srgb, var(--c-orange) 6%, transparent); }
 .deviation-row { display: flex; align-items: center; gap: 10px; font-size: 12px; min-width: 0; }
 .deviation-row .truncate { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 1; }

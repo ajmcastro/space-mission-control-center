@@ -5,6 +5,7 @@ from .telemetry import TelemetryEventRow
 from .anomaly import AnomalyRow
 from .environment import EnvironmentRow
 from .sample import SampleRow
+from .hazard import HazardMarkRow
 
 __all__ = [
     "MissionRow", "ObjectiveRow",
@@ -14,4 +15,5 @@ __all__ = [
     "AnomalyRow",
     "EnvironmentRow",
     "SampleRow",
+    "HazardMarkRow",
 ]

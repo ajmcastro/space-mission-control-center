@@ -41,6 +41,10 @@ class AStarPlanner(PlannerInterface):
             path, cost = astar(grid, (current_x, current_y), (obj.target_x, obj.target_y))
             if path is None:
                 continue
+            avoided = self._note_hazards(plan, grid, path, (current_x, current_y), (obj.target_x, obj.target_y))
+            rationale = f"A* path to objective {obj.id[:8]}"
+            if avoided:
+                rationale += f", avoiding {avoided} hazard cell{'s' if avoided != 1 else ''}"
 
             plan.waypoints.extend(path[1:])
 
@@ -55,7 +59,7 @@ class AStarPlanner(PlannerInterface):
                 )
                 cell = grid.get_cell(wx, wy)
                 cell_cost = self._move_cost * (cell.movement_cost if cell else 1.0)
-                plan.add_step(cmd, cost=cell_cost, rationale=f"A* path to objective {obj.id[:8]}")
+                plan.add_step(cmd, cost=cell_cost, rationale=rationale)
 
             target_cell = grid.get_cell(obj.target_x, obj.target_y)
             if target_cell and (target_cell.has_sample or obj.type.value == "collect_sample"):
@@ -75,6 +79,37 @@ class AStarPlanner(PlannerInterface):
         plan.estimated_duration_seconds = plan.estimated_steps * settings.sim_step_delay_seconds
         return plan
 
+    @staticmethod
+    def _note_hazards(
+        plan: Plan,
+        grid: Grid,
+        path: list[tuple[int, int]],
+        start: tuple[int, int],
+        goal: tuple[int, int],
+    ) -> int:
+        """Record in plan metadata which known hazard cells this leg steered around.
+
+        Compares against the route A* would take on terrain cost alone. Returns the
+        number of hazard cells that route would have entered but this one does not.
+        """
+        if not grid.hazards:
+            return 0
+        info = plan.metadata.setdefault("hazard_avoidance", {
+            "known_hazard_cells": len(grid.hazards), "avoided": [], "crossed": [], "extra_steps": 0,
+        })
+        chosen = set(path[1:])
+        baseline, _ = astar(grid, start, goal, use_hazards=False)
+        avoided = [
+            [x, y] for x, y in (baseline or [])[1:]
+            if grid.hazard_at(x, y) > 0 and (x, y) not in chosen
+        ]
+        crossed = [[x, y] for x, y in path[1:] if grid.hazard_at(x, y) > 0]
+        info["avoided"] += [c for c in avoided if c not in info["avoided"]]
+        info["crossed"] += [c for c in crossed if c not in info["crossed"]]
+        if baseline:
+            info["extra_steps"] += max(0, len(path) - len(baseline))
+        return len(avoided)
+
 
 class PlanningService:
     def __init__(self, event_bus: EventBus) -> None:
@@ -86,6 +121,14 @@ class PlanningService:
         self._environments = EnvironmentRepository()
         self._plans = PlanRepository()
         self._rovers = RoverRepository()
+        self._hazards = None  # HazardMapService, wired at startup
+
+    def wire_hazards(self, hazards) -> None:  # type: ignore[no-untyped-def]
+        self._hazards = hazards
+
+    async def _attach_hazards(self, session: AsyncSession, grid: Grid, mission_id: str) -> None:
+        if self._hazards is not None:
+            await self._hazards.attach(session, grid, mission_id)
 
     async def create_plan(self, session: AsyncSession, request: PlanRequest) -> Plan | None:
         mission = await self._missions.get(session, request.mission_id)
@@ -95,6 +138,7 @@ class PlanningService:
         if not env:
             return None
 
+        await self._attach_hazards(session, env.grid, mission.id)
         planner = self._rl if request.planner == PlannerType.RL else self._astar
         plan = await planner.plan(request, env.grid, mission.objectives)
         await self._plans.save(session, plan)
@@ -131,6 +175,7 @@ class PlanningService:
         if not rover_positions:
             return None
 
+        await self._attach_hazards(session, env.grid, mission.id)
         plans = await self._multi.plan_all(
             mission_id=request.mission_id,
             rover_ids=list(rover_positions.keys()),

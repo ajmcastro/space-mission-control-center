@@ -58,7 +58,7 @@ Swagger:  http://localhost:8000/docs
 | `make dev-frontend` | Vite dev server |
 | `make test` | Run backend tests |
 | `make test-verbose` | Run tests with full output |
-| `make test-unit` | Unit tests (A\*, simulation, AEGIS, comm windows, samples, opportunistic science) |
+| `make test-unit` | Unit tests (A\*, simulation, AEGIS, comm windows, samples, opportunistic science, hazard maps) |
 | `make test-api` | API integration tests |
 | `make lint` | Run Ruff |
 | `make build` | Build frontend |
@@ -200,6 +200,16 @@ OPPORTUNISTIC_DEVIATION_BUDGET=3       # default per-rover budget: max cells off
 OPPORTUNISTIC_MIN_SCIENCE=6.0          # science value a feature needs to justify a detour
 OPPORTUNISTIC_MAX_PER_PLAN=3           # detours allowed per plan execution
 OPPORTUNISTIC_BATTERY_RESERVE_PCT=25   # battery % kept after the detour and the rest of the plan
+```
+
+### Shared hazard maps
+
+```bash
+HAZARD_MAPS=true                       # record terrain-caused anomalies on a shared per-mission hazard map
+HAZARD_SPREAD_FACTOR=0.35              # share of a mark's penalty applied to its 8 neighbouring cells
+HAZARD_MAX_PENALTY=12                  # cap on the summed planning penalty at one cell
+HAZARD_REROUTE_THRESHOLD=3             # penalty ahead on its route that makes a driving rover reroute
+HAZARD_REROUTE_MAX_EXTRA_STEPS=6       # longest detour a hazard reroute may add
 ```
 
 ### Claude
@@ -354,7 +364,7 @@ Remaining Features Backlog items, in priority order. See the Features Backlog se
 
 - [x] **Sample Chain of Custody** (#8) — `Sample` registered by the executor on every `COLLECT_SAMPLE` (catalogue code, rover, site, terrain, elevation, cell science value, nearest-vent distance, sim tick, day/night); lifecycle `collected → analysing → analysed → archived` with an append-only custody log; `sample_service` with uplink-gated onboard analysis (`UplinkKind.ANALYSE_SAMPLE`, waits for the rover to park, holds it from new plans, one run per rover, `SAMPLE_ANALYSIS_COST` battery, `SAMPLE_ANALYSIS_SECONDS`), deterministic vent-driven chemistry (salts, silica, H₂, organics, phosphate, pH) with a 0–10 significance score and habitability flags, and ground-side archiving; `samples` table (Alembic `c3d9e1f2a4b5`); `SAMPLE_ANALYSIS_STARTED` / `SAMPLE_ANALYSED` / `SAMPLE_ARCHIVED` events persisted as `science_event` telemetry; rover state `analysing`; **Samples** tab (registry table with filters and sort, lifecycle stepper, composition meters, custody timeline, `J`/`K`/`A`/`I` shortcuts, palette commands including *Analyse all collected samples*) and a Claude **Science brief** (`GET /explain/llm/samples/{mission_id}`). Also fixed: a collected cell's `has_sample` flag is now persisted immediately so a cell cannot be sampled twice
 - [x] **Opportunistic Science** (#4) — per-rover `deviation_budget` (0–5, uplink-gated `PATCH /simulation/rovers/{id}/deviation-budget`, `UplinkKind.SET_DEVIATION_BUDGET`); after every clean MOVE `opportunistic.py::find_opportunity` scans revealed cells for a sample or a high-science feature within the budget, checks the battery reserve against the rest of the plan and splices a drive-out / collect-or-survey / rejoin detour into the running plan (never past the next non-MOVE step, capped per plan, one visit per cell per mission); `science.opportunistic` event stored as `opportunistic_science` telemetry; `Rover.opportunistic_detours`, `Sample.opportunistic` (Alembic `d4e7a1b2c3f6`); deviations in `GET /explain/plan/{id}` and the Claude context; UI: budget selector and detour count on the rover card, toast on each detour, Timeline detour markers with a callout and map highlight, Explain-tab deviation list, opportunistic marker in the sample registry. Also fixed: ground changes to a rover that is executing a plan (autonomy level, deviation budget) are applied to the running loop's rover object instead of being overwritten by its next save
-- [ ] **Dynamic Replanning with Shared Hazard Maps** (#5) — shared hazard map accumulates a cost penalty at cells where anomalies occurred; persists across replans; multi-agent coordinator uses it so one rover avoids cells that stuck another
+- [x] **Dynamic Replanning with Shared Hazard Maps** (#5) — `services/hazard_service/` subscribes to `anomaly.detected` (deduplicated by anomaly id) and turns each terrain-caused anomaly into a `HazardMark` (penalty by type × severity, spread to the 8 neighbours, capped per cell) stored in `hazard_marks` (Alembic `e5f8b2c3d4a7`, which also persists `plans.metadata` and adds `rovers.hazard_reroutes`); one penalty dict per mission is attached to every `Grid` (`attach_hazards` / `hazard_at`) so A*, RL, the multi-agent cost matrix, FPS replans, AEGIS/ground targets and opportunistic detours all plan with it; A* plans record `metadata.hazard_avoidance` against the terrain-only route; driving rovers re-check the stretch ahead whenever the map's version changes and splice a hazard-aware reroute (`hazard_reroute.py::find_reroute`, threshold + max extra steps, never past an objective or non-MOVE step), published as `hazard.rerouted` and stored as `hazard_event` telemetry naming the source rovers; `GET`/`DELETE /api/v1/hazards/mission/{id}`; explain plan exposes `hazard_avoidance` and `hazard_reroutes` and adds both to the Claude context; UI: 2D hazard overlay with hover details (`Z`), 3D hazard layer with warning pylons, Known-hazards stat and two-step clear on the Map tab, reroute badge on the rover card, toasts for new hazards and reroutes, Explain-tab hazard section
 - [ ] **Instrument Health Dashboard** (#9) — per-instrument health % that degrades with use and anomaly events; low health raises `sensor_fault` probability; maintenance recommendations from Claude
 - [ ] **Operations Metrics Dashboard** (#13) — science return rate, plan adherence, uptime, and terrain coverage KPIs on the Dashboard per mission
 - [ ] **Resource-Aware Mission Scheduling** (#2) — per-rover resource budget model (battery, sample slots, max steps/sol); rovers defer/refuse budget-violating activities; sol grouping with rest/charge phases shown as Timeline bands
@@ -399,7 +409,7 @@ Rovers deviate slightly from their planned path to collect a sample or investiga
 
 ### 🗺️ Planning & Path Intelligence
 
-#### 5. Dynamic Replanning with Shared Hazard Maps
+#### 5. Dynamic Replanning with Shared Hazard Maps — ✅ Implemented
 - Rovers build a shared **hazard map** from their traversal history — cells where anomalies occurred accumulate a cost penalty for future planning.
 - The hazard map persists across replans and is visible as an overlay on the 2D/3D map.
 - The multi-agent coordinator uses the shared hazard map so Rover 2 avoids cells that caused Rover 1 to get stuck.

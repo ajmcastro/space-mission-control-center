@@ -16,6 +16,7 @@ class PlanRow(Base):
     estimated_steps:          Mapped[int]     = mapped_column(Integer, default=0)
     estimated_duration_seconds: Mapped[float] = mapped_column(Float, default=0.0)
     created_at:               Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    plan_metadata:            Mapped[dict | None] = mapped_column("metadata", JSON, nullable=True)
 
     steps: Mapped[list["PlanStepRow"]] = relationship(
         "PlanStepRow", back_populates="plan",

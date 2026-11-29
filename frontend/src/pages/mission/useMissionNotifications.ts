@@ -1,20 +1,23 @@
 import { useEffect, useRef } from 'react';
-import { CheckCircle2, GitBranch, Shield, Target } from 'lucide-react';
+import { CheckCircle2, GitBranch, Route, Shield, Target, Construction } from 'lucide-react';
 import { toast } from '@/store/uiStore';
 import { ANOMALY_ICON, SEVERITY_TONE, humanize } from '@/theme/semantic';
-import type { Anomaly, Mission, Rover } from '@/types';
+import type { Anomaly, HazardMap, Mission, Rover } from '@/types';
 
 /**
  * Raises toasts for events the operator should notice without watching every panel:
- * new anomalies, rovers entering safe mode, opportunistic detours, completed objectives and mission completion.
+ * new anomalies, rovers entering safe mode, opportunistic detours, hazards added to the shared map,
+ * hazard reroutes, completed objectives and mission completion.
  * The first loaded snapshot is the baseline, so opening a mission never replays old events as toasts.
  */
 export function useMissionNotifications(
-  mission: Mission | undefined, rovers: Rover[], anomalies: Anomaly[], ready: boolean,
+  mission: Mission | undefined, rovers: Rover[], anomalies: Anomaly[], ready: boolean, hazards?: HazardMap,
 ) {
   const seenAnomalies = useRef<Set<string> | null>(null);
   const roverStates = useRef<Map<string, string> | null>(null);
   const roverDetours = useRef<Map<string, number> | null>(null);
+  const roverReroutes = useRef<Map<string, number> | null>(null);
+  const seenMarks = useRef<Set<string> | null>(null);
   const doneObjectives = useRef<Set<string> | null>(null);
   const missionStatus = useRef<string | null>(null);
 
@@ -59,6 +62,36 @@ export function useMissionNotifications(
       roverDetours.current.set(r.id, r.opportunistic_detours);
     }
   }, [rovers, ready]);
+
+  useEffect(() => {
+    if (!ready) return;
+    if (!roverReroutes.current) { roverReroutes.current = new Map(rovers.map(r => [r.id, r.hazard_reroutes])); return; }
+    for (const r of rovers) {
+      const prev = roverReroutes.current.get(r.id) ?? 0;
+      if (r.hazard_reroutes > prev) {
+        toast({ tone: 'orange', icon: Route, title: `${r.name} rerouted around a known hazard`, body: 'The shared hazard map flagged terrain ahead on its route. See the Explain tab for which rover reported it.' });
+      }
+      roverReroutes.current.set(r.id, r.hazard_reroutes);
+    }
+  }, [rovers, ready]);
+
+  // Only a cell's first hazard is news; repeat anomalies there already raise their own anomaly toast.
+  useEffect(() => {
+    if (!hazards) return;
+    const marked = hazards.cells.filter(c => c.marks > 0);
+    if (!seenMarks.current) { seenMarks.current = new Set(marked.map(c => `${c.x},${c.y}`)); return; }
+    if (!hazards.marks.length) { seenMarks.current.clear(); return; }
+    const fresh = marked.filter(c => !seenMarks.current!.has(`${c.x},${c.y}`));
+    fresh.forEach(c => seenMarks.current!.add(`${c.x},${c.y}`));
+    if (fresh.length) {
+      const c = fresh[0];
+      toast({
+        tone: 'danger', icon: Construction,
+        title: fresh.length > 1 ? `${fresh.length} new hazards on the shared map` : `New hazard mapped at (${c.x}, ${c.y})`,
+        body: `${c.types.map(humanize).join(', ')}${c.rovers.length ? ` reported by ${c.rovers.join(', ')}` : ''}. Every rover now plans around it.`,
+      });
+    }
+  }, [hazards]);
 
   useEffect(() => {
     if (!mission) return;

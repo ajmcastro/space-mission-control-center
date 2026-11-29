@@ -63,6 +63,11 @@ class EventType(str, Enum):
     # Opportunistic Science (V5)
     OPPORTUNISTIC_SCIENCE   = "science.opportunistic"
 
+    # Shared Hazard Maps (V5)
+    HAZARD_MARKED   = "hazard.marked"     # an anomaly added a penalty to the shared map
+    HAZARD_REROUTED = "hazard.rerouted"   # a driving rover changed its route to avoid a known hazard
+    HAZARD_CLEARED  = "hazard.cleared"    # ground cleared a mission's hazard map
+
 
 class MissionEvent(BaseModel):
     id: str = Field(default_factory=lambda: str(uuid4()))

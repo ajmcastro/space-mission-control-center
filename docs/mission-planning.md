@@ -33,6 +33,8 @@ A* provides the deterministic baseline.
 
 It searches the terrain grid while accounting for movement costs rather than treating every cell as equivalent. Environment state therefore affects the selected path.
 
+Each step's cost also includes the mission's **shared hazard-map** penalty (`grid.hazard_at(x, y)`). That penalty comes from earlier anomalies reported by any rover, and it is planning cost only: battery estimates stay terrain-based. Pass `use_hazards=False` to get the terrain-only route. The A* planner does this for each leg and records the comparison in `plan.metadata["hazard_avoidance"]`, persisted with the plan. The RL value function subtracts the same penalty, and the multi-agent cost matrix includes it. See [Autonomy → Shared Hazard Maps](autonomy.md#shared-hazard-maps).
+
 A* is useful for:
 
 - deterministic route generation;
@@ -147,7 +149,8 @@ Replanning may be triggered when:
 - an ice fracture changes terrain;
 - Fault Protection decides that the current path is unsafe;
 - an anomaly requires recovery;
-- AEGIS selects a new science target.
+- AEGIS selects a new science target;
+- another rover's anomaly adds a hazard ahead on the route (shared hazard map, `hazard_reroute.py`).
 
 The rover therefore participates in a loop:
 

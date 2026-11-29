@@ -20,6 +20,7 @@ from .fault_protection import FaultProtectionEngine, FPSAction
 from .terrain_events import TerrainEventEngine
 from .aegis import select_target, AegisTarget
 from .opportunistic import find_opportunity, Opportunity
+from .hazard_reroute import find_reroute, Reroute
 
 log = structlog.get_logger(__name__)
 
@@ -50,6 +51,17 @@ class SimulationService:
         # too, otherwise the loop's next save would overwrite them with stale values.
         self._live: dict[str, Rover] = {}
         self._investigated: dict[str, set[tuple[int, int]]] = {}  # mission_id → cells already detoured to
+        self._hazards = None  # HazardMapService, wired at startup
+
+    def wire_hazards(self, hazards) -> None:  # type: ignore[no-untyped-def]
+        self._hazards = hazards
+
+    async def _attach_hazards(self, session: AsyncSession, env: Environment, mission_id: str) -> None:
+        if self._hazards is not None:
+            await self._hazards.attach(session, env.grid, mission_id)
+
+    def _hazard_version(self, mission_id: str) -> int:
+        return self._hazards.version(mission_id) if self._hazards is not None else 0
 
     def is_executing(self, rover_id: str) -> bool:
         return rover_id in self._executing
@@ -217,6 +229,7 @@ class SimulationService:
         if not rover or not mission or not env:
             return False
 
+        await self._attach_hazards(session, env, mission_id)
         steps = self._build_aegis_steps(rover, proposal, mission_id, env)
         if not steps:
             return False
@@ -278,6 +291,7 @@ class SimulationService:
         if not rover or not mission or not env:
             return False
 
+        await self._attach_hazards(session, env, mission_id)
         target = AegisTarget(x=x, y=y, score=0.0, reason="ground-selected target")
         steps = self._build_aegis_steps(rover, target, mission_id, env)
         if not steps:
@@ -389,6 +403,36 @@ class SimulationService:
         ))
         return steps
 
+    @staticmethod
+    def _anomaly_payload(anomaly: Anomaly, rover: Rover) -> dict:
+        # x/y/rover_name let the hazard service place the anomaly on the shared map.
+        return {
+            "anomaly_id": anomaly.id, "type": anomaly.type.value, "severity": anomaly.severity.value,
+            "x": anomaly.x, "y": anomaly.y, "rover_name": rover.name,
+        }
+
+    async def _publish_reroute(self, mission_id: str, rover: Rover, rr: Reroute) -> None:
+        sources = self._hazards.sources(mission_id, rr.avoided) if self._hazards is not None else []
+        await self._bus.publish(MissionEvent(
+            type=EventType.HAZARD_REROUTED,
+            stream=settings.telemetry_stream,
+            mission_id=mission_id,
+            rover_id=rover.id,
+            payload={
+                "from": [rover.x, rover.y],
+                "end": list(rr.end),
+                "avoided": [list(c) for c in rr.avoided],
+                "extra_steps": rr.extra_steps,
+                "exposure_before": rr.exposure_before,
+                "exposure_after": rr.exposure_after,
+                "sources": sources,
+                "shared": any(name != rover.name for name in sources),
+                "rover_name": rover.name,
+            },
+        ))
+        log.info("hazard_reroute", rover=rover.name, avoided=rr.avoided,
+                 extra_steps=rr.extra_steps, sources=sources)
+
     async def _publish_opportunity(self, mission_id: str, rover: Rover, opp: Opportunity) -> None:
         await self._bus.publish(MissionEvent(
             type=EventType.OPPORTUNISTIC_SCIENCE,
@@ -457,6 +501,8 @@ class SimulationService:
             return
         self._live[rover.id] = rover
         detours = 0
+        await self._attach_hazards(session, env, mission_id)
+        seen_hazards = -1  # check the route against the hazard map before the first move
 
         log.info(
             "execute_plan_ready",
@@ -492,6 +538,19 @@ class SimulationService:
                 )
                 break
 
+            # ── Shared hazard map (V5): reroute when a new hazard lies ahead ─
+            version = self._hazard_version(mission_id)
+            if step.command.type == CommandType.MOVE and version != seen_hazards:
+                seen_hazards = version
+                rr = find_reroute(rover, env, pending, idx, mission.objectives)
+                if rr:
+                    pending = pending[:idx] + rr.steps + pending[idx + rr.skip:]
+                    step = pending[idx]
+                    rover.hazard_reroutes += 1
+                    await self._rovers.save(session, rover)
+                    await session.commit()
+                    await self._publish_reroute(mission_id, rover, rr)
+
             cmd, anomaly = await self._executor.execute(step.command, rover, env, session)
             await self._rovers.save(session, rover)
 
@@ -506,7 +565,7 @@ class SimulationService:
                     stream=settings.anomaly_stream,
                     mission_id=mission_id,
                     rover_id=rover.id,
-                    payload={"type": anomaly.type.value, "severity": anomaly.severity.value},
+                    payload=self._anomaly_payload(anomaly, rover),
                 ))
 
                 # ── Fault Protection System ──────────────────────────────
@@ -665,8 +724,7 @@ class SimulationService:
                             stream=settings.anomaly_stream,
                             mission_id=mission_id,
                             rover_id=rover.id,
-                            payload={"type": path_anomaly.type.value,
-                                     "severity": path_anomaly.severity.value},
+                            payload=self._anomaly_payload(path_anomaly, rover),
                         ))
                         fps_result = self._fps.handle(
                             rover, path_anomaly, mission.objectives, env.grid
@@ -757,7 +815,7 @@ class SimulationService:
                             stream=settings.anomaly_stream,
                             mission_id=mission_id,
                             rover_id=rover.id,
-                            payload={"type": anomaly.type.value, "severity": anomaly.severity.value},
+                            payload=self._anomaly_payload(anomaly, rover),
                         ))
                         fps_result = self._fps.handle(rover, anomaly, mission.objectives, env.grid)
                         await self._bus.publish(MissionEvent(

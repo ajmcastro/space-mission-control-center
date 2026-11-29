@@ -19,6 +19,7 @@ export const SHORTCUTS: { group: string; items: { keys: string[]; label: string 
       { keys: ['1', '–', '8'], label: 'Switch tab (Map, 3D, Telemetry, Charts, Timeline, Explain, Anomalies, Samples)' },
       { keys: ['\\'], label: 'Show / hide the side panel' },
       { keys: ['S'], label: 'Toggle science overlay (2D map)' },
+      { keys: ['Z'], label: 'Toggle shared hazard map (2D map)' },
     ],
   },
   {
@@ -33,6 +34,7 @@ export const SHORTCUTS: { group: string; items: { keys: string[]; label: string 
       { keys: ['B'], label: 'Replay the recorded traverse in 3D' },
       { keys: ['R'], label: 'Toggle routes and tracks' },
       { keys: ['H'], label: 'Toggle science heatmap' },
+      { keys: ['Z'], label: 'Toggle shared hazard map' },
       { keys: ['F'], label: 'Toggle fog of war' },
       { keys: ['Esc'], label: 'Leave chase / mast camera or cancel targeting' },
     ],

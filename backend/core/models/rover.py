@@ -64,6 +64,7 @@ class Rover(BaseModel):
     # Opportunistic Science (V5)
     deviation_budget: int = Field(default_factory=lambda: _default_budget())
     opportunistic_detours: int = 0
+    hazard_reroutes: int = 0             # times it changed route to avoid a shared-map hazard
 
     @property
     def position(self) -> tuple[int, int]:

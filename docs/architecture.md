@@ -34,8 +34,8 @@ Enceladus Mission Control Center is a full-stack autonomous mission-control simu
 |---|---|
 | `Mission` | Top-level mission container: status, objectives, rover list |
 | `Objective` | Typed goal with target coordinates and priority |
-| `Rover` | Digital twin: position, battery, state, path history, autonomy level, deviation budget and detour count |
-| `Plan` | Ordered command sequence produced by a planner |
+| `Rover` | Digital twin: position, battery, state, path history, autonomy level, deviation budget, detour and hazard-reroute counts |
+| `Plan` | Ordered command sequence produced by a planner, with metadata (coordinator, hazard avoidance) |
 | `PlanStep` | Command plus battery estimate and rationale |
 | `Command` | Typed action such as MOVE, COLLECT_SAMPLE, WAIT, CHARGE, ABORT |
 | `TelemetryEvent` | Timestamped rover/mission event |
@@ -46,6 +46,8 @@ Enceladus Mission Control Center is a full-stack autonomous mission-control simu
 | `Sample` | Registered sample: catalogue code, rover, site, terrain, vent distance, sim tick, lifecycle state, analysis and chain of custody |
 | `SampleAnalysis` | Onboard instrument results (water ice, salinity, silica, organics, phosphate, H₂, pH), significance 0–10 and habitability flags |
 | `CustodyEntry` | One custody-log entry: time, state, actor and note |
+| `HazardMark` | One terrain-caused anomaly on the shared hazard map: cell, anomaly type, severity, rover, penalty |
+| `HazardCell` | Aggregated hazard at a cell: planning penalty, mark count, anomaly types and reporting rovers |
 
 ## Service Responsibilities
 
@@ -58,6 +60,7 @@ Enceladus Mission Control Center is a full-stack autonomous mission-control simu
 | Explainability | `/api/v1/explain` | Structured decision context and Claude streaming explanations |
 | Communications | `/api/v1/comm` | Communication-window schedule and queued uplinks |
 | Samples | `/api/v1/samples` | Sample registry and summary, uplink-gated onboard analysis, archiving |
+| Hazards | `/api/v1/hazards` | Shared per-mission hazard map built from anomaly events; penalties used by every planner |
 
 ## Backend Layers
 
@@ -101,7 +104,10 @@ A background event-persistence listener subscribes to telemetry, anomaly, and mi
 - terrain changes;
 - mission lifecycle events;
 - sample analysis and archive events (stored as `science_event` telemetry);
-- opportunistic science detours (stored as `opportunistic_science` telemetry).
+- opportunistic science detours (stored as `opportunistic_science` telemetry);
+- hazard-map marks, reroutes and clears (stored as `hazard_event` telemetry).
+
+The hazard service has its own subscriber on the anomaly stream: it turns each `anomaly.detected` into a hazard mark (deduplicated by anomaly id, since the executor and the plan loop both publish it).
 
 If Redis is configured but unavailable, the application falls back to the in-memory bus and logs a warning.
 

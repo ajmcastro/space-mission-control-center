@@ -20,6 +20,7 @@ from services.simulation_service.service import SimulationService
 from services.explainability_service.service import ExplainabilityService
 from services.comm_service.service import CommWindowService
 from services.sample_service.service import SampleService
+from services.hazard_service.service import HazardMapService
 
 from services.mission_service.router import router as mission_router
 from services.planning_service.router import router as planning_router
@@ -28,6 +29,7 @@ from services.telemetry_service.router import router as telemetry_router
 from services.explainability_service.router import router as explain_router
 from services.comm_service.router import router as comm_router
 from services.sample_service.router import router as sample_router
+from services.hazard_service.router import router as hazard_router
 
 log = structlog.get_logger(__name__)
 
@@ -95,6 +97,10 @@ async def _event_persist_listener(bus: EventBus, inflight: set[asyncio.Task]) ->
         EventType.SAMPLE_ARCHIVED:         TelemetryType.SCIENCE_EVENT,
         # Opportunistic Science
         EventType.OPPORTUNISTIC_SCIENCE:   TelemetryType.OPPORTUNISTIC_SCIENCE,
+        # Shared Hazard Maps
+        EventType.HAZARD_MARKED:           TelemetryType.HAZARD_EVENT,
+        EventType.HAZARD_REROUTED:         TelemetryType.HAZARD_EVENT,
+        EventType.HAZARD_CLEARED:          TelemetryType.HAZARD_EVENT,
     }
 
     repo = TelemetryRepository()
@@ -176,6 +182,9 @@ async def lifespan(app: FastAPI):
     app.state.comm_service = CommWindowService(bus, AsyncSessionLocal)
     app.state.sample_service = SampleService(bus, AsyncSessionLocal)
     app.state.sample_service.wire(app.state.simulation_service)
+    app.state.hazard_service = HazardMapService(bus, AsyncSessionLocal)
+    app.state.planning_service.wire_hazards(app.state.hazard_service)
+    app.state.simulation_service.wire_hazards(app.state.hazard_service)
 
     # Comm window service needs the simulation service (autonomy/AEGIS) and the
     # extracted anomaly-resolution logic to actually deliver a queued uplink.
@@ -195,6 +204,7 @@ async def lifespan(app: FastAPI):
     uplink_task = asyncio.create_task(
         _comm_uplink_flusher(app.state.comm_service), name="comm-uplink-flusher"
     )
+    app.state.hazard_service.start()
 
     log.info("services_ready", bus=bus.__class__.__name__)
     yield
@@ -204,6 +214,7 @@ async def lifespan(app: FastAPI):
     # loop teardown, which deadlocks the shared SQLite connection.
     await app.state.sample_service.shutdown()
     await app.state.simulation_service.shutdown()
+    await app.state.hazard_service.shutdown()
     background = [ws_task, persist_task, uplink_task]
     for task in background:
         task.cancel()
@@ -239,6 +250,7 @@ app.include_router(telemetry_router, prefix="/api/v1")
 app.include_router(explain_router, prefix="/api/v1")
 app.include_router(comm_router, prefix="/api/v1")
 app.include_router(sample_router, prefix="/api/v1")
+app.include_router(hazard_router, prefix="/api/v1")
 
 
 @app.get("/", tags=["health"])

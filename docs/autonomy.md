@@ -171,6 +171,56 @@ Each decision is published as `science.opportunistic` and stored as `opportunist
 
 The deviation budget is changed from the rover card or with `PATCH /api/v1/simulation/rovers/{id}/deviation-budget`, which is uplink-gated (`set_deviation_budget`). Changes made while the rover is driving are applied to the running plan immediately once delivered.
 
+## Shared Hazard Maps
+
+Each mission keeps one **hazard map** shared by its whole fleet, so terrain that caught one rover is avoided by the next.
+
+### Recording hazards
+
+`services/hazard_service/` subscribes to `anomaly.detected` on the anomaly stream. It never receives a direct call from the simulation. Each terrain-caused anomaly becomes a `HazardMark` at the rover's cell, with a penalty set by type and scaled by severity (×0.75 low … ×1.5 critical):
+
+| Anomaly | Base penalty |
+|---|---|
+| `wheel_stuck` | 4.0 |
+| `path_blocked` | 3.0 |
+| `geyser_proximity` | 2.5 |
+| `energy_spike`, `sensor_fault`, `unknown` | 0.5 |
+| `comm_loss`, `low_battery` | 0 (not caused by the terrain) |
+
+- **Spread to neighbours:** each mark adds its full penalty to its own cell and `HAZARD_SPREAD_FACTOR` of it to the eight neighbours, because soft regolith or a vent's fallout zone rarely ends at a cell boundary.
+- **Cap:** the summed penalty per cell is capped at `HAZARD_MAX_PENALTY`.
+- **Persistence:** marks are stored in `hazard_marks`, so the map survives replans and restarts.
+- **Change notices:** every new mark publishes `hazard.marked`.
+
+### Planning with it
+
+The hazard service owns a single penalty dict per mission and attaches it to every grid of that mission (`Grid.attach_hazards`). A* adds `grid.hazard_at(x, y)` to each step's cost; it is planning cost only, not battery cost. Because every grid shares that same dict, every planner sees a new mark immediately:
+
+- ground plans (A*, RL, multi-agent coordinator, whose cost matrix now prefers rovers that need not cross hazards);
+- FPS replans;
+- AEGIS targets and ground-selected targets;
+- opportunistic detours, which never enter cells at or above `HAZARD_REROUTE_THRESHOLD`.
+
+Each A* plan records `metadata.hazard_avoidance`: how many hazard cells were known, which ones the route steered around compared with the terrain-only route, which low-penalty ones it still crosses, and the extra steps that cost.
+
+### Dynamic replanning
+
+While driving, the rover compares the map's version before each `MOVE`. When it has changed, `services/simulation_service/hazard_reroute.py::find_reroute` looks at the stretch ahead: consecutive `MOVE`s up to the next non-`MOVE` step or uncompleted objective cell.
+
+If a cell in that stretch now carries at least `HAZARD_REROUTE_THRESHOLD` penalty, the rover re-plans the stretch with hazard-aware A* and splices the new path in. The new path must lower total hazard exposure and add no more than `HAZARD_REROUTE_MAX_EXTRA_STEPS`. Objectives and planned sampling are never skipped, because the stretch ends before them.
+
+Each reroute:
+
+- publishes `hazard.rerouted`, stored as `hazard_event` telemetry, with the cells avoided, the rovers whose marks caused it, extra steps and exposure before and after;
+- increments `Rover.hazard_reroutes`;
+- appears in the plan explanation (`hazard_reroutes`) and in Claude's context.
+
+### Ground control
+
+`GET /api/v1/hazards/mission/{id}` returns the aggregated cells (penalty, mark count, anomaly types, reporting rovers) and the raw marks. `DELETE` clears the map, for example after a terrain change invalidates it.
+
+Clearing is a ground planning action and is not uplink-gated. Set `HAZARD_MAPS=false` to stop recording.
+
 ## Dynamic Terrain and Autonomous Replanning
 
 The environment can change while a plan is running.
@@ -209,6 +259,7 @@ That distinction is important:
 - FPS continues protecting the rover;
 - autonomous target selection can continue according to the configured autonomy level;
 - opportunistic detours stay within the deviation budget the ground last uplinked;
+- hazard reroutes happen onboard as soon as any rover's anomaly updates the shared hazard map;
 - ground actions are queued until an uplink window becomes available.
 
 See [Communications](communications.md) for the communication model.

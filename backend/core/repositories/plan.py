@@ -28,6 +28,7 @@ def _plan_to_domain(row: PlanRow) -> Plan:
         estimated_steps=row.estimated_steps,
         estimated_duration_seconds=row.estimated_duration_seconds,
         created_at=row.created_at,
+        metadata=row.plan_metadata or {},
     )
 
 
@@ -42,6 +43,7 @@ def _plan_to_row(plan: Plan) -> PlanRow:
         estimated_steps=plan.estimated_steps,
         estimated_duration_seconds=plan.estimated_duration_seconds,
         created_at=plan.created_at,
+        plan_metadata=plan.metadata,
         steps=[
             PlanStepRow(
                 id=f"{plan.id}-step-{s.sequence}",
@@ -102,6 +104,7 @@ class PlanRepository:
             existing.estimated_total_battery = plan.estimated_total_battery
             existing.estimated_steps = plan.estimated_steps
             existing.waypoints = [list(w) for w in plan.waypoints]
+            existing.plan_metadata = plan.metadata
         else:
             session.add(_plan_to_row(plan))
         await session.flush()

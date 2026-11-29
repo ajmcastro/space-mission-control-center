@@ -232,6 +232,26 @@ curl -s "$BASE/telemetry/events/$MISSION_ID?limit=2000" \
 curl -s $BASE/explain/plan/$PLAN_ID | python3 -c "import json,sys; print(json.dumps(json.load(sys.stdin)['deviations'], indent=2))"
 ```
 
+## V5 — Shared Hazard Maps
+
+Terrain-caused anomalies from any rover are recorded on the mission's shared hazard map; every planner adds the penalty to A* cost.
+
+```bash
+# Aggregated cells (penalty, marks, anomaly types, reporting rovers) and raw marks
+curl -s $BASE/hazards/mission/$MISSION_ID | python3 -m json.tool
+
+# Plans record what they steered around; reroutes made while driving are listed too
+curl -s $BASE/explain/plan/$PLAN_ID \
+  | python3 -c "import json,sys; d=json.load(sys.stdin); print(json.dumps({k: d[k] for k in ('hazard_avoidance', 'hazard_reroutes')}, indent=2))"
+
+# Reroutes, marks and clears are hazard_event telemetry
+curl -s "$BASE/telemetry/events/$MISSION_ID?limit=2000" \
+  | python3 -c "import json,sys; [print(e['payload']) for e in json.load(sys.stdin) if e['type']=='hazard_event']"
+
+# Clear the map (not uplink-gated)
+curl -s -X DELETE $BASE/hazards/mission/$MISSION_ID | python3 -m json.tool
+```
+
 ### Inspect communication status and queued uplinks
 
 ```bash
@@ -258,6 +278,7 @@ curl -s $BASE/comm/$MISSION_ID/queue | python3 -m json.tool
 | `/api/v1/samples/{sample_id}/analyse` | Command an onboard analysis (uplink-gated) |
 | `/api/v1/samples/{sample_id}/archive` | Archive an analysed sample |
 | `/api/v1/simulation/rovers/{rover_id}/deviation-budget` | Set the opportunistic-science deviation budget (uplink-gated) |
+| `/api/v1/hazards/mission/{mission_id}` | `GET` the shared hazard map; `DELETE` clears it |
 
 Ground-control operations such as anomaly resolution, autonomy-level changes, AEGIS proposal approval/rejection, ground-selected targets, sample analyses and deviation-budget changes can be gated by the communication window. When closed, the action is queued and delivered when the next window opens.
 

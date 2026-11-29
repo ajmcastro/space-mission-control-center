@@ -137,7 +137,7 @@ class RLPlanner:
         target_reward = self._w_target / (1.0 + dist)
 
         # Terrain penalty
-        terrain_penalty = self._w_terrain * cell.movement_cost
+        terrain_penalty = self._w_terrain * (cell.movement_cost + grid.hazard_at(*pos))
 
         # Geyser safety penalty
         geyser_penalty = self._w_geyser if cell.terrain == TerrainType.GEYSER else 0.0

@@ -1,5 +1,5 @@
 from enum import Enum
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, PrivateAttr
 
 
 class TerrainType(str, Enum):
@@ -56,6 +56,21 @@ class Grid(BaseModel):
     width: int
     height: int
     cells: list[list[Cell]]
+
+    # Shared hazard map (V5): extra planning cost per cell, never serialised with the grid.
+    # Every grid of a mission is attached to the same dict, owned by the hazard service,
+    # so a mark recorded from one rover's anomaly is seen by every planner at once.
+    _hazards: dict[tuple[int, int], float] = PrivateAttr(default_factory=dict)
+
+    def attach_hazards(self, penalties: dict[tuple[int, int], float]) -> None:
+        self._hazards = penalties
+
+    def hazard_at(self, x: int, y: int) -> float:
+        return self._hazards.get((x, y), 0.0)
+
+    @property
+    def hazards(self) -> dict[tuple[int, int], float]:
+        return self._hazards
 
     @classmethod
     def create_empty(cls, width: int, height: int) -> "Grid":

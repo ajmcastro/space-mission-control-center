@@ -54,6 +54,14 @@ export function scienceOverlayColor(value: number): string {
 }
 
 /** Text colour that stays legible on top of a given terrain base. */
+/** Shared hazard-map penalty (0–12) as an amber→red tint; stronger where more rovers came to grief. */
+export const HAZARD_MAX_PENALTY = 12;
+export function hazardOverlayColor(penalty: number): string {
+  const t = Math.min(1, penalty / HAZARD_MAX_PENALTY);
+  const r = 249 - t * 10, g = 115 - t * 47, b = 22 + t * 46;
+  return `rgba(${Math.round(r)},${Math.round(g)},${Math.round(b)},${(0.2 + t * 0.5).toFixed(2)})`;
+}
+
 export function labelOn(terrain: TerrainType): string {
   return terrain === 'ice' || terrain === 'flat' ? 'rgba(8,16,26,0.45)' : 'rgba(255,255,255,0.4)';
 }

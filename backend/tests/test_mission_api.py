@@ -330,3 +330,43 @@ class TestDeviationBudgetApi:
         rover = (await client.post("/api/v1/simulation/rovers", json={"mission_id": r.json()["id"], "name": "F"})).json()
         assert rover["deviation_budget"] >= 0
         assert rover["opportunistic_detours"] == 0
+
+
+class TestHazardMapApi:
+    async def test_hazard_map_get_and_clear(self, client: AsyncClient):
+        import asyncio
+        from core.events import EventType, MissionEvent
+        from core.config import settings
+
+        r = await client.post("/api/v1/missions/", json={"name": "Hazard API"})
+        mission_id = r.json()["id"]
+        r = await client.get(f"/api/v1/hazards/mission/{mission_id}")
+        assert r.status_code == 200 and r.json()["cells"] == []
+
+        await app.state.event_bus.publish(MissionEvent(
+            type=EventType.ANOMALY_DETECTED, stream=settings.anomaly_stream, mission_id=mission_id,
+            rover_id="r1", payload={"anomaly_id": "a1", "type": "wheel_stuck", "severity": "medium", "x": 3, "y": 3, "rover_name": "R1"},
+        ))
+        # The same anomaly reported twice (executor + plan loop) is marked once.
+        await app.state.event_bus.publish(MissionEvent(
+            type=EventType.ANOMALY_DETECTED, stream=settings.anomaly_stream, mission_id=mission_id,
+            rover_id="r1", payload={"anomaly_id": "a1", "type": "wheel_stuck", "severity": "medium", "x": 3, "y": 3, "rover_name": "R1"},
+        ))
+        for _ in range(50):
+            body = (await client.get(f"/api/v1/hazards/mission/{mission_id}")).json()
+            if body["marks"]:
+                break
+            await asyncio.sleep(0.02)
+        await asyncio.sleep(0.1)
+        body = (await client.get(f"/api/v1/hazards/mission/{mission_id}")).json()
+        assert len(body["marks"]) == 1
+        top = body["cells"][0]
+        assert (top["x"], top["y"], top["marks"], top["rovers"]) == (3, 3, 1, ["R1"])
+
+        r = await client.delete(f"/api/v1/hazards/mission/{mission_id}")
+        assert r.status_code == 200 and r.json()["removed"] == 1
+        assert (await client.get(f"/api/v1/hazards/mission/{mission_id}")).json()["cells"] == []
+
+    async def test_hazard_map_unknown_mission(self, client: AsyncClient):
+        assert (await client.get("/api/v1/hazards/mission/nope")).status_code == 404
+        assert (await client.delete("/api/v1/hazards/mission/nope")).status_code == 404

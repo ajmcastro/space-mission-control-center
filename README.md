@@ -29,6 +29,7 @@ It is designed as an educational and portfolio project exploring how software ar
 - 🛡️ Autonomous fault detection, protection, and recovery
 - 🔭 **AEGIS-style science autonomy** for self-directed target selection
 - 🔀 **Opportunistic science** — rovers detour on their own, within a per-rover deviation budget, to grab a nearby sample or survey a feature, and every deviation is logged and explainable
+- 🚧 **Shared hazard maps** — terrain that stuck or damaged one rover is avoided by every planner, and rovers already driving reroute around it
 - 🧪 **Sample chain of custody** — every sample registered at collection, analysed onboard via uplink-gated commands, archived by the science team, with a Claude science brief
 - 🌋 Dynamic terrain with geysers, ice fractures, frost cycles, and fog of war
 - 📡 Communication windows with delayed command uplink
@@ -76,6 +77,8 @@ Hill-shaded terrain, fog of war, live geyser eruptions, per-rover planned routes
 <p align="center">
   <img src="images/03.MissionMap.png" alt="Mission map" width="950">
 </p>
+
+The shared hazard map (key `Z`) tints every cell where an anomaly added planning cost, and outlines the cells where one actually happened. Hovering shows the penalty, the anomaly types and which rovers reported them; the same layer is available in 3D.
 
 ### Real-Time Telemetry
 
@@ -383,6 +386,18 @@ This models a useful concept in future robotic exploration: rather than treating
 ### Opportunistic Science
 
 Rovers can take short detours on their own for science they notice en route: a collectable sample or a high-science feature within their **deviation budget** (max cells off the remaining route, 0–5 per rover, uplink-gated). A detour must leave a battery reserve after the rest of the plan, rejoins the route before the next planned non-move step, and is capped per plan. Every decision is logged as `opportunistic_science` telemetry, shown on the Timeline, listed in the Explain tab and passed to Claude so it can explain why the rover deviated. See [Autonomy](docs/autonomy.md#opportunistic-science).
+
+---
+
+### Shared Hazard Maps
+
+Each mission keeps one hazard map shared by its whole fleet. Every terrain-caused anomaly a rover reports (wheel stuck, path blocked, geyser proximity, and minor ones such as energy spikes or sensor faults) becomes a mark that adds planning cost to its cell, plus a smaller share to the eight neighbours. A* and the multi-agent coordinator plan with that cost, and so do FPS replans, AEGIS targets and opportunistic detours. So terrain that caught one rover steers the next one away.
+
+- **Dynamic replanning:** while a rover drives, it checks whether the map has changed. If a cell ahead of it, before its next objective or planned action, now carries at least `HAZARD_REROUTE_THRESHOLD` penalty, it re-plans that stretch. The new path must lower hazard exposure and add at most `HAZARD_REROUTE_MAX_EXTRA_STEPS`.
+- **Explainability:** each reroute is logged as `hazard_event` telemetry naming the rover whose anomaly it learned from, counted on the rover card, and listed in the Explain tab and in Claude's context. Plans also record which hazard cells they steered around when they were made.
+- **Persistence:** marks persist across replans and restarts, can be inspected at `GET /api/v1/hazards/mission/{id}` and cleared by ground with `DELETE`.
+
+See [Autonomy](docs/autonomy.md#shared-hazard-maps).
 
 ---
 
@@ -822,6 +837,7 @@ The tests cover areas such as:
 - communication windows;
 - sample chain of custody;
 - opportunistic science;
+- shared hazard maps and dynamic replanning;
 - API behavior.
 
 Linting is available with:
@@ -838,7 +854,7 @@ The backend exposes several types of interfaces.
 
 ### REST
 
-Mission creation, planning, simulation control, rover state, anomalies, communications, and related operations are exposed through versioned FastAPI endpoints. V6 adds `POST /api/v1/simulation/rovers/{rover_id}/target` (send a rover to a ground-selected cell, gated by the uplink window). V5 adds `PATCH /api/v1/simulation/rovers/{rover_id}/deviation-budget` (uplink-gated) for opportunistic science and the sample registry under `/api/v1/samples` — list and summary per mission, `POST /samples/{id}/analyse` (uplink-gated) and `POST /samples/{id}/archive`; see [API Workflows](docs/api-workflows.md).
+Mission creation, planning, simulation control, rover state, anomalies, communications, and related operations are exposed through versioned FastAPI endpoints. V6 adds `POST /api/v1/simulation/rovers/{rover_id}/target` (send a rover to a ground-selected cell, gated by the uplink window). V5 adds the shared hazard map at `GET`/`DELETE /api/v1/hazards/mission/{mission_id}`, `PATCH /api/v1/simulation/rovers/{rover_id}/deviation-budget` (uplink-gated) for opportunistic science, and the sample registry under `/api/v1/samples` — list and summary per mission, `POST /samples/{id}/analyse` (uplink-gated) and `POST /samples/{id}/archive`; see [API Workflows](docs/api-workflows.md).
 
 Run the backend and open:
 

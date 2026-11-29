@@ -1,12 +1,12 @@
 import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import Markdown from 'react-markdown';
-import { Sparkles, Square, RefreshCw, Route, CircleCheck, GitBranch } from 'lucide-react';
+import { Sparkles, Square, RefreshCw, Route, CircleCheck, GitBranch, Construction } from 'lucide-react';
 import { useLLMExplain } from '@/hooks/useExplain';
 import { explainApi } from '@/services/api';
 import { Badge, Button, EmptyState, Pagination, Select, Stat } from '@/components/ui/primitives';
 import { humanize } from '@/theme/semantic';
-import type { OpportunisticDeviation, Plan, Rover } from '@/types';
+import type { HazardAvoidance, HazardReroute, OpportunisticDeviation, Plan, Rover } from '@/types';
 
 const PAGE_SIZE = 30;
 
@@ -21,11 +21,15 @@ export function ExplainTab({ rovers, plansByRover, roverId, setRoverId }: {
   const llm = useLLMExplain('plan', plan?.id ?? null);
   const { data: explained } = useQuery({
     queryKey: ['explain-plan', plan?.id],
-    queryFn: () => explainApi.plan(plan!.id) as Promise<{ deviations?: OpportunisticDeviation[] }>,
+    queryFn: () => explainApi.plan(plan!.id) as Promise<{
+      deviations?: OpportunisticDeviation[]; hazard_avoidance?: HazardAvoidance | null; hazard_reroutes?: HazardReroute[];
+    }>,
     enabled: !!plan,
     refetchInterval: 5000,
   });
   const deviations = explained?.deviations ?? [];
+  const reroutes = explained?.hazard_reroutes ?? [];
+  const avoidance = explained?.hazard_avoidance?.known_hazard_cells ? explained.hazard_avoidance : null;
   const [typeFilter, setTypeFilter] = useState('all');
   const [page, setPage] = useState(0);
 
@@ -78,7 +82,39 @@ export function ExplainTab({ rovers, plansByRover, roverId, setRoverId }: {
           <Stat label="Est. battery" value={plan.estimated_total_battery.toFixed(1)} tone="warn" />
           <Stat label="Waypoints" value={plan.waypoints.length} />
           <Stat label="Onboard detours" value={deviations.length} tone={deviations.length ? 'violet' : undefined} />
+          <Stat label="Hazard reroutes" value={reroutes.length} tone={reroutes.length ? 'orange' : undefined} />
         </div>
+        {(avoidance || reroutes.length > 0) && (
+          <div className="deviations hazard-notes">
+            <div className="eyebrow" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+              <Construction size={12} style={{ color: 'var(--c-orange)' }} /> Shared hazard map
+            </div>
+            {avoidance && (
+              <div className="deviation-row">
+                <Badge tone="orange">planned</Badge>
+                <span className="sec truncate">
+                  {avoidance.known_hazard_cells} hazard cell{avoidance.known_hazard_cells === 1 ? '' : 's'} known when planned;
+                  {' '}steered around {avoidance.avoided.length}
+                  {avoidance.avoided.length > 0 && <span className="mono"> ({avoidance.avoided.map(c => `${c[0]},${c[1]}`).join(' · ')})</span>}
+                  {avoidance.crossed.length > 0 && <>, still crosses {avoidance.crossed.length} low-penalty cell{avoidance.crossed.length === 1 ? '' : 's'}</>}
+                </span>
+                <span className="mono muted" style={{ marginLeft: 'auto' }}>+{avoidance.extra_steps} steps</span>
+              </div>
+            )}
+            {reroutes.map((r, i) => (
+              <div key={i} className="deviation-row">
+                <span className="mono faint">{new Date(r.timestamp).toISOString().slice(11, 19)}</span>
+                <Badge tone="orange">reroute</Badge>
+                <span className="mono">({r.from[0]},{r.from[1]}) → ({r.end[0]},{r.end[1]})</span>
+                <span className="sec truncate" title={`Exposure ${r.exposure_before} → ${r.exposure_after}`}>
+                  around {r.avoided.map(c => `(${c[0]},${c[1]})`).join(', ')}
+                  {r.sources.length > 0 && <> · reported by {r.sources.join(', ')}</>}
+                </span>
+                <span className="mono muted" style={{ marginLeft: 'auto' }}>+{r.extra_steps} steps</span>
+              </div>
+            ))}
+          </div>
+        )}
         {deviations.length > 0 && (
           <div className="deviations">
             <div className="eyebrow" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>

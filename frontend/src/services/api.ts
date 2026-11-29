@@ -1,5 +1,6 @@
 import axios from 'axios';
 import type {
+  HazardMap,
   Mission, Rover, Environment, Plan, Anomaly, TelemetryEvent,
   AutonomyLevel, AegisProposal, CommStatus, UplinkCommand, UplinkResult, Sample, SampleSummary,
 } from '@/types';
@@ -116,6 +117,13 @@ export const samplesApi = {
   summary: (missionId: string) => http.get<SampleSummary>(`/samples/mission/${missionId}/summary`).then(r => r.data),
   analyse: (sampleId: string) => http.post<UplinkResult>(`/samples/${sampleId}/analyse`).then(r => r.data),
   archive: (sampleId: string, note = '') => http.post<Sample>(`/samples/${sampleId}/archive`, { note }).then(r => r.data),
+};
+
+// ─── Shared Hazard Maps ──────────────────────────────────────────────────────
+
+export const hazardsApi = {
+  get: (missionId: string) => http.get<HazardMap>(`/hazards/mission/${missionId}`).then(r => r.data),
+  clear: (missionId: string) => http.delete<{ mission_id: string; removed: number }>(`/hazards/mission/${missionId}`).then(r => r.data),
 };
 
 // ─── Explainability ──────────────────────────────────────────────────────────

@@ -95,5 +95,12 @@ class Settings(BaseSettings):
     opportunistic_max_per_plan: int = 3            # detours allowed per plan execution
     opportunistic_battery_reserve_pct: float = 25.0  # battery % that must remain after detour + rest of plan
 
+    # Shared Hazard Maps (V5)
+    hazard_maps: bool = True                 # record anomalies on a shared per-mission hazard map
+    hazard_spread_factor: float = 0.35       # share of a mark's penalty applied to its 8 neighbours
+    hazard_max_penalty: float = 12.0         # cap on the summed penalty at one cell
+    hazard_reroute_threshold: float = 3.0    # penalty ahead on its route that makes a driving rover reroute
+    hazard_reroute_max_extra_steps: int = 6  # longest detour a reroute may add to avoid a hazard
+
 
 settings = Settings()

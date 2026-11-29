@@ -101,6 +101,7 @@ class MultiAgentCoordinator:
             plan.planner = PlannerType.MULTI_AGENT
             plan.metadata["assigned_objectives"] = [o.id for o in assignments[rover_id]]
             plan.metadata["coordinator"] = coordinator_label
+            plan.metadata["hazard_cells_known"] = len(grid.hazards)
             if optimize_science:
                 sci_total = sum(
                     (grid.get_cell(o.target_x, o.target_y).science_value

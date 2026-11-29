@@ -26,6 +26,7 @@ _SYSTEM_PROMPT = (
     "Explain the following mission data in clear, concise language for ground operators. "
     "Cover: planner strategy, key non-MOVE operations (sample collection, charging, waits), "
     "any opportunistic science deviations the rover made on its own and why, "
+    "how the shared hazard map shaped the route and any hazard reroutes (which rover's anomaly it learned from), "
     "battery budget risks, terrain or geyser hazards, objective completion status, and "
     "recommended next actions. Use bullet points for clarity. Be technically precise."
 )
@@ -82,6 +83,24 @@ class ExplainabilityService:
                 f"{d['extra_steps']} extra step(s), ~{d['battery_cost']} battery; rejoined at {tuple(d['rejoin'])}"
                 for d in deviations
             )
+        reroutes = await self._hazard_reroutes(session, plan.mission_id, plan.rover_id)
+        avoidance = plan.metadata.get("hazard_avoidance")
+        if avoidance and avoidance.get("known_hazard_cells"):
+            context += (
+                f"\nShared hazard map at planning time: {avoidance['known_hazard_cells']} cell(s) carried a "
+                f"penalty from earlier anomalies; the plan steered around {len(avoidance['avoided'])} of them "
+                f"({', '.join(str(tuple(c)) for c in avoidance['avoided']) or 'none'}) for "
+                f"{avoidance['extra_steps']} extra step(s) and still crosses "
+                f"{len(avoidance['crossed'])} lower-penalty cell(s).\n"
+            )
+        if reroutes:
+            context += "\nHazard reroutes made while driving (explain what the rover learned from the " \
+                       "shared hazard map and from which rover):\n" + "\n".join(
+                f"  - at {r['timestamp']} from {tuple(r['from'])}: avoided "
+                f"{', '.join(str(tuple(c)) for c in r['avoided'])} marked by {', '.join(r['sources']) or 'unknown'}; "
+                f"{r['extra_steps']} extra step(s); hazard exposure {r['exposure_before']} -> {r['exposure_after']}"
+                for r in reroutes
+            )
         return {
             "plan_id": plan_id,
             "mission_id": plan.mission_id,
@@ -91,6 +110,8 @@ class ExplainabilityService:
             "objectives_count": len(mission.objectives) if mission else 0,
             "steps": explanations,
             "deviations": deviations,
+            "hazard_avoidance": avoidance,
+            "hazard_reroutes": reroutes,
             "llm_context": context,
         }
 
@@ -101,6 +122,16 @@ class ExplainabilityService:
         return [
             {"timestamp": e.timestamp.isoformat(), **{k: v for k, v in e.payload.items() if k != "event_type"}}
             for e in events
+        ]
+
+    async def _hazard_reroutes(
+        self, session: AsyncSession, mission_id: str, rover_id: str
+    ) -> list[dict]:
+        events = await self._telemetry.get_of_type(session, mission_id, "hazard_event", rover_id)
+        return [
+            {"timestamp": e.timestamp.isoformat(), **{k: v for k, v in e.payload.items() if k != "event_type"}}
+            for e in events
+            if e.payload.get("event_type") == "hazard.rerouted"
         ]
 
     async def explain_mission(self, session: AsyncSession, mission_id: str) -> dict:

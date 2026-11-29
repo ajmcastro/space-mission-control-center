@@ -12,11 +12,13 @@ def astar(
     grid: Grid,
     start: tuple[int, int],
     goal: tuple[int, int],
+    use_hazards: bool = True,
 ) -> tuple[list[tuple[int, int]], float] | tuple[None, float]:
     """
     Returns (path, total_cost) or (None, 0) if no path exists.
     Path includes both start and goal positions.
-    Cost uses terrain-specific movement weights from TERRAIN_COST.
+    Cost uses terrain-specific movement weights from TERRAIN_COST plus the shared
+    hazard-map penalty attached to the grid (skip it with use_hazards=False).
     """
     if start == goal:
         return [start], 0.0
@@ -49,6 +51,8 @@ def astar(
         for neighbor in grid.neighbors(cx, cy):
             nx, ny = neighbor.x, neighbor.y
             step_cost = neighbor.movement_cost
+            if use_hazards:
+                step_cost += grid.hazard_at(nx, ny)
             tentative_g = g + step_cost
 
             if tentative_g < g_score.get((nx, ny), float("inf")):

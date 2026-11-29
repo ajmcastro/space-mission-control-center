@@ -7,6 +7,7 @@ from .environment import Environment, Grid, Cell, TerrainType
 from .plan import Plan, PlanStep
 from .comm import UplinkKind, UplinkCommand
 from .sample import Sample, SampleState, SampleAnalysis, CustodyEntry
+from .hazard import HazardMark, HazardCell
 
 __all__ = [
     "Mission", "MissionStatus", "Objective",
@@ -18,4 +19,5 @@ __all__ = [
     "Plan", "PlanStep",
     "UplinkKind", "UplinkCommand",
     "Sample", "SampleState", "SampleAnalysis", "CustodyEntry",
+    "HazardMark", "HazardCell",
 ]

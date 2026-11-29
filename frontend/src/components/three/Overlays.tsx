@@ -3,8 +3,8 @@ import * as THREE from 'three';
 import { useFrame } from '@react-three/fiber';
 import { Line } from '@react-three/drei';
 import type { Line2 } from 'three-stdlib';
-import type { Grid, Objective, Rover } from '@/types';
-import { scienceOverlayColor } from '@/theme/terrain';
+import type { Grid, HazardCell, Objective, Rover } from '@/types';
+import { hazardOverlayColor, scienceOverlayColor } from '@/theme/terrain';
 import { buildSurface, drapePath, type TerrainField } from './heightfield';
 
 // ─── Science heatmap ──────────────────────────────────────────────────────────
@@ -44,6 +44,74 @@ export function ScienceOverlay({ field, grid }: { field: TerrainField; grid: Gri
     <mesh geometry={geo} renderOrder={1} raycast={() => null}>
       <meshBasicMaterial map={texture} transparent depthWrite={false} polygonOffset polygonOffsetFactor={-2} toneMapped={false} />
     </mesh>
+  );
+}
+
+// ─── Shared hazard map ───────────────────────────────────────────────────────
+
+/** Hazard penalty draped over the terrain, with a warning pylon where an anomaly actually happened. */
+export function HazardOverlay({ field, grid, cells }: { field: TerrainField; grid: Grid; cells: HazardCell[] }) {
+  const W = grid.width, H = grid.height;
+  const geo = useMemo(() => {
+    const g = buildSurface(field, -W / 2, W / 2, -H / 2, H / 2, 0.06, 3);
+    const pos = g.attributes.position as THREE.BufferAttribute;
+    const uv = g.attributes.uv as THREE.BufferAttribute;
+    for (let i = 0; i < pos.count; i++) uv.setXY(i, (pos.getX(i) + W / 2) / W, (pos.getZ(i) + H / 2) / H);
+    uv.needsUpdate = true;
+    return g;
+  }, [field, W, H]);
+  useEffect(() => () => geo.dispose(), [geo]);
+
+  const key = cells.map(c => `${c.x},${c.y},${c.penalty},${c.marks}`).join(';');
+  const texture = useMemo(() => {
+    const data = new Uint8Array(W * H * 4);
+    for (const c of cells) {
+      if (c.x < 0 || c.y < 0 || c.x >= W || c.y >= H) continue;
+      const m = hazardOverlayColor(c.penalty).match(/[\d.]+/g)!.map(Number);
+      data.set([m[0], m[1], m[2], Math.round(Math.min(1, m[3] * 1.3) * 255)], (c.y * W + c.x) * 4);
+    }
+    const t = new THREE.DataTexture(data, W, H, THREE.RGBAFormat);
+    t.magFilter = THREE.LinearFilter;
+    t.colorSpace = THREE.SRGBColorSpace;
+    t.needsUpdate = true;
+    return t;
+  }, [key, W, H]);
+  useEffect(() => () => texture.dispose(), [texture]);
+
+  const marked = useMemo(() => cells.filter(c => c.marks > 0), [key]);
+  const pylons = useRef<THREE.InstancedMesh>(null);
+  useEffect(() => {
+    const m = pylons.current;
+    if (!m) return;
+    const o = new THREE.Object3D();
+    marked.forEach((c, i) => {
+      const p = field.cellToWorld(c.x, c.y);
+      o.position.set(p.x - 0.3, p.y + 0.17, p.z - 0.3);
+      o.rotation.set(0, 0, 0);
+      o.scale.set(0.09, 0.34, 0.09);
+      o.updateMatrix();
+      m.setMatrixAt(i, o.matrix);
+    });
+    m.count = marked.length;
+    m.instanceMatrix.needsUpdate = true;
+  }, [marked, field]);
+  useFrame(({ clock }) => {
+    const mat = pylons.current?.material as THREE.MeshStandardMaterial | undefined;
+    if (mat) mat.emissiveIntensity = 0.7 + Math.sin(clock.elapsedTime * 3.2) * 0.45;
+  });
+
+  return (
+    <group>
+      <mesh geometry={geo} renderOrder={1} raycast={() => null}>
+        <meshBasicMaterial map={texture} transparent depthWrite={false} polygonOffset polygonOffsetFactor={-2} toneMapped={false} />
+      </mesh>
+      {marked.length > 0 && (
+        <instancedMesh ref={pylons} args={[undefined, undefined, Math.max(1, marked.length)]} castShadow raycast={() => null}>
+          <coneGeometry args={[1, 1, 12]} />
+          <meshStandardMaterial color="#ff6b3d" emissive="#ff3b1f" emissiveIntensity={1} roughness={0.5} />
+        </instancedMesh>
+      )}
+    </group>
   );
 }
 

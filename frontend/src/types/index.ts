@@ -80,6 +80,7 @@ export interface Rover {
   aegis_objectives_generated: number;
   deviation_budget: number;
   opportunistic_detours: number;
+  hazard_reroutes: number;
 }
 
 export type TerrainType = 'flat' | 'rocky' | 'ice' | 'crater' | 'geyser' | 'crevasse';
@@ -282,4 +283,59 @@ export interface OpportunisticDeviation {
   rejoin: [number, number];
   score: number;
   from: [number, number];
+}
+
+// ─── Shared Hazard Maps (V5) ─────────────────────────────────────────────────
+
+export interface HazardMark {
+  id: string;
+  mission_id: string;
+  x: number;
+  y: number;
+  anomaly_type: AnomalyType;
+  severity: AnomalySeverity;
+  rover_id: string;
+  rover_name: string;
+  penalty: number;
+  at: string;
+}
+
+export interface HazardCell {
+  x: number;
+  y: number;
+  /** Extra A* cost to enter this cell. */
+  penalty: number;
+  /** Anomalies recorded at this exact cell (0 = penalty spread from a neighbour). */
+  marks: number;
+  types: string[];
+  rovers: string[];
+  last_at: string | null;
+}
+
+export interface HazardMap {
+  mission_id: string;
+  version: number;
+  cells: HazardCell[];
+  marks: HazardMark[];
+  total_penalty: number;
+}
+
+export interface HazardAvoidance {
+  known_hazard_cells: number;
+  avoided: [number, number][];
+  crossed: [number, number][];
+  extra_steps: number;
+}
+
+export interface HazardReroute {
+  timestamp: string;
+  from: [number, number];
+  end: [number, number];
+  avoided: [number, number][];
+  extra_steps: number;
+  exposure_before: number;
+  exposure_after: number;
+  sources: string[];
+  shared: boolean;
+  rover_name: string;
 }

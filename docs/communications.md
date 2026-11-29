@@ -92,7 +92,10 @@ While Earth is out of contact, the rover can continue:
 - responding to anomalies through FPS;
 - replanning when required;
 - performing AEGIS-style autonomous behavior according to its autonomy level;
-- taking opportunistic science detours within its deviation budget.
+- taking opportunistic science detours within its deviation budget;
+- rerouting around hazards other rovers add to the shared hazard map.
+
+Clearing the shared hazard map (`DELETE /api/v1/hazards/mission/{id}`) is a ground planning action and is not gated either.
 
 This models the operational reason autonomy is important in deep-space systems.
 

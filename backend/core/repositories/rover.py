@@ -27,6 +27,7 @@ def _to_domain(row: RoverRow) -> Rover:
         aegis_objectives_generated=row.aegis_objectives_generated or 0,
         deviation_budget=row.deviation_budget if row.deviation_budget is not None else 3,
         opportunistic_detours=row.opportunistic_detours or 0,
+        hazard_reroutes=row.hazard_reroutes or 0,
     )
 
 
@@ -52,6 +53,7 @@ def _to_row(rover: Rover) -> RoverRow:
         aegis_objectives_generated=rover.aegis_objectives_generated,
         deviation_budget=rover.deviation_budget,
         opportunistic_detours=rover.opportunistic_detours,
+        hazard_reroutes=rover.hazard_reroutes,
     )
 
 
@@ -95,6 +97,7 @@ class RoverRepository:
             existing.aegis_objectives_generated = rover.aegis_objectives_generated
             existing.deviation_budget = rover.deviation_budget
             existing.opportunistic_detours = rover.opportunistic_detours
+            existing.hazard_reroutes = rover.hazard_reroutes
         else:
             session.add(_to_row(rover))
         await session.flush()
