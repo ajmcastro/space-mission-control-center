@@ -4,13 +4,14 @@
 
 ## Overview
 
-Enceladus Mission Control Center is a full-stack autonomous mission-control simulation. A React/TypeScript frontend communicates with a unified FastAPI backend using REST, WebSockets, and Server-Sent Events (SSE). The backend separates mission lifecycle, planning, simulation, telemetry, explainability, and communication-window responsibilities while sharing domain models, repositories, persistence, and an abstract event bus.
+Enceladus Mission Control Center is a full-stack autonomous mission-control simulation. A React/TypeScript frontend communicates with a unified FastAPI backend using REST, WebSockets, and Server-Sent Events (SSE). The backend separates the following responsibilities while sharing domain models, repositories, persistence and an abstract event bus: mission lifecycle, planning, simulation, telemetry, explainability, communication windows, sample custody, the shared hazard map, operations metrics, the fleet view and mission replay.
 
 ```text
 ┌──────────────────────────────────────────────────────────────────────┐
 │                          Frontend (React + TS)                        │
-│ Dashboard · Planner · Map (2D/3D) · Telemetry · Charts · Timeline   │
-│ Explain · Anomalies · Samples · Multi-rover coordination            │
+│ Dashboard · Fleet · Planner · Compare · Map (2D/3D) · Telemetry ·   │
+│ Charts · Timeline + What-if · Explain · Anomalies · Samples ·        │
+│ Instruments                                                          │
 └───────────────────────────┬──────────────────────────────────────────┘
                             │ REST + WebSocket + SSE
 ┌───────────────────────────▼──────────────────────────────────────────┐
@@ -18,7 +19,8 @@ Enceladus Mission Control Center is a full-stack autonomous mission-control simu
 │                                                                      │
 │ mission_service   planning_service   simulation_service              │
 │ telemetry_service   explainability_service   comm_service            │
-│ sample_service                                                       │
+│ sample_service   hazard_service   metrics_service                    │
+│ fleet_service    replay_service                                      │
 │                                                                      │
 │                  Abstract Event Bus                                  │
 │          InMemoryEventBus ↔ RedisStreamBus                           │
@@ -147,7 +149,9 @@ The frontend is built with React and TypeScript and uses:
 
 - Lucide icons and self-hosted Inter / JetBrains Mono fonts (Fontsource).
 
-Major UI surfaces include the Dashboard, Mission Planner, Mission View, 2D map, 3D terrain, telemetry, charts, anomaly history, timeline playback, and explainability/debriefing.
+Major UI surfaces:
+- **Pages:** the Dashboard (with mission KPI strips and the Operations metrics panel), the Fleet view (`/fleet`), the Mission Planner, the Mission View and Compare outcomes (`/compare`).
+- **Mission View tabs:** 2D map (science and hazard overlays), 3D terrain, telemetry, charts, timeline playback with the What-if panel, explainability, anomaly history, the sample registry and instrument health.
 
 ### Design system
 
@@ -181,7 +185,7 @@ All colour comes from CSS custom properties defined per theme in `src/styles/glo
 | `Sky.tsx` | Black sky, stars, procedural Saturn and rings, Sun with shadows, Saturnshine and hemisphere fill, eased day/night transitions |
 | `Geysers.tsx` | GPU particle plumes (one draw call) for active and dormant vents |
 | `FogOfWar.tsx` | Two shader cloud shells over uncharted cells, driven by a per-cell reveal mask texture |
-| `Overlays.tsx` | Science heatmap drape, animated route ribbons, wheel-rut ribbons, objective beacons, instanced samples, hover cursor |
+| `Overlays.tsx` | Science heatmap and shared hazard map drapes (hazard pylons at marked cells), animated route ribbons, wheel-rut ribbons, objective beacons, instanced samples, hover cursor |
 | `Rover3D.tsx` | Procedural rocker-bogie rover (shared materials, primitives only) and its telemetry-driven animation: driving and steering, terrain pitch/roll, wheel spin, arm deployment while sampling, high-gain antenna tracking Saturn during uplink windows, state beacon, safe-mode ring, night headlight |
 | `Markers.tsx` | Floating anomaly markers with inspect/resolve labels (drei `Html`), queued ground-target markers |
 | `quality.ts` | Low / Medium / High presets (pixel ratio, shadows and map size, terrain resolution, particle and fog budgets, stars, rover lights); High is the default when the WebGL renderer reports an Apple GPU |
@@ -191,7 +195,12 @@ Shaders share the GLSL noise in `noise.ts`. Replay frames come from `lib/replay.
 
 ### Mission workspace
 
-`pages/mission/MissionView.tsx` owns data fetching and actions; presentation is split into `MissionHeader`, `SidePanel` (rover cards with plan controls, active anomalies, objectives) and one component per tab in `pages/mission/tabs/`. The active tab is stored in the URL (`?tab=`). `useMissionNotifications` turns new anomalies, safe-mode entries and completed objectives into toasts, and `useAnomalyActions` wraps anomaly resolution through the uplink gate. The Samples tab (`tabs/SamplesTab.tsx`) reads the registry through `hooks/useSamples.ts`, shows queued and commanded analyses from the uplink queue, and streams the Claude science brief through `useLLMExplain('samples', missionId)`.
+`pages/mission/MissionView.tsx` owns data fetching and actions; presentation is split into `MissionHeader`, `SidePanel` (rover cards with plan controls, active anomalies, objectives) and one component per tab in `pages/mission/tabs/`. The active tab is stored in the URL (`?tab=`). `useMissionNotifications` turns these into toasts: new anomalies, safe-mode entries, opportunistic detours, new hazards and hazard reroutes, instrument status changes, refused activities and completed objectives. `useAnomalyActions` wraps anomaly resolution through the uplink gate. The Samples tab (`tabs/SamplesTab.tsx`) reads the registry through `hooks/useSamples.ts`, shows queued and commanded analyses from the uplink queue, and streams the Claude science brief through `useLLMExplain('samples', missionId)`.
+
+Other tabs and panels:
+- **Instruments tab** (`tabs/InstrumentsTab.tsx`, `hooks/useInstruments.ts`): per-instrument health, recalibration through the uplink, the fleet table, the sensor-fault log, recommendations and a Claude maintenance brief.
+- **Timeline tab:** places `components/WhatIfPanel.tsx` beside `TimelinePlayer`, which reports its cursor time and draws checkpoint flags (`hooks/useReplay.ts`).
+- **Rover cards:** carry instrument mini meters and the sol, step-budget and sample-cache row with budget controls.
 
 ## Real-Time Interfaces
 

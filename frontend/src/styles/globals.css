@@ -718,6 +718,12 @@ h1, h2, h3, h4 { margin: 0; letter-spacing: -0.01em; }
   box-shadow: var(--shadow-md);
 }
 .scene-hud.tl { top: 12px; left: 12px; }
+/* Narrow scenes: layer chips go icon-only (their text stays for screen readers, their titles as tooltips)
+   so the layer and camera toolbars never overlap. */
+.scene { container-type: inline-size; }
+@container (max-width: 1300px) {
+  .scene-hud.tl .chip { font-size: 0; gap: 0; padding-left: 8px; padding-right: 8px; }
+}
 .scene-hud.tr { top: 12px; right: 12px; }
 .scene-hud.bl { bottom: 12px; left: 12px; padding: 8px 12px; gap: 16px; }
 .scene-hint { position: absolute; bottom: 14px; right: 14px; z-index: 5; font-size: 11px; color: rgba(220, 232, 245, 0.55); pointer-events: none; display: flex; gap: 6px; align-items: center; }

@@ -622,7 +622,7 @@ Event history is also retained so that live operations and post-mission analysis
 
 ### Timeline Playback
 
-Recorded mission activity can be replayed through the timeline UI.
+Recorded mission activity can be replayed through the timeline UI, with uplink-window bands, per-rover sol lanes, detour markers and checkpoint flags. Any checkpoint can be branched into a what-if mission and compared with the original.
 
 This is particularly useful for:
 
@@ -644,7 +644,8 @@ When an Anthropic API key is configured, Claude can use that structured context 
 - mission outcomes;
 - anomalies;
 - autonomous decisions;
-- the scientific significance of the collected sample set.
+- the scientific significance of the collected sample set;
+- instrument maintenance recommendations for a rover.
 
 LLM output is therefore used as an **explanation layer**, not as the sole source of mission-control truth.
 
@@ -658,7 +659,8 @@ Streaming explanations are delivered using Server-Sent Events.
 ┌──────────────────────────────────────────────────────────────────────┐
 │                         Frontend (React + TS)                         │
 │                                                                      │
-│ Dashboard · Planner · Map · 3D · Telemetry · Timeline · Debriefing   │
+│ Dashboard · Fleet · Planner · Compare · Map · 3D · Telemetry ·       │
+│ Timeline · Explain · Anomalies · Samples · Instruments               │
 └───────────────────────────┬──────────────────────────────────────────┘
                             │
                      REST / WebSocket / SSE
@@ -673,6 +675,9 @@ Streaming explanations are delivered using Server-Sent Events.
 │  Telemetry Service     Explainability         Communication Service  │
 │  WebSocket events      Structured decisions   Comm windows           │
 │  Event history         Claude streaming       Uplink queue           │
+│                                                                      │
+│  Sample · Hazard · Metrics · Fleet · Replay services                 │
+│  Custody, shared hazard map, KPIs, fleet view, checkpoints/what-if   │
 │                                                                      │
 │  ┌────────────────────────────────────────────────────────────────┐  │
 │  │                        Event Bus                               │  │
@@ -691,11 +696,15 @@ Streaming explanations are delivered using Server-Sent Events.
 |---|---|
 | Mission service | Mission lifecycle, objectives, rover relationships, environment generation |
 | Planning service | A\*, RL planning, multi-agent objective distribution |
-| Simulation service | Rover digital twins, plan execution, anomalies, environment evolution |
+| Simulation service | Rover digital twins, plan execution, anomalies, FPS, AEGIS, opportunistic detours, hazard reroutes, instrument wear, sols and resource budgets, environment evolution |
 | Telemetry service | Real-time WebSocket telemetry and event history |
 | Explainability service | Structured decision records and Claude-powered explanations |
 | Communication service | Communication windows and queued uplink commands |
 | Sample service | Sample registry, uplink-gated onboard analysis, archiving and chain of custody |
+| Hazard service | Shared per-mission hazard map built from anomaly events; penalties used by every planner |
+| Metrics service | Operations KPIs per mission: science return, plan adherence, uptime, coverage |
+| Fleet service | One snapshot of every active mission: maps, live rovers, fleet summary, alert roll-up |
+| Replay service | Mission checkpoints, what-if branches and side-by-side comparison |
 
 ---
 
@@ -856,10 +865,10 @@ The README provides the high-level project overview. Detailed technical and oper
 | Document | Contents |
 |---|---|
 | [Architecture](docs/architecture.md) | Backend/frontend architecture, domain models, services, persistence, event bus, and real-time interfaces |
-| [API Workflows](docs/api-workflows.md) | Complete V1, V3, and V4 API workflows with `curl` examples |
-| [Mission Planning](docs/mission-planning.md) | A* planning, RL value-function planning, multi-agent coordination, and science-value optimization |
-| [Autonomy](docs/autonomy.md) | Fault Protection System, AEGIS-style target selection, autonomy levels, anomalies, and safe-mode behavior |
-| [Digital Twin](docs/digital-twin.md) | Rover state, physics-aware simulation, terrain, fog of war, dynamic environmental events, and telemetry |
+| [API Workflows](docs/api-workflows.md) | V1, V3, V4 and V5 API workflows with `curl` examples (samples, opportunistic science, hazard maps, instruments, scheduling, metrics, fleet, replay) |
+| [Mission Planning](docs/mission-planning.md) | A* planning, RL value-function planning, multi-agent coordination, science-value optimization, hazard-aware costs, sol forecasts, and mission replay / what-if branches |
+| [Autonomy](docs/autonomy.md) | Fault Protection System, AEGIS-style target selection, autonomy levels, anomalies, safe-mode behavior, opportunistic science, and shared hazard maps |
+| [Digital Twin](docs/digital-twin.md) | Rover state, physics-aware simulation, battery, resource budgets and sols, instrument health, terrain, fog of war, dynamic environmental events, and telemetry |
 | [Communications](docs/communications.md) | Communication windows, uplink gating and queues, delayed supervision, and event delivery |
 | [Development](docs/development.md) | Setup, Make targets, configuration, migrations, testing, extension points, and roadmap |
 
@@ -873,13 +882,19 @@ For interactive REST API documentation, run the backend and open `http://localho
 space-mission-control-center/
 │
 ├── backend/
-│   ├── app/
-│   │   ├── API routes
-│   │   ├── domain models
-│   │   ├── services
-│   │   ├── planning
-│   │   ├── simulation
-│   │   └── persistence
+│   ├── main.py              FastAPI app, lifespan wiring, background listeners
+│   ├── api/deps.py          dependency injection for service singletons
+│   ├── core/
+│   │   ├── models/          Pydantic domain models (mission, rover, plan, sample, hazard, instrument, checkpoint…)
+│   │   ├── db_models/       SQLAlchemy rows
+│   │   ├── repositories/    domain ↔ row translation
+│   │   ├── events/          event bus abstraction (in-memory, Redis Streams)
+│   │   └── config.py        settings (env vars)
+│   ├── services/            one package per service: router.py, service.py, schemas.py
+│   │   ├── mission_service/  planning_service/  simulation_service/  telemetry_service/
+│   │   ├── explainability_service/  comm_service/  sample_service/  hazard_service/
+│   │   └── metrics_service/  fleet_service/  replay_service/
+│   ├── alembic/             schema migrations
 │   ├── tests/
 │   ├── pyproject.toml
 │   └── Dockerfile
@@ -890,13 +905,13 @@ space-mission-control-center/
 │   │   │   ├── ui/          design-system primitives (Button, Badge, Panel, Meter…)
 │   │   │   ├── shell/       app shell, command palette, toasts, shortcuts help
 │   │   │   ├── three/       3D scene: terrain, sky, plumes, fog, rovers, cameras, markers
-│   │   │   └── …            GridMap, TimelinePlayer, charts
+│   │   │   └── …            GridMap, TimelinePlayer, WhatIfPanel, FleetMiniMap, OperationsMetrics, charts
 │   │   ├── pages/
-│   │   │   ├── Dashboard.tsx, MissionPlanner.tsx
+│   │   │   ├── Dashboard.tsx, Fleet.tsx, Compare.tsx, MissionPlanner.tsx
 │   │   │   └── mission/     mission workspace, side panel, one file per tab
 │   │   ├── theme/           semantic tones and terrain palette
 │   │   ├── styles/          design tokens (dark / light) and component styles
-│   │   ├── lib/             shared logic (telemetry replay)
+│   │   ├── lib/             shared logic (telemetry replay, checkpoint labels, KPI definitions)
 │   │   ├── hooks/ store/ services/ types/
 │   └── package.json
 │

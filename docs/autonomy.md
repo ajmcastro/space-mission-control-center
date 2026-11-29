@@ -12,6 +12,9 @@ The main autonomy mechanisms are:
 - AEGIS-style autonomous science targeting;
 - dynamic replanning;
 - configurable autonomy levels;
+- opportunistic science detours within a deviation budget;
+- the shared hazard map and hazard reroutes;
+- resource-aware execution: rest/charge phases between sols, and deferring or refusing activities that would break the budget (see [Digital Twin](digital-twin.md#resource-budgets-and-sols));
 - communication-window-independent onboard execution.
 
 ## Fault Protection System

@@ -24,19 +24,19 @@ space-missions-control-center/
 
 | What changed | What to update |
 |---|---|
-| New `make` target or modified command | `Makefile` + the "Make Targets" table in `README.md` |
-| New backend dependency (`uv add`) | `backend/pyproject.toml` (automatic) + Prerequisites table in `README.md` if it's a new tool |
+| New `make` target or modified command | `Makefile` + `docs/development.md` → Make Targets + the Developer Commands table in `README.md` |
+| New backend dependency (`uv add`) | `backend/pyproject.toml` (automatic) + Prerequisites in `docs/development.md` / `README.md` if it's a new tool |
 | New frontend dependency (`npm install`) | `frontend/package.json` (automatic) + Prerequisites if it adds a new tool |
-| New API endpoint | `README.md` → Key Endpoints table |
-| New environment variable / config key | `backend/.env.example` + Configuration table in `README.md` |
-| New service or major module | `README.md` → Project Structure tree + Service Responsibilities table |
-| New domain model | `README.md` → Domain Models table |
-| New anomaly type | `README.md` → Anomaly System table |
-| New planner type | `README.md` → Development → Adding a new planner |
-| Roadmap item completed | `README.md` → Roadmap (move `[ ]` to `[x]`) + update CLAUDE.md current state |
-| New future work planned | `README.md` → Roadmap + CLAUDE.md → Possible future work |
-| New Make target added | `README.md` → Make Targets section |
-| Dev workflow changes | `README.md` → Quick Start or Development sections |
+| New API endpoint | `docs/api-workflows.md` → a workflow example + Important API Groups table; the REST paragraph in `README.md` |
+| New environment variable / config key | `backend/.env.example` + `docs/development.md` → Configuration |
+| New service or major module | `README.md` → Project Structure tree, System Architecture diagram and Core Services table; `docs/architecture.md` → overview diagram + Service Responsibilities |
+| New domain model | `docs/architecture.md` → Domain Models table |
+| New anomaly type | `docs/autonomy.md` → Anomaly Behavior table |
+| New planner type | `docs/development.md` / `docs/mission-planning.md` → Adding a Planner |
+| New telemetry / event type | `docs/digital-twin.md` → Telemetry table; `docs/architecture.md` → persisted events list |
+| Feature completed | `README.md` → Highlights, the Mission Control UI section and Key Capabilities; `docs/development.md` → Roadmap (`[ ]` → `[x]`) + Features Backlog "✅ Implemented"; CLAUDE.md current state |
+| New future work planned | `docs/development.md` → Roadmap + CLAUDE.md → Possible future work |
+| Dev workflow changes | `README.md` → Quick Start; `docs/development.md` |
 | Visible UI change | Re-capture affected screenshots in `images/` (dark) and `images/light/` (light) at 1600×1000; use `?theme=light` and `?tab=<id>` URLs |
 
 Docs-only fixes (typos, clarifications) do not require code changes.
@@ -176,7 +176,7 @@ The bus is `InMemoryEventBus` in V1. Do **not** hard-code Redis anywhere — use
 
 ---
 
-## Current Architecture State (V4, V5 and the V6 UI/3D overhaul complete)
+## Current Architecture State (V4 and V5 complete; V6 UI/3D overhaul stages 1–3 complete, stage 4 planned)
 
 All V1–V4 features are shipped. The system runs as a single FastAPI process with SQLite (dev) or PostgreSQL (prod).
 
@@ -187,7 +187,8 @@ All V1–V4 features are shipped. The system runs as a single FastAPI process wi
 - **Physics** — elevation map per environment, slope-adjusted movement cost, temperature-aware anomaly probability
 - **Explainability** — structured logs + Claude API streaming SSE (`ANTHROPIC_API_KEY` optional)
 - **Frontend shell** — navigation rail (Dashboard, Fleet view, Planner) + status bar (uplink countdown, DSN link, UTC clock), ⌘K command palette, `?` shortcuts overlay, toasts; dark / light / system themes from shared design tokens
-- **Frontend tabs** (mission workspace, `?tab=` in URL, keys `1`–`8`) — Map (hill-shaded 2D SVG, route lines, tracks, science overlay) · 3D (React Three Fiber heightfield scene with Saturn sky, plumes, fog of war, procedural rovers, chase/mast cameras, send-to-target, 3D replay, quality presets) · Telemetry (filter by rover/type, paginated 50/page, up to 2 000 events) · Charts (per-rover stats + battery area chart) · Timeline (playback with uplink bands) · Explain (step table + Claude SSE analysis side by side) · Anomalies (full history, sort + filter) · Samples (sample registry, analysis, custody log, Claude science brief); resizable side panel with rover cards, active anomalies and objectives
+- **Frontend pages** — Dashboard (mission KPI strips, Operations metrics panel), Fleet view (`/fleet`), Mission Planner, Mission View, Compare outcomes (`/compare`)
+- **Frontend tabs** (mission workspace, `?tab=` in URL, keys `1`–`9`) — Map (hill-shaded 2D SVG, route lines, tracks, science and hazard overlays) · 3D (React Three Fiber heightfield scene with Saturn sky, plumes, fog of war, procedural rovers, chase/mast cameras, send-to-target, 3D replay, quality presets) · Telemetry (filter by rover/type, paginated 50/page, up to 2 000 events) · Charts (per-rover stats + battery area chart) · Timeline (playback with uplink bands, sol lanes, detour markers, checkpoint flags, What-if panel) · Explain (step table + Claude SSE analysis side by side) · Anomalies (full history, sort + filter) · Samples (sample registry, analysis, custody log, Claude science brief) · Instruments (health, recalibration, fault log, recommendations, Claude maintenance brief); resizable side panel with rover cards (instrument meters, sol / budget / cache row), active anomalies and objectives
 
 ### V1 constraints still in force
 - All services (now 11: mission, planning, simulation, telemetry, explainability, comm, samples, hazards, metrics, fleet, replay) run in **one FastAPI process**. Do not split into microservices without discussion.
@@ -205,11 +206,12 @@ All V1–V4 features are shipped. The system runs as a single FastAPI process wi
 - **AEGIS Autonomous Target Selection** — `AutonomyLevel` enum (`supervised` / `semi_autonomous` / `fully_autonomous`) on `Rover`; `aegis_objectives_generated` counter; `services/simulation_service/aegis.py` scores all passable cells (science_value 40%, unexplored 30%, sample 15%, geology 10%, distance 5%) and picks the highest-scoring reachable cell via A* reachability check; after plan exhaustion `_run_plan_loop` checks autonomy level: `fully_autonomous`/`semi_autonomous` call `_aegis_extend()` (appends auto `Objective` to mission + re-enters execution loop), `supervised` stores proposal in `_aegis_proposals[rover_id]` and emits `AEGIS_TARGET_PROPOSED`; `PATCH /api/v1/simulation/rovers/{id}/autonomy` · `GET /api/v1/simulation/rovers/{id}/aegis-proposal` · approve/reject endpoints; `AEGIS_MAX_AUTO_OBJECTIVES` env var caps self-generated objectives; `RoverStatus` component shows 3-button autonomy selector + inline proposal approval card polling every 3 s
 - **Communication Windows** — new `comm_service` (`services/comm_service/`): `windows.py` is a pure wall-clock schedule (`COMM_SLOT_SECONDS` apart, `COMM_WINDOW_DURATION_SECONDS` long), independent of any mission's sim tick so a queued command is always eventually delivered even if the triggering rover later enters safe mode; `CommWindowService.gate()` executes a ground-control action immediately if the window is open, otherwise queues it as an in-memory `UplinkCommand` (`core/models/comm.py`, keyed per mission) and publishes `UPLINK_QUEUED`; a background task in `main.py` (`_comm_uplink_flusher`, 1s poll) delivers queued commands via `flush_ready()` and publishes `UPLINK_DELIVERED`; gates the ground-intervention endpoints — anomaly resolve/dismiss-all (`telemetry_service`), rover autonomy PATCH, AEGIS approve/reject and (V6) ground-selected targets (`simulation_service`) and (V5) sample analysis (`sample_service`) — all now return `UplinkResult` (`{delivered, uplink, result}`) instead of the bare resolved object; the onboard plan execution loop itself is never gated, only ground intervention on an already-running rover; anomaly-resolution side effects were extracted from the router into `services/telemetry_service/service.py::resolve_anomaly()` so both the direct endpoint and the uplink dispatcher share one implementation; `GET /api/v1/comm/status` and `GET /api/v1/comm/{mission_id}/queue` expose schedule + pending queue; frontend: `useCommStatus`/`useUplinkQueue` hooks, mission-header uplink badge, per-action "queued" notices in `RoverStatus`/`MissionView`, and comm-window bands + an open/closed indicator in the Timeline tab (computed client-side from the same schedule formula against each event's timestamp)
 
-### V6 — UI/UX and 3D overhaul (complete)
+### V6 — UI/UX and 3D overhaul (stages 1–3 complete, stage 4 planned)
 Staged; stop after each stage for the user to test, then commit and push to `main` only when the user says so. Full list in `docs/development.md` → Roadmap → V6.
 1. ~~Design system and layout~~ (done) — tokens, primitives, shell, command palette, shortcuts, toasts, mission workspace split, 2D map and planner redesign
 2. ~~3D terrain and atmosphere~~ (done) — `components/three/`: heightfield terrain, Saturn/starfield sky, day/night lighting with Saturnshine, geyser plumes, shader fog of war, draped routes, beacons and science heatmap, camera presets
 3. ~~3D rover and camera modes~~ (done) — `three/Rover3D.tsx` procedural rocker-bogie rover animated from telemetry, wheel ruts, chase/mast cameras with HUD, Send to target via uplink-gated `POST /simulation/rovers/{id}/target` (`UplinkKind.GROUND_TARGET`), 3D anomaly markers, 3D replay (`lib/replay.ts`), quality presets (`three/quality.ts`, High on Apple Silicon)
+4. V5 features in 3D (planned, not started) — rest-phase animation and a sol / budget / cache HUD chip, instrument status lights and sensor-fault sparks on the rover model (mast-cam noise or offline card), live detour and hazard-reroute ribbons from telemetry, checkpoint flags on the 3D replay with "Branch from here" (`?tab=timeline&checkpoint=`), and an "Original tracks" layer for what-if branches. Full plan in `docs/development.md` → Roadmap → V6 → Stage 4
 
 ### V5 (complete)
 Features Backlog items, in priority order. Full descriptions in `docs/development.md` → Roadmap → V5 and → Features Backlog; rationale in → V5 Priority Summary.

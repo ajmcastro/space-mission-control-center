@@ -254,12 +254,18 @@ HEARTBEAT
 COMMAND_ACK
 ```
 
-The event persistence listener also records important non-command events, including:
+The event persistence listener also records important non-command events, each stored as a telemetry type:
 
-- anomalies;
-- FPS decisions;
-- terrain changes;
-- mission lifecycle events.
+| Telemetry type | Covers |
+|---|---|
+| `anomaly_detected` | Anomalies |
+| `mission_event` | FPS decisions, replans, terrain changes, mission lifecycle, plan execution starts, checkpoints and branches |
+| `state_change` | Safe-mode entry and exit, and ground recoveries (`rover.state_changed`) |
+| `science_event` | Sample analysis start, results and archiving |
+| `opportunistic_science` | Onboard detours |
+| `hazard_event` | Hazard-map marks, reroutes and clears |
+| `instrument_event` | Instrument status changes and recalibrations |
+| `sol_event` | Sol ends and starts, deferred and refused activities |
 
 The frontend provides:
 
@@ -268,7 +274,7 @@ The frontend provides:
 - paginated event history;
 - battery charts;
 - anomaly history;
-- timeline playback.
+- timeline playback with sol lanes, detour markers and checkpoint flags.
 
 ## Timeline Playback
 
