@@ -843,3 +843,33 @@ h1, h2, h3, h4 { margin: 0; letter-spacing: -0.01em; }
 .hazard-notes { background: color-mix(in srgb, var(--c-orange) 6%, transparent); }
 .deviation-row { display: flex; align-items: center; gap: 10px; font-size: 12px; min-width: 0; }
 .deviation-row .truncate { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 1; }
+
+/* Instrument health (V5) */
+.instrument-strip { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.instrument-mini { display: flex; align-items: center; gap: 5px; font-size: 10.5px; min-width: 0; }
+.instrument-mini .meter { flex: 1; min-width: 0; }
+.instrument-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; }
+.instrument-card {
+  display: flex; flex-direction: column; gap: 10px; padding: 12px; border-radius: var(--radius, 8px);
+  border: 1px solid var(--border); background: var(--surface);
+  border-top: 2px solid var(--tone);
+}
+.instrument-icon {
+  display: inline-grid; place-items: center; width: 28px; height: 28px; border-radius: 7px;
+  color: var(--tone); background: color-mix(in srgb, var(--tone) 14%, transparent);
+}
+.instrument-health { font-size: 26px; font-weight: 700; color: var(--tone); line-height: 1; }
+.instrument-health small { font-size: 13px; margin-left: 1px; }
+.health-track { position: relative; padding: 3px 0; }
+.health-mark { position: absolute; top: 0; bottom: 0; width: 1.5px; background: var(--c-warn); opacity: 0.8; }
+.health-mark[data-critical] { background: var(--c-danger); }
+.health-ceiling { position: absolute; top: -2px; bottom: -2px; width: 2px; background: var(--text-sec); border-radius: 1px; }
+.instrument-stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.fleet-health td .instrument-mini { min-width: 90px; }
+.fleet-health tr[aria-selected="true"] td { background: color-mix(in srgb, var(--accent) 8%, transparent); }
+.recommendation {
+  display: flex; align-items: flex-start; gap: 10px; padding: 9px 10px; border-radius: 7px;
+  border: 1px solid color-mix(in srgb, var(--tone) 35%, var(--border));
+  background: color-mix(in srgb, var(--tone) 6%, transparent);
+}
+.recommendation > div { flex: 1; }

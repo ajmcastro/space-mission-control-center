@@ -7,7 +7,7 @@ import type { Rover, TelemetryEvent } from '@/types';
 const EVENT_TONE: Record<string, Tone> = {
   position: 'accent', battery: 'warn', state_change: 'violet', sample_collected: 'ok',
   command_ack: 'neutral', heartbeat: 'neutral', anomaly_detected: 'danger', mission_event: 'orange',
-  science_event: 'cyan', opportunistic_science: 'violet', hazard_event: 'orange',
+  science_event: 'cyan', opportunistic_science: 'violet', hazard_event: 'orange', instrument_event: 'warn',
 };
 
 const PAGE_SIZE = 50;

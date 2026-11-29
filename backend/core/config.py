@@ -102,5 +102,14 @@ class Settings(BaseSettings):
     hazard_reroute_threshold: float = 3.0    # penalty ahead on its route that makes a driving rover reroute
     hazard_reroute_max_extra_steps: int = 6  # longest detour a reroute may add to avoid a hazard
 
+    # Instrument Health (V5)
+    instrument_wear_scale: float = 1.0            # multiplier on all per-use and anomaly wear
+    instrument_degraded_threshold: float = 60.0   # below this an instrument may raise sensor faults
+    instrument_critical_threshold: float = 25.0   # at or below this it is offline until maintained
+    instrument_fault_prob_max: float = 0.35       # sensor-fault chance per use at 0 % health
+    instrument_maintenance_cost: float = 30.0     # battery drawn by one recalibration
+    instrument_maintenance_restore: float = 35.0  # health a recalibration restores
+    instrument_ceiling_loss: float = 5.0          # recoverable ceiling lost per recalibration
+
 
 settings = Settings()

@@ -1,12 +1,14 @@
 """Sample Chain of Custody (V5) — registry, onboard analysis and archiving.
 
-Analysis is a ground command (uplink-gated) that runs on the rover's instruments:
+Analysis is a ground command (uplink-gated) that runs on the rover's spectrometer
+(refused while it is offline; results from a degraded one are marked provisional):
 it waits until the rover is parked (no plan executing), holds the rover so no new
 plan starts mid-analysis, draws `SAMPLE_ANALYSIS_COST` battery, and publishes
 `SAMPLE_ANALYSED` after `SAMPLE_ANALYSIS_SECONDS`. Archiving is a ground-side
 curation step and is not gated.
 """
 import asyncio
+import random
 from collections import Counter
 from typing import Protocol
 
@@ -15,9 +17,14 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from core.config import settings
 from core.events import EventBus, EventType, MissionEvent
-from core.models.rover import RoverState
+from core.models.anomaly import Anomaly, AnomalySeverity, AnomalyType
+from core.models.instrument import InstrumentKind, InstrumentStatus
+from core.models.rover import Rover, RoverState
 from core.models.sample import CustodyEntry, Sample, SampleState
-from core.repositories import RoverRepository, SampleRepository
+from core.repositories import AnomalyRepository, RoverRepository, SampleRepository
+from services.simulation_service.instruments import (
+    StatusChange, fault_probability, wear_for_analysis, wear_for_anomaly,
+)
 from .analysis import analyse
 
 log = structlog.get_logger(__name__)
@@ -38,6 +45,7 @@ class SampleService:
         self._session_factory = session_factory
         self._samples = SampleRepository()
         self._rovers = RoverRepository()
+        self._anomalies = AnomalyRepository()
         self._coordinator: RoverCoordinator | None = None
         self._tasks: dict[str, asyncio.Task] = {}   # sample_id -> analysis task
         self._analysing_rovers: set[str] = set()
@@ -71,6 +79,9 @@ class SampleService:
             return f"Rover is {rover.state.value.replace('_', ' ')}; recover it first"
         if rover.battery < settings.sample_analysis_cost:
             return f"Rover needs {settings.sample_analysis_cost:.0f} battery units to run the instruments"
+        spectrometer = rover.instrument(InstrumentKind.SPECTROMETER)
+        if spectrometer.status == InstrumentStatus.OFFLINE:
+            return f"Spectrometer is offline ({spectrometer.health:.0f} %); recalibrate it first"
         return None
 
     async def request_analysis(self, session: AsyncSession, sample_id: str) -> Sample | None:
@@ -209,6 +220,42 @@ class SampleService:
             log.info("sample_analysis_started", code=sample.code, rover=rover.name)
             return True
 
+    async def _spectrometer_effects(self, session: AsyncSession, sample: Sample, rover: Rover) -> Anomaly | None:
+        """Record spectrometer health on the result, roll for a sensor fault, then apply wear."""
+        assert sample.analysis is not None
+        spectrometer = rover.instrument(InstrumentKind.SPECTROMETER)
+        sample.analysis.spectrometer_health = spectrometer.health
+        fault: Anomaly | None = None
+        if random.random() < fault_probability(spectrometer):
+            fault = Anomaly(
+                type=AnomalyType.SENSOR_FAULT, severity=AnomalySeverity.MEDIUM,
+                mission_id=sample.mission_id, rover_id=rover.id, x=rover.x, y=rover.y,
+                description=f"Spectrometer calibration drift during {sample.code} "
+                            f"(health {spectrometer.health:.0f} %): readings unreliable",
+                instrument=InstrumentKind.SPECTROMETER.value,
+            )
+            await self._anomalies.append(session, fault)
+        if spectrometer.status == InstrumentStatus.DEGRADED or fault:
+            sample.analysis.provisional = True
+            sample.analysis.summary += (
+                f" Provisional: spectrometer {'faulted' if fault else 'degraded'} "
+                f"at {spectrometer.health:.0f} %; re-run after recalibration."
+            )
+        changes = wear_for_analysis(rover) + (wear_for_anomaly(rover, fault) if fault else [])
+        for change in changes:
+            await self._publish_status(rover, change)
+        return fault
+
+    async def _publish_status(self, rover: Rover, change: StatusChange) -> None:
+        await self._bus.publish(MissionEvent(
+            type=EventType.INSTRUMENT_STATUS_CHANGED,
+            stream=settings.telemetry_stream,
+            mission_id=rover.mission_id,
+            rover_id=rover.id,
+            payload={"instrument": change.kind.value, "before": change.before.value,
+                     "after": change.after.value, "health": change.health, "rover_name": rover.name},
+        ))
+
     async def _complete(self, sample_id: str) -> None:
         async with self._session_factory() as session:
             sample = await self._samples.get(session, sample_id)
@@ -216,13 +263,25 @@ class SampleService:
                 return
             rover = await self._rovers.get(session, sample.rover_id)
             sample.analysis = analyse(sample)
+            fault = await self._spectrometer_effects(session, sample, rover) if rover else None
             sample.transition(SampleState.ANALYSED, actor=rover.name if rover else "onboard",
                               note=sample.analysis.summary)
             await self._samples.save(session, sample)
             if rover and rover.state == RoverState.ANALYSING:
                 rover.state = RoverState.IDLE
+            if rover:
                 await self._rovers.save(session, rover)
             await session.commit()
+            if fault:
+                await self._bus.publish(MissionEvent(
+                    type=EventType.ANOMALY_DETECTED,
+                    stream=settings.anomaly_stream,
+                    mission_id=fault.mission_id,
+                    rover_id=fault.rover_id,
+                    payload={"anomaly_id": fault.id, "type": fault.type.value, "severity": fault.severity.value,
+                             "description": fault.description, "x": fault.x, "y": fault.y,
+                             "rover_name": rover.name if rover else "", "instrument": fault.instrument},
+                ))
             await self._bus.publish(MissionEvent(
                 type=EventType.SAMPLE_ANALYSED,
                 stream=settings.telemetry_stream,

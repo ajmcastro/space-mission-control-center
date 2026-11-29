@@ -68,6 +68,10 @@ class EventType(str, Enum):
     HAZARD_REROUTED = "hazard.rerouted"   # a driving rover changed its route to avoid a known hazard
     HAZARD_CLEARED  = "hazard.cleared"    # ground cleared a mission's hazard map
 
+    # Instrument Health (V5)
+    INSTRUMENT_STATUS_CHANGED = "instrument.status_changed"  # crossed into degraded / offline
+    INSTRUMENT_MAINTAINED     = "instrument.maintained"      # ground-commanded recalibration ran
+
 
 class MissionEvent(BaseModel):
     id: str = Field(default_factory=lambda: str(uuid4()))

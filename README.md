@@ -30,6 +30,7 @@ It is designed as an educational and portfolio project exploring how software ar
 - 🔭 **AEGIS-style science autonomy** for self-directed target selection
 - 🔀 **Opportunistic science** — rovers detour on their own, within a per-rover deviation budget, to grab a nearby sample or survey a feature, and every deviation is logged and explainable
 - 🚧 **Shared hazard maps** — terrain that stuck or damaged one rover is avoided by every planner, and rovers already driving reroute around it
+- 🔧 **Instrument health** — each rover's camera, drill and spectrometer wear with use and anomalies, raise sensor faults when degraded, go offline when worn out, and are recalibrated by uplinked ground commands with rule-based and Claude maintenance advice
 - 🧪 **Sample chain of custody** — every sample registered at collection, analysed onboard via uplink-gated commands, archived by the science team, with a Claude science brief
 - 🌋 Dynamic terrain with geysers, ice fractures, frost cycles, and fog of war
 - 📡 Communication windows with delayed command uplink
@@ -51,7 +52,7 @@ The interface is designed as an operations console: realistic and data-dense, wi
 - **Global status bar** — live uplink-window countdown, DSN link health, UTC clock and the command palette are always visible.
 - **Mission workspace** — mission header with actions, a full-height tabbed view (Map, 3D, Telemetry, Charts, Timeline, Explain, Anomalies, Samples) and a resizable, collapsible side panel with rover cards, active anomalies and objectives. The active tab is part of the URL (`?tab=3d`), so views can be bookmarked and shared.
 - **Command palette (⌘K)** — jump to any mission, switch tabs, deploy rovers, plan or execute routes, toggle the theme.
-- **Keyboard shortcuts** — press `?` for the full list (`1`–`8` switch tabs, `O` / `T` / `V` / `C` / `M` switch 3D cameras, `X` sends a rover to a clicked cell, `B` replays in 3D, `J` / `K` / `A` / `I` browse, analyse and brief in the Samples tab, `\` toggles the side panel, `S` toggles the science overlay, `G D` / `G P` navigate, `⇧L` toggles the theme, `Space` / `←` `→` drive timeline playback).
+- **Keyboard shortcuts** — press `?` for the full list (`1`–`9` switch tabs, `O` / `T` / `V` / `C` / `M` switch 3D cameras, `X` sends a rover to a clicked cell, `B` replays in 3D, `J` / `K` / `A` / `I` browse, analyse and brief in the Samples tab, `I` asks for a maintenance brief in the Instruments tab, `Z` toggles the hazard map, `\` toggles the side panel, `S` toggles the science overlay, `G D` / `G P` navigate, `⇧L` toggles the theme, `Space` / `←` `→` drive timeline playback).
 - **Notifications** — toasts for new anomalies, rovers entering safe mode, completed objectives, mission completion and commands queued behind a closed uplink window.
 
 ### Dashboard
@@ -162,6 +163,18 @@ Every sample a rover seals is registered with its site, terrain, distance to the
   <img src="images/17.MissionSamplesBrief.png" alt="Sample registry science brief" width="950">
 </p>
 
+### Instrument Health
+
+Per-rover health of the camera, drill and spectrometer: the health %, the recoverable ceiling, uses, sensor faults, the fault risk per use and the degraded and offline thresholds. Recalibrations go out through the uplink window, and a fleet table, the sensor-fault log, ranked maintenance recommendations and a Claude maintenance brief (`I`) sit alongside. Rover cards show the same health as three mini meters.
+
+<p align="center">
+  <img src="images/22.MissionInstruments.png" alt="Instrument health with a degraded drill and an offline spectrometer" width="950">
+</p>
+
+<p align="center">
+  <img src="images/23.MissionInstrumentsFaults.png" alt="Instrument health after recalibration, with the sensor-fault log" width="950">
+</p>
+
 ### Plan Explanation and Claude Analysis
 
 The full command sequence with per-step rationale and battery cost, side by side with a streamed Claude analysis of the plan (requires `ANTHROPIC_API_KEY`).
@@ -199,6 +212,8 @@ Onboard detours taken while the plan ran are listed above the step table and inc
   <img src="images/light/19.MissionExplainDetours.png" alt="Explain deviations in light theme" width="470">
   <img src="images/light/20.MissionHazardMap.png" alt="Shared hazard map in light theme" width="470">
   <img src="images/light/21.MissionExplainHazards.png" alt="Explain hazard reroutes in light theme" width="470">
+  <img src="images/light/22.MissionInstruments.png" alt="Instrument health in light theme" width="470">
+  <img src="images/light/23.MissionInstrumentsFaults.png" alt="Instrument faults in light theme" width="470">
 </p>
 
 Light-theme versions of every screen are in [`images/light/`](images/light/).
@@ -408,6 +423,20 @@ See [Autonomy](docs/autonomy.md#shared-hazard-maps).
 <p align="center">
   <img src="images/21.MissionExplainHazards.png" alt="Plan explanation with a hazard reroute" width="950">
 </p>
+
+---
+
+### Instrument Health
+
+Each rover carries a camera, a drill and a spectrometer, each with its own health.
+
+- **Wear:** health drops with use. Drive steps wear the camera, sample bores wear the drill (more on rocky and crater ground), and analyses and feature surveys wear the spectrometer. Anomalies wear instruments too: geyser fallout coats the optics and power spikes stress the electronics.
+- **Degraded** (below `INSTRUMENT_DEGRADED_THRESHOLD`): each use can raise a `sensor_fault` naming the instrument, and analyses become provisional.
+- **Offline** (at or below `INSTRUMENT_CRITICAL_THRESHOLD`): the instrument is not used. A rover with an offline drill cannot sample, and one with an offline spectrometer cannot analyse.
+- **Maintenance:** ground recalibrates an instrument with an uplink-gated command while the rover is parked. It costs battery and restores health up to a ceiling that drops with every recalibration.
+- **Advice and telemetry:** recommendations come from rules and from a Claude maintenance brief. Status changes and recalibrations are `instrument_event` telemetry.
+
+See [Digital Twin](docs/digital-twin.md#instrument-health).
 
 ---
 
@@ -848,6 +877,7 @@ The tests cover areas such as:
 - sample chain of custody;
 - opportunistic science;
 - shared hazard maps and dynamic replanning;
+- instrument health, sensor faults and maintenance;
 - API behavior.
 
 Linting is available with:
@@ -864,7 +894,7 @@ The backend exposes several types of interfaces.
 
 ### REST
 
-Mission creation, planning, simulation control, rover state, anomalies, communications, and related operations are exposed through versioned FastAPI endpoints. V6 adds `POST /api/v1/simulation/rovers/{rover_id}/target` (send a rover to a ground-selected cell, gated by the uplink window). V5 adds the shared hazard map at `GET`/`DELETE /api/v1/hazards/mission/{mission_id}`, `PATCH /api/v1/simulation/rovers/{rover_id}/deviation-budget` (uplink-gated) for opportunistic science, and the sample registry under `/api/v1/samples` — list and summary per mission, `POST /samples/{id}/analyse` (uplink-gated) and `POST /samples/{id}/archive`; see [API Workflows](docs/api-workflows.md).
+Mission creation, planning, simulation control, rover state, anomalies, communications, and related operations are exposed through versioned FastAPI endpoints. V6 adds `POST /api/v1/simulation/rovers/{rover_id}/target` (send a rover to a ground-selected cell, gated by the uplink window). V5 adds instrument health (`GET /api/v1/simulation/rovers/{rover_id}/instruments`, uplink-gated `POST …/instruments/{kind}/maintain`), the shared hazard map at `GET`/`DELETE /api/v1/hazards/mission/{mission_id}`, `PATCH /api/v1/simulation/rovers/{rover_id}/deviation-budget` (uplink-gated) for opportunistic science, and the sample registry under `/api/v1/samples` — list and summary per mission, `POST /samples/{id}/analyse` (uplink-gated) and `POST /samples/{id}/archive`; see [API Workflows](docs/api-workflows.md).
 
 Run the backend and open:
 

@@ -25,3 +25,12 @@ class SetDeviationBudgetRequest(BaseModel):
 class GroundTargetRequest(BaseModel):
     x: int
     y: int
+
+
+class InstrumentMaintenanceResult(BaseModel):
+    maintained: bool
+    instrument: str
+    reason: str | None = None
+    health_before: float | None = None
+    health_after: float | None = None
+    ceiling: float | None = None

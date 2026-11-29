@@ -1,9 +1,11 @@
 import type { CSSProperties } from 'react';
 import {
+  Camera, Drill, Microscope,
   Cog, RadioTower, Zap, ScanLine, Flame, BatteryLow, Construction, CircleHelp,
   MapPin, FlaskConical, Telescope, TriangleAlert, House, type LucideIcon,
 } from 'lucide-react';
 import type {
+  InstrumentKind, InstrumentStatus,
   AnomalySeverity, AnomalyType, AutonomyLevel, MissionStatus, ObjectiveType, RoverState, SampleState,
 } from '@/types';
 
@@ -37,6 +39,18 @@ export const SEVERITY_TONE: Record<AnomalySeverity, Tone> = {
 
 export const SAMPLE_STATE_TONE: Record<SampleState, Tone> = {
   collected: 'warn', analysing: 'violet', analysed: 'ok', archived: 'neutral',
+};
+
+export const INSTRUMENT_STATUS_TONE: Record<InstrumentStatus, Tone> = {
+  nominal: 'ok', degraded: 'warn', offline: 'danger',
+};
+
+export const INSTRUMENT_ICON: Record<InstrumentKind, LucideIcon> = {
+  camera: Camera, drill: Drill, spectrometer: Microscope,
+};
+
+export const INSTRUMENT_LABEL: Record<InstrumentKind, string> = {
+  camera: 'Camera', drill: 'Drill', spectrometer: 'Spectrometer',
 };
 
 export function significanceTone(score: number): Tone {

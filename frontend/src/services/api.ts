@@ -1,6 +1,6 @@
 import axios from 'axios';
 import type {
-  HazardMap,
+  HazardMap, InstrumentKind, InstrumentReport,
   Mission, Rover, Environment, Plan, Anomaly, TelemetryEvent,
   AutonomyLevel, AegisProposal, CommStatus, UplinkCommand, UplinkResult, Sample, SampleSummary,
 } from '@/types';
@@ -75,6 +75,10 @@ export const simulationApi = {
     http.patch<UplinkResult>(`/simulation/rovers/${roverId}/autonomy`, { level }).then(r => r.data),
   setDeviationBudget: (roverId: string, budget: number) =>
     http.patch<UplinkResult>(`/simulation/rovers/${roverId}/deviation-budget`, { budget }).then(r => r.data),
+  instruments: (roverId: string) =>
+    http.get<InstrumentReport>(`/simulation/rovers/${roverId}/instruments`).then(r => r.data),
+  maintainInstrument: (roverId: string, kind: InstrumentKind) =>
+    http.post<UplinkResult>(`/simulation/rovers/${roverId}/instruments/${kind}/maintain`).then(r => r.data),
   getAegisProposal: (roverId: string) =>
     http.get<AegisProposal>(`/simulation/rovers/${roverId}/aegis-proposal`).then(r => r.data),
   approveAegisProposal: (roverId: string, missionId: string) =>
@@ -128,7 +132,7 @@ export const hazardsApi = {
 
 // ─── Explainability ──────────────────────────────────────────────────────────
 
-export type ExplainSubject = 'plan' | 'mission' | 'anomaly' | 'samples';
+export type ExplainSubject = 'plan' | 'mission' | 'anomaly' | 'samples' | 'instruments';
 
 export const explainApi = {
   plan: (planId: string) => http.get(`/explain/plan/${planId}`).then(r => r.data),

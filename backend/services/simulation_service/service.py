@@ -21,6 +21,8 @@ from .terrain_events import TerrainEventEngine
 from .aegis import select_target, AegisTarget
 from .opportunistic import find_opportunity, Opportunity
 from .hazard_reroute import find_reroute, Reroute
+from .instruments import fault_probability, maintain, recommend, uses_until_degraded
+from core.models.instrument import InstrumentKind, InstrumentReport
 
 log = structlog.get_logger(__name__)
 
@@ -210,6 +212,60 @@ class SimulationService:
         await session.commit()
         log.info("rover_deviation_budget_updated", rover=rover.name, budget=budget)
         return rover
+
+    async def instrument_report(self, session: AsyncSession, rover_id: str) -> InstrumentReport | None:
+        rover = self._live.get(rover_id) or await self._rovers.get(session, rover_id)
+        if not rover:
+            return None
+        return InstrumentReport(
+            rover_id=rover.id, rover_name=rover.name, instruments=rover.instruments,
+            recommendations=recommend(rover), maintenance_cost=settings.instrument_maintenance_cost,
+            fault_chance={i.kind: round(fault_probability(i), 3) for i in rover.instruments},
+            uses_until_degraded={i.kind: uses_until_degraded(i) for i in rover.instruments},
+            degraded_threshold=settings.instrument_degraded_threshold,
+            offline_threshold=settings.instrument_critical_threshold,
+        )
+
+    async def validate_maintenance(self, session: AsyncSession, rover_id: str) -> str | None:
+        """Why a recalibration cannot run on this rover now, or None if it can."""
+        rover = await self._rovers.get(session, rover_id)
+        if not rover:
+            return "Rover not found"
+        if rover_id in self._executing or rover_id in self._held:
+            return "Rover is busy; recalibration needs it parked"
+        if rover.state in (RoverState.SAFE_MODE, RoverState.ERROR, RoverState.COMM_LOST, RoverState.STUCK):
+            return f"Rover is {rover.state.value.replace('_', ' ')}; recover it first"
+        if rover.battery < settings.instrument_maintenance_cost:
+            return f"Rover needs {settings.instrument_maintenance_cost:.0f} battery units to recalibrate"
+        return None
+
+    async def maintain_instrument(
+        self, session: AsyncSession, rover_id: str, kind: InstrumentKind
+    ) -> dict:
+        """Run a ground-commanded recalibration (delivered through the uplink gate)."""
+        reason = await self.validate_maintenance(session, rover_id)
+        if reason:
+            return {"maintained": False, "instrument": kind.value, "reason": reason}
+        rover = await self._rovers.get(session, rover_id)
+        assert rover is not None
+        before, after, change = maintain(rover, kind)
+        await self._rovers.save(session, rover)
+        await session.commit()
+        inst = rover.instrument(kind)
+        await self._bus.publish(MissionEvent(
+            type=EventType.INSTRUMENT_MAINTAINED,
+            stream=settings.telemetry_stream,
+            mission_id=rover.mission_id,
+            rover_id=rover.id,
+            payload={"instrument": kind.value, "health_before": before, "health_after": after,
+                     "ceiling": inst.ceiling, "status": inst.status.value, "rover_name": rover.name,
+                     "battery_cost": settings.instrument_maintenance_cost},
+        ))
+        if change:
+            await self._executor.publish_instrument_changes(rover, [change])
+        log.info("instrument_maintained", rover=rover.name, instrument=kind.value, before=before, after=after)
+        return {"maintained": True, "instrument": kind.value, "health_before": before,
+                "health_after": after, "ceiling": inst.ceiling}
 
     def get_aegis_proposal(self, rover_id: str) -> AegisTarget | None:
         return self._aegis_proposals.get(rover_id)
@@ -408,7 +464,7 @@ class SimulationService:
         # x/y/rover_name let the hazard service place the anomaly on the shared map.
         return {
             "anomaly_id": anomaly.id, "type": anomaly.type.value, "severity": anomaly.severity.value,
-            "x": anomaly.x, "y": anomaly.y, "rover_name": rover.name,
+            "x": anomaly.x, "y": anomaly.y, "rover_name": rover.name, "instrument": anomaly.instrument,
         }
 
     async def _publish_reroute(self, mission_id: str, rover: Rover, rr: Reroute) -> None:

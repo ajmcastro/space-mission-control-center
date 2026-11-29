@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useParams, useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  Map as MapIcon, Box, Radio, LineChart, History, Sparkles, TriangleAlert, Play, Plus, Network, PanelRight, Rocket, FlaskConical, Eraser, Construction,
+  Map as MapIcon, Box, Radio, LineChart, History, Sparkles, TriangleAlert, Play, Plus, Network, PanelRight, Rocket, FlaskConical, Eraser, Construction, Activity,
   type LucideIcon,
 } from 'lucide-react';
 import {
@@ -29,10 +29,11 @@ import { ChartsTab } from './tabs/ChartsTab';
 import { ExplainTab } from './tabs/ExplainTab';
 import { AnomaliesTab } from './tabs/AnomaliesTab';
 import { SamplesTab } from './tabs/SamplesTab';
+import { InstrumentsTab } from './tabs/InstrumentsTab';
 import { useSamples } from '@/hooks/useSamples';
 import { useClearHazards, useHazardMap } from '@/hooks/useHazards';
 
-type TabId = 'map' | '3d' | 'telemetry' | 'charts' | 'timeline' | 'explain' | 'anomalies' | 'samples';
+type TabId = 'map' | '3d' | 'telemetry' | 'charts' | 'timeline' | 'explain' | 'anomalies' | 'samples' | 'instruments';
 const TABS: { id: TabId; label: string; icon: LucideIcon }[] = [
   { id: 'map', label: 'Map', icon: MapIcon },
   { id: '3d', label: '3D', icon: Box },
@@ -42,6 +43,7 @@ const TABS: { id: TabId; label: string; icon: LucideIcon }[] = [
   { id: 'explain', label: 'Explain', icon: Sparkles },
   { id: 'anomalies', label: 'Anomalies', icon: TriangleAlert },
   { id: 'samples', label: 'Samples', icon: FlaskConical },
+  { id: 'instruments', label: 'Instruments', icon: Activity },
 ];
 
 const SIDE_MIN = 300, SIDE_MAX = 560, SIDE_DEFAULT = 360;
@@ -130,6 +132,7 @@ function MissionWorkspace({ missionId }: { missionId: string }) {
   );
   const pendingAnomalies = anomalies.filter(a => a.resolution === 'pending').length;
   const samplesAwaiting = samples.filter(x => x.state === 'collected').length;
+  const instrumentAlerts = rovers.reduce((n, r) => n + r.instruments.filter(i => i.status !== 'nominal').length, 0);
 
   // ── Actions ──────────────────────────────────────────────────────────────
   const handleStart = () => startMission.mutate(missionId, {
@@ -234,11 +237,12 @@ function MissionWorkspace({ missionId }: { missionId: string }) {
                   {t.label}
                   {t.id === 'anomalies' && <Count n={pendingAnomalies} />}
                   {t.id === 'samples' && <Count n={samplesAwaiting} tone="warn" />}
+                  {t.id === 'instruments' && <Count n={instrumentAlerts} tone="warn" />}
                   <Kbd>{i + 1}</Kbd>
                 </button>
               ))}
             </div>
-            <div className="tab-body" style={{ overflow: tab === '3d' || tab === 'samples' ? 'hidden' : undefined }}>
+            <div className="tab-body" style={{ overflow: tab === '3d' || tab === 'samples' || tab === 'instruments' ? 'hidden' : undefined }}>
               {tab === 'map' && (
                 <MapTab env={env} rovers={rovers} paths={paths} allWaypoints={allWaypoints} targetCells={targetCells}
                   roverColors={roverColors} scienceOverlay={scienceOverlay} setScienceOverlay={setScienceOverlay}
@@ -259,6 +263,7 @@ function MissionWorkspace({ missionId }: { missionId: string }) {
                 <ExplainTab rovers={rovers} plansByRover={plansByRover} roverId={selectedRoverId} setRoverId={setSelectedRoverId} />
               )}
               {tab === 'samples' && <SamplesTab missionId={missionId} samples={samples} rovers={rovers} roverColors={roverColors} />}
+              {tab === 'instruments' && <InstrumentsTab missionId={missionId} rovers={rovers} roverColors={roverColors} anomalies={anomalies} />}
               {tab === 'anomalies' && (
                 <AnomaliesTab anomalies={anomalies} rovers={rovers}
                   onResolve={id => resolve.mutate(id)} onDismissAll={() => dismissAll.mutate()} dismissing={dismissAll.isPending} />

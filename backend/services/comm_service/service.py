@@ -17,6 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from core.models.comm import UplinkCommand, UplinkKind
 from core.models.anomaly import Anomaly, AnomalyResolution
 from core.models.rover import AutonomyLevel, Rover
+from core.models.instrument import InstrumentKind
 from core.events import EventBus, MissionEvent, EventType
 from core.config import settings
 from . import windows
@@ -151,6 +152,8 @@ class CommWindowService:
                 session, rover_id, AutonomyLevel(payload["level"])
             )
             return rover.model_dump(mode="json") if rover else None
+        if kind == UplinkKind.INSTRUMENT_MAINTENANCE:
+            return await self._simulation.maintain_instrument(session, rover_id, InstrumentKind(payload["instrument"]))
         if kind == UplinkKind.SET_DEVIATION_BUDGET:
             rover = await self._simulation.set_deviation_budget(session, rover_id, int(payload["budget"]))
             return rover.model_dump(mode="json") if rover else None

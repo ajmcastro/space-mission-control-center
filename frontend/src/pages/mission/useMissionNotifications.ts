@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { CheckCircle2, GitBranch, Route, Shield, Target, Construction } from 'lucide-react';
+import { CheckCircle2, GitBranch, Route, Shield, Target, Construction, Wrench } from 'lucide-react';
 import { toast } from '@/store/uiStore';
 import { ANOMALY_ICON, SEVERITY_TONE, humanize } from '@/theme/semantic';
 import type { Anomaly, HazardMap, Mission, Rover } from '@/types';
@@ -7,7 +7,7 @@ import type { Anomaly, HazardMap, Mission, Rover } from '@/types';
 /**
  * Raises toasts for events the operator should notice without watching every panel:
  * new anomalies, rovers entering safe mode, opportunistic detours, hazards added to the shared map,
- * hazard reroutes, completed objectives and mission completion.
+ * hazard reroutes, instruments turning degraded or offline, completed objectives and mission completion.
  * The first loaded snapshot is the baseline, so opening a mission never replays old events as toasts.
  */
 export function useMissionNotifications(
@@ -18,6 +18,7 @@ export function useMissionNotifications(
   const roverDetours = useRef<Map<string, number> | null>(null);
   const roverReroutes = useRef<Map<string, number> | null>(null);
   const seenMarks = useRef<Set<string> | null>(null);
+  const instrumentStatus = useRef<Map<string, string> | null>(null);
   const doneObjectives = useRef<Set<string> | null>(null);
   const missionStatus = useRef<string | null>(null);
 
@@ -72,6 +73,29 @@ export function useMissionNotifications(
         toast({ tone: 'orange', icon: Route, title: `${r.name} rerouted around a known hazard`, body: 'The shared hazard map flagged terrain ahead on its route. See the Explain tab for which rover reported it.' });
       }
       roverReroutes.current.set(r.id, r.hazard_reroutes);
+    }
+  }, [rovers, ready]);
+
+  useEffect(() => {
+    if (!ready) return;
+    const entries = rovers.flatMap(r => r.instruments.map(i => [`${r.id}:${i.kind}`, i.status] as [string, string]));
+    if (!instrumentStatus.current) { instrumentStatus.current = new Map(entries); return; }
+    for (const r of rovers) {
+      for (const i of r.instruments) {
+        const key = `${r.id}:${i.kind}`;
+        const prev = instrumentStatus.current.get(key);
+        if (prev && prev !== i.status && i.status !== 'nominal') {
+          toast({
+            tone: i.status === 'offline' ? 'danger' : 'warn', icon: Wrench,
+            title: `${r.name} ${i.kind} ${i.status}`,
+            body: i.status === 'offline'
+              ? `Health ${i.health.toFixed(0)} %. It is out of use until recalibrated (Instruments tab).`
+              : `Health ${i.health.toFixed(0)} %. It may now raise sensor faults; schedule a recalibration.`,
+            durationMs: i.status === 'offline' ? 8000 : 5000,
+          });
+        }
+        instrumentStatus.current.set(key, i.status);
+      }
     }
   }, [rovers, ready]);
 

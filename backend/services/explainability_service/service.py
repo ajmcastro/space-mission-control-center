@@ -10,6 +10,7 @@ import structlog
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.config import settings
+from services.simulation_service.instruments import fault_probability, recommend, uses_until_degraded
 from core.repositories import (
     MissionRepository,
     PlanRepository,
@@ -17,6 +18,7 @@ from core.repositories import (
     AnomalyRepository,
     EnvironmentRepository,
     SampleRepository,
+    RoverRepository,
 )
 
 log = structlog.get_logger(__name__)
@@ -41,6 +43,16 @@ _SAMPLES_SYSTEM_PROMPT = (
     "and bullet points. Do not overstate: chemistry consistent with habitability is not evidence of life."
 )
 
+_INSTRUMENTS_SYSTEM_PROMPT = (
+    "You are the payload operations engineer for an Enceladus rover. You receive the health of its "
+    "science instruments (camera, drill, spectrometer): health %, recoverable ceiling, uses, sensor "
+    "faults, recalibrations, the rule-based recommendations, recent sensor-fault anomalies and the "
+    "remaining mission work. Write maintenance recommendations for the ground team: which instrument "
+    "to recalibrate first and when (recalibration needs the rover parked, costs battery and lowers "
+    "the ceiling each time), what to avoid until then, how the remaining objectives are affected, and "
+    "the risk if nothing is done. Use short sections and bullet points; be specific with numbers."
+)
+
 
 class ExplainabilityService:
 
@@ -51,6 +63,7 @@ class ExplainabilityService:
         self._anomalies = AnomalyRepository()
         self._environments = EnvironmentRepository()
         self._samples = SampleRepository()
+        self._rovers = RoverRepository()
 
     async def explain_plan(self, session: AsyncSession, plan_id: str) -> dict:
         plan = await self._plans.get(session, plan_id)
@@ -207,10 +220,48 @@ class ExplainabilityService:
             ],
         }
 
+    async def explain_instruments(self, session: AsyncSession, rover_id: str) -> dict:
+        rover = await self._rovers.get(session, rover_id)
+        if not rover:
+            return {"error": "Rover not found"}
+        mission = await self._missions.get(session, rover.mission_id) if rover.mission_id else None
+        faults = [
+            a for a in await self._anomalies.get_for_mission(session, rover.mission_id or "")
+            if a.rover_id == rover_id and a.type.value == "sensor_fault"
+        ]
+        pending = [o for o in (mission.objectives if mission else []) if not o.completed]
+        return {
+            "rover": rover.name,
+            "state": rover.state.value,
+            "battery_pct": rover.battery_pct,
+            "instruments": [
+                {
+                    **i.model_dump(mode="json"),
+                    "fault_chance_per_use_pct": round(fault_probability(i) * 100, 1),
+                    "uses_until_degraded": uses_until_degraded(i),
+                }
+                for i in rover.instruments
+            ],
+            "thresholds": {"degraded_below": settings.instrument_degraded_threshold,
+                           "offline_at_or_below": settings.instrument_critical_threshold},
+            "recalibration": {"battery_cost": settings.instrument_maintenance_cost,
+                              "restores": settings.instrument_maintenance_restore,
+                              "ceiling_loss": settings.instrument_ceiling_loss},
+            "rule_based_recommendations": [r.model_dump() for r in recommend(rover)],
+            "recent_sensor_faults": [
+                {"at": a.detected_at.isoformat(), "instrument": a.instrument, "description": a.description}
+                for a in faults[-10:]
+            ],
+            "remaining_objectives": [
+                {"type": o.type.value, "target": [o.target_x, o.target_y]} for o in pending
+            ],
+            "samples_collected": rover.samples_collected,
+        }
+
     async def explain_with_claude(
         self,
         session: AsyncSession,
-        subject: Literal["plan", "mission", "anomaly", "samples"],
+        subject: Literal["plan", "mission", "anomaly", "samples", "instruments"],
         subject_id: str,
     ) -> AsyncIterator[str]:
         """Stream a natural-language explanation from Claude. Yields text chunks."""
@@ -224,6 +275,10 @@ class ExplainabilityService:
             data = await self.explain_samples(session, subject_id)
             context = json.dumps(data, default=str)
             system = _SAMPLES_SYSTEM_PROMPT
+        elif subject == "instruments":
+            data = await self.explain_instruments(session, subject_id)
+            context = json.dumps(data, default=str)
+            system = _INSTRUMENTS_SYSTEM_PROMPT
         elif subject == "plan":
             data = await self.explain_plan(session, subject_id)
             context = data.get("llm_context", json.dumps(data, default=str))

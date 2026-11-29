@@ -39,6 +39,7 @@ class Anomaly(BaseModel):
     x: int
     y: int
     description: str = ""
+    instrument: str | None = None    # the instrument at fault, for sensor_fault anomalies
     detected_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
     resolved_at: datetime | None = None
     resolution: AnomalyResolution = AnomalyResolution.PENDING

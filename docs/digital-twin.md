@@ -148,9 +148,61 @@ Some probabilities are physics-informed. For example:
 
 - slope/elevation can affect wheel-stuck likelihood;
 - extreme temperature can influence energy anomalies;
-- active geyser proximity can create hazards.
+- active geyser proximity can create hazards;
+- a degraded science instrument can raise a `sensor_fault` when it is used (see below).
 
 Fault recovery is handled separately by the Fault Protection System.
+
+## Instrument Health
+
+Every rover carries three science instruments (`Rover.instruments`, persisted as JSON on the rover row): a **camera**, a **drill** and a **spectrometer**. Each has a health percentage, a recoverable ceiling, use and fault counts, and a recalibration count. The rules live in `services/simulation_service/instruments.py` (pure functions); the executor, the anomaly engine and the sample service apply them.
+
+### Wear
+
+Wear is in health %, scaled by `INSTRUMENT_WEAR_SCALE`:
+
+| Source | Camera | Drill | Spectrometer |
+|---|---|---|---|
+| Drive step (`MOVE`) | 0.15 | | |
+| Sample bore (`COLLECT_SAMPLE`) | | 4.0 × terrain factor (ice 0.8, flat 1.0, geyser 1.2, crater 1.4, rocky 1.5) | |
+| Feature survey (opportunistic `WAIT`) | 1.0 | | 0.8 |
+| Onboard sample analysis | | | 3.0 |
+| `geyser_proximity` anomaly (plume fallout) | 6.0 | | 2.0 |
+| `energy_spike` anomaly (electronics stress) | 1.5 | | 3.0 |
+| `sensor_fault` raised by the instrument | +5.0 to that instrument | | |
+
+### Status and effects
+
+- **Nominal:** health is at least `INSTRUMENT_DEGRADED_THRESHOLD`; no faults.
+- **Degraded:** health is below the degraded threshold.
+  - Each use can raise a `sensor_fault`. The chance rises linearly from 0 at the threshold towards `INSTRUMENT_FAULT_PROB_MAX` at 0 %.
+  - A fault names the instrument (`Anomaly.instrument`), wears it a further 5 %, and is handled by FPS as `CONTINUE`.
+  - Analyses run on a degraded spectrometer, or one that faults during the run, are marked `provisional` and record the spectrometer's health.
+- **Offline:** health is at or below `INSTRUMENT_CRITICAL_THRESHOLD`. The instrument is not used, so it raises no faults:
+  - an offline drill cannot collect samples (the command fails);
+  - an offline spectrometer refuses analyses (`409`);
+  - opportunistic detours skip samples when the drill is offline, and skip feature surveys when the camera or spectrometer is offline.
+
+Crossing into degraded or offline publishes `instrument.status_changed`, stored as `instrument_event` telemetry.
+
+### Maintenance
+
+Ground recalibrates one instrument at a time:
+
+- **Command:** `POST /api/v1/simulation/rovers/{id}/instruments/{kind}/maintain`, which goes through the uplink gate as `instrument_maintenance`. The rover must be parked and not disabled.
+- **Cost:** it draws `INSTRUMENT_MAINTENANCE_COST` battery.
+- **Effect:** it restores `INSTRUMENT_MAINTENANCE_RESTORE` health, but never above the instrument's ceiling. The ceiling then drops by `INSTRUMENT_CEILING_LOSS`, with a floor at the degraded threshold, so instruments age over a mission.
+- **Event:** it publishes `instrument.maintained`.
+
+`GET /api/v1/simulation/rovers/{id}/instruments` returns the instruments with the sensor-fault chance per use, the uses left before each degrades, the thresholds and rule-based recommendations:
+
+| Priority | When |
+|---|---|
+| High | The instrument is offline |
+| Medium | The instrument is degraded |
+| Low | It will degrade within about 4 uses, or its ceiling has fallen to 80 % or less |
+
+The Claude subject `instruments` (`GET /api/v1/explain/llm/instruments/{rover_id}`) turns the same data, the recent sensor faults and the remaining objectives into a maintenance brief.
 
 See [Autonomy](autonomy.md).
 

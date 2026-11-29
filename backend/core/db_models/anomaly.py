@@ -15,6 +15,7 @@ class AnomalyRow(Base):
     x:                   Mapped[int]            = mapped_column(Integer, nullable=False)
     y:                   Mapped[int]            = mapped_column(Integer, nullable=False)
     description:         Mapped[str]            = mapped_column(Text, default="")
+    instrument:          Mapped[str | None]     = mapped_column(String, nullable=True)
     detected_at:         Mapped[datetime]       = mapped_column(DateTime(timezone=True), nullable=False)
     resolved_at:         Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     resolution:          Mapped[str]            = mapped_column(String, default="pending")

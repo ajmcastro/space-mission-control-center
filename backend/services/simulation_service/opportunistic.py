@@ -17,7 +17,9 @@ from core.models.environment import Cell, Environment, TerrainType
 from core.models.mission import Objective
 from core.models.plan import PlanStep
 from core.models.rover import Rover
+from core.models.instrument import InstrumentKind
 from services.planning_service.astar import astar
+from .instruments import is_offline
 
 _LOOKAHEAD = 12          # upcoming waypoints considered as route and rejoin points
 _SAMPLE_BONUS = 4.0      # a sealed sample is worth more than imaging a feature
@@ -94,13 +96,20 @@ def find_opportunity(
     remaining_cost = sum(s.estimated_battery_cost for s in pending[idx + 1:])
     reserve = rover.spec.max_battery * settings.opportunistic_battery_reserve_pct / 100.0
 
+    # Worn-out instruments (V5): no sampling without a drill, no surveys without camera and spectrometer.
+    unavailable = set()
+    if is_offline(rover, InstrumentKind.DRILL):
+        unavailable.add("sample")
+    if is_offline(rover, InstrumentKind.CAMERA) or is_offline(rover, InstrumentKind.SPECTROMETER):
+        unavailable.add("feature")
+
     best: Opportunity | None = None
     for row in env.grid.cells:
         for cell in row:
             if _cheb(here, (cell.x, cell.y)) > budget + len(window):
                 continue
             kind = _candidate(cell, investigated, objective_cells)
-            if kind is None or (cell.x, cell.y) in route:
+            if kind is None or (cell.x, cell.y) in route or kind in unavailable:
                 continue
             target = (cell.x, cell.y)
             off_path = min(_cheb(target, r) for r in route)

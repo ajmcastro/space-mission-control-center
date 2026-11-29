@@ -81,6 +81,7 @@ export interface Rover {
   deviation_budget: number;
   opportunistic_detours: number;
   hazard_reroutes: number;
+  instruments: Instrument[];
 }
 
 export type TerrainType = 'flat' | 'rocky' | 'ice' | 'crater' | 'geyser' | 'crevasse';
@@ -131,6 +132,7 @@ export interface Anomaly {
   x: number;
   y: number;
   description: string;
+  instrument?: InstrumentKind | null;
   detected_at: string;
   resolved_at: string | null;
   resolution: string;
@@ -181,7 +183,8 @@ export interface TelemetryEvent {
 // ─── Communication Windows (V4) ────────────────────────────────────────────
 
 export type UplinkKind =
-  | 'resolve_anomaly' | 'set_autonomy' | 'aegis_approve' | 'aegis_reject' | 'ground_target' | 'analyse_sample' | 'set_deviation_budget';
+  | 'resolve_anomaly' | 'set_autonomy' | 'aegis_approve' | 'aegis_reject' | 'ground_target' | 'analyse_sample' | 'set_deviation_budget'
+  | 'instrument_maintenance';
 
 export interface UplinkCommand {
   id: string;
@@ -230,6 +233,8 @@ export interface SampleAnalysis {
   significance: number;
   flags: string[];
   summary: string;
+  spectrometer_health?: number | null;
+  provisional?: boolean;
 }
 
 export interface Sample {
@@ -338,4 +343,44 @@ export interface HazardReroute {
   sources: string[];
   shared: boolean;
   rover_name: string;
+}
+
+// ─── Instrument Health (V5) ──────────────────────────────────────────────────
+
+export type InstrumentKind = 'camera' | 'drill' | 'spectrometer';
+export type InstrumentStatus = 'nominal' | 'degraded' | 'offline';
+
+export interface Instrument {
+  kind: InstrumentKind;
+  health: number;
+  /** The most a recalibration can restore; drops with each recalibration. */
+  ceiling: number;
+  uses: number;
+  faults: number;
+  maintenance_count: number;
+  last_used_at: string | null;
+  last_fault_at: string | null;
+  last_maintained_at: string | null;
+  status: InstrumentStatus;
+}
+
+export interface MaintenanceRecommendation {
+  instrument: InstrumentKind;
+  priority: 'high' | 'medium' | 'low';
+  action: string;
+  reason: string;
+  uses_until_degraded: number | null;
+}
+
+export interface InstrumentReport {
+  rover_id: string;
+  rover_name: string;
+  instruments: Instrument[];
+  recommendations: MaintenanceRecommendation[];
+  maintenance_cost: number;
+  /** Sensor-fault chance per use, 0–1. */
+  fault_chance: Record<InstrumentKind, number>;
+  uses_until_degraded: Record<InstrumentKind, number | null>;
+  degraded_threshold: number;
+  offline_threshold: number;
 }

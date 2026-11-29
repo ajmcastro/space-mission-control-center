@@ -370,3 +370,16 @@ class TestHazardMapApi:
     async def test_hazard_map_unknown_mission(self, client: AsyncClient):
         assert (await client.get("/api/v1/hazards/mission/nope")).status_code == 404
         assert (await client.delete("/api/v1/hazards/mission/nope")).status_code == 404
+
+
+class TestInstrumentApi:
+    async def test_instruments_report_and_gated_maintenance(self, client: AsyncClient, monkeypatch):
+        from core.config import settings
+        monkeypatch.setattr(settings, "comm_window_duration_seconds", 0.0)
+        r = await client.post("/api/v1/missions/", json={"name": "Instrument API"})
+        rover = (await client.post("/api/v1/simulation/rovers", json={"mission_id": r.json()["id"], "name": "P"})).json()
+        assert {i["kind"] for i in rover["instruments"]} == {"camera", "drill", "spectrometer"}
+        report = (await client.get(f"/api/v1/simulation/rovers/{rover['id']}/instruments")).json()
+        assert report["maintenance_cost"] == settings.instrument_maintenance_cost
+        r = await client.post(f"/api/v1/simulation/rovers/{rover['id']}/instruments/camera/maintain")
+        assert r.status_code == 200 and r.json()["uplink"]["kind"] == "instrument_maintenance"

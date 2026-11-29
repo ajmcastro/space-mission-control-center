@@ -16,7 +16,7 @@ export const SHORTCUTS: { group: string; items: { keys: string[]; label: string 
   {
     group: 'Mission workspace',
     items: [
-      { keys: ['1', '–', '8'], label: 'Switch tab (Map, 3D, Telemetry, Charts, Timeline, Explain, Anomalies, Samples)' },
+      { keys: ['1', '–', '9'], label: 'Switch tab (Map, 3D, Telemetry, Charts, Timeline, Explain, Anomalies, Samples, Instruments)' },
       { keys: ['\\'], label: 'Show / hide the side panel' },
       { keys: ['S'], label: 'Toggle science overlay (2D map)' },
       { keys: ['Z'], label: 'Toggle shared hazard map (2D map)' },
@@ -46,6 +46,12 @@ export const SHORTCUTS: { group: string; items: { keys: string[]; label: string 
       { keys: ['K'], label: 'Select previous sample' },
       { keys: ['A'], label: 'Analyse the selected sample (sent through the uplink window)' },
       { keys: ['I'], label: 'Open the science brief' },
+    ],
+  },
+  {
+    group: 'Instruments tab',
+    items: [
+      { keys: ['I'], label: 'Ask Claude for a maintenance brief for the selected rover' },
     ],
   },
 ];

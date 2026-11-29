@@ -5,6 +5,7 @@ import type { Rover, AutonomyLevel, AegisProposal, UplinkResult } from '@/types'
 import { simulationApi } from '@/services/api';
 import { toast } from '@/store/uiStore';
 import {
+  INSTRUMENT_ICON, INSTRUMENT_LABEL, INSTRUMENT_STATUS_TONE,
   AUTONOMY_META, ROVER_STATE_TONE, batteryTone, humanize, roverColorVar, toneVar,
 } from '@/theme/semantic';
 import { Badge, Button, Callout, Meter, Segmented, Stat } from '@/components/ui/primitives';
@@ -126,6 +127,20 @@ export function RoverStatus({ rover, index = 0, missionId, selected, onSelect, c
         <Stat label="Position" value={`${rover.x}, ${rover.y}`} />
         <Stat label="Steps" value={rover.steps_taken} />
         <Stat label="Samples" value={rover.samples_collected} />
+      </div>
+
+      <div className="instrument-strip" title="Instrument health: see the Instruments tab for maintenance">
+        {rover.instruments.map(inst => {
+          const Icon = INSTRUMENT_ICON[inst.kind];
+          const t = INSTRUMENT_STATUS_TONE[inst.status];
+          return (
+            <div key={inst.kind} className="instrument-mini" aria-label={`${INSTRUMENT_LABEL[inst.kind]} ${inst.health.toFixed(0)} %, ${inst.status}`}>
+              <Icon size={11} style={{ color: toneVar(t), flexShrink: 0 }} />
+              <Meter value={inst.health} tone={t} height={4} />
+              <span className="mono" style={{ color: toneVar(t) }}>{inst.health.toFixed(0)}</span>
+            </div>
+          );
+        })}
       </div>
 
       <div onClick={e => e.stopPropagation()} style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>

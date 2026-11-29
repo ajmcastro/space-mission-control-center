@@ -41,6 +41,8 @@ class SampleAnalysis(BaseModel):
     significance: float               # 0–10 composite scientific value
     flags: list[str] = Field(default_factory=list)
     summary: str = ""
+    spectrometer_health: float | None = None  # instrument health when the analysis ran
+    provisional: bool = False                 # a sensor fault or degraded spectrometer: treat with caution
 
 
 class Sample(BaseModel):

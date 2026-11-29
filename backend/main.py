@@ -101,6 +101,9 @@ async def _event_persist_listener(bus: EventBus, inflight: set[asyncio.Task]) ->
         EventType.HAZARD_MARKED:           TelemetryType.HAZARD_EVENT,
         EventType.HAZARD_REROUTED:         TelemetryType.HAZARD_EVENT,
         EventType.HAZARD_CLEARED:          TelemetryType.HAZARD_EVENT,
+        # Instrument Health
+        EventType.INSTRUMENT_STATUS_CHANGED: TelemetryType.INSTRUMENT_EVENT,
+        EventType.INSTRUMENT_MAINTAINED:     TelemetryType.INSTRUMENT_EVENT,
     }
 
     repo = TelemetryRepository()

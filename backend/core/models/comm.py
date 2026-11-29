@@ -13,6 +13,7 @@ class UplinkKind(str, Enum):
     GROUND_TARGET = "ground_target"
     ANALYSE_SAMPLE = "analyse_sample"
     SET_DEVIATION_BUDGET = "set_deviation_budget"
+    INSTRUMENT_MAINTENANCE = "instrument_maintenance"
 
 
 class UplinkCommand(BaseModel):

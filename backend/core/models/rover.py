@@ -3,6 +3,8 @@ from enum import Enum
 from uuid import uuid4
 from pydantic import BaseModel, Field, computed_field
 
+from .instrument import Instrument, InstrumentKind, default_instruments
+
 
 class RoverState(str, Enum):
     IDLE = "idle"
@@ -65,6 +67,17 @@ class Rover(BaseModel):
     deviation_budget: int = Field(default_factory=lambda: _default_budget())
     opportunistic_detours: int = 0
     hazard_reroutes: int = 0             # times it changed route to avoid a shared-map hazard
+
+    # Instrument Health (V5)
+    instruments: list[Instrument] = Field(default_factory=default_instruments)
+
+    def instrument(self, kind: InstrumentKind) -> Instrument:
+        for inst in self.instruments:
+            if inst.kind == kind:
+                return inst
+        inst = Instrument(kind=kind)
+        self.instruments.append(inst)
+        return inst
 
     @property
     def position(self) -> tuple[int, int]:

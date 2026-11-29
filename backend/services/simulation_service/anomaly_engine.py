@@ -5,6 +5,13 @@ from core.models.anomaly import Anomaly, AnomalyType, AnomalySeverity
 from core.models.command import Command
 from core.models.environment import Environment, TerrainType
 from core.config import settings
+from .instruments import fault_probability, instrument_for
+
+_FAULT_TEXT = {
+    "camera": "Mastcam frame corruption",
+    "drill": "Drill torque-sensor dropout",
+    "spectrometer": "Spectrometer calibration drift",
+}
 
 
 class AnomalyEngine:
@@ -43,6 +50,18 @@ class AnomalyEngine:
                     f"Wheel traction loss on {cell.terrain.value} surface "
                     f"(slope stress {slope_stress:.2f})",
                 )
+
+        # Worn instruments (V5): a degraded instrument may fault while it is used.
+        kind = instrument_for(command)
+        if kind is not None:
+            inst = rover.instrument(kind)
+            if random.random() < fault_probability(inst):
+                anomaly = self._make(
+                    rover, AnomalyType.SENSOR_FAULT, AnomalySeverity.MEDIUM,
+                    f"{_FAULT_TEXT[kind.value]} (health {inst.health:.0f} %): readings unreliable",
+                )
+                anomaly.instrument = kind.value
+                return anomaly
 
         # Thermal stress: extreme cold contracts battery cells and causes power spikes.
         # Enceladus surface is ~75 K; any deviation downward is hazardous.

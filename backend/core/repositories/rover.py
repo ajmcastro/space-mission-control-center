@@ -1,3 +1,4 @@
+from core.models.instrument import Instrument, default_instruments
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -28,6 +29,7 @@ def _to_domain(row: RoverRow) -> Rover:
         deviation_budget=row.deviation_budget if row.deviation_budget is not None else 3,
         opportunistic_detours=row.opportunistic_detours or 0,
         hazard_reroutes=row.hazard_reroutes or 0,
+        instruments=[Instrument.model_validate(i) for i in row.instruments] if row.instruments else default_instruments(),
     )
 
 
@@ -54,6 +56,7 @@ def _to_row(rover: Rover) -> RoverRow:
         deviation_budget=rover.deviation_budget,
         opportunistic_detours=rover.opportunistic_detours,
         hazard_reroutes=rover.hazard_reroutes,
+        instruments=[i.model_dump(mode="json", exclude={"status"}) for i in rover.instruments],
     )
 
 
@@ -98,6 +101,7 @@ class RoverRepository:
             existing.deviation_budget = rover.deviation_budget
             existing.opportunistic_detours = rover.opportunistic_detours
             existing.hazard_reroutes = rover.hazard_reroutes
+            existing.instruments = [i.model_dump(mode="json", exclude={"status"}) for i in rover.instruments]
         else:
             session.add(_to_row(rover))
         await session.flush()

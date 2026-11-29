@@ -8,6 +8,7 @@ from .plan import Plan, PlanStep
 from .comm import UplinkKind, UplinkCommand
 from .sample import Sample, SampleState, SampleAnalysis, CustodyEntry
 from .hazard import HazardMark, HazardCell
+from .instrument import Instrument, InstrumentKind, InstrumentStatus
 
 __all__ = [
     "Mission", "MissionStatus", "Objective",
@@ -20,4 +21,5 @@ __all__ = [
     "UplinkKind", "UplinkCommand",
     "Sample", "SampleState", "SampleAnalysis", "CustodyEntry",
     "HazardMark", "HazardCell",
+    "Instrument", "InstrumentKind", "InstrumentStatus",
 ]

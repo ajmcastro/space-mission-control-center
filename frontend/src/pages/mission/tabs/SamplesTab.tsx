@@ -292,6 +292,11 @@ function SampleDetail({ s, cost, blocker, queued, awaitingPark, note, setNote, o
             </div>
             <p className="sec" style={{ margin: 0, flex: 1, fontSize: 12.5 }}>{a.summary}</p>
           </div>
+          {a.provisional && (
+            <Callout tone="warn" icon={TriangleAlert}>
+              Provisional result: the spectrometer was {a.spectrometer_health != null ? `at ${a.spectrometer_health.toFixed(0)} % ` : ''}when it ran. Re-run after a recalibration before relying on it.
+            </Callout>
+          )}
           {a.flags.length > 0 && (
             <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
               {a.flags.map(f => <Badge key={f} tone="cyan">{f}</Badge>)}

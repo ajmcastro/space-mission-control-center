@@ -12,6 +12,8 @@ from core.config import settings
 from core.repositories import TelemetryRepository, RoverRepository, SampleRepository, EnvironmentRepository
 from services.sample_service.analysis import new_sample
 from .anomaly_engine import AnomalyEngine
+from .instruments import StatusChange, is_offline, wear_for_anomaly, wear_for_command
+from core.models.instrument import InstrumentKind
 
 
 class CommandExecutor:
@@ -37,6 +39,7 @@ class CommandExecutor:
         anomaly = self._anomaly_engine.check(rover, command, env)
         if anomaly:
             self._anomaly_engine.apply(rover, anomaly)
+            await self.publish_instrument_changes(rover, wear_for_anomaly(rover, anomaly))
             if rover.state in (RoverState.STUCK, RoverState.COMM_LOST, RoverState.ERROR):
                 command.mark_failed(anomaly.description)
                 await self._emit_anomaly(anomaly, rover)
@@ -58,6 +61,7 @@ class CommandExecutor:
                 return command, None
 
             command.mark_completed()
+            await self.publish_instrument_changes(rover, wear_for_command(rover, command, env))
 
         except Exception as exc:
             command.mark_failed(str(exc))
@@ -123,6 +127,8 @@ class CommandExecutor:
     ) -> None:
         if rover.battery < rover.spec.sample_cost:
             raise ValueError("Insufficient battery for sample collection")
+        if is_offline(rover, InstrumentKind.DRILL):
+            raise ValueError(f"Drill offline (health {rover.instrument(InstrumentKind.DRILL).health:.0f} %): sample not collected")
         rover.state = RoverState.SAMPLING
         # Commit SAMPLING state so HTTP polls see it during the collection delay.
         await self._rovers.save(session, rover)
@@ -149,6 +155,17 @@ class CommandExecutor:
                      "opportunistic": sample.opportunistic},
         ))
 
+    async def publish_instrument_changes(self, rover: Rover, changes: list[StatusChange]) -> None:
+        for c in changes:
+            await self._bus.publish(MissionEvent(
+                type=EventType.INSTRUMENT_STATUS_CHANGED,
+                stream=settings.telemetry_stream,
+                mission_id=rover.mission_id,
+                rover_id=rover.id,
+                payload={"instrument": c.kind.value, "before": c.before.value, "after": c.after.value,
+                         "health": c.health, "rover_name": rover.name},
+            ))
+
     async def _emit_anomaly(self, anomaly: Anomaly, rover: Rover) -> None:
         await self._bus.publish(MissionEvent(
             type=EventType.ANOMALY_DETECTED,
@@ -163,5 +180,6 @@ class CommandExecutor:
                 "x": anomaly.x,
                 "y": anomaly.y,
                 "rover_name": rover.name,
+                "instrument": anomaly.instrument,
             },
         ))

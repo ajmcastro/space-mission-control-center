@@ -262,6 +262,7 @@ That distinction is important:
 - autonomous target selection can continue according to the configured autonomy level;
 - opportunistic detours stay within the deviation budget the ground last uplinked;
 - hazard reroutes happen onboard as soon as any rover's anomaly updates the shared hazard map;
+- worn instruments keep working (and faulting) onboard until ground uplinks a recalibration; offline instruments are simply not used;
 - ground actions are queued until an uplink window becomes available.
 
 See [Communications](communications.md) for the communication model.

@@ -252,6 +252,19 @@ curl -s "$BASE/telemetry/events/$MISSION_ID?limit=2000" \
 curl -s -X DELETE $BASE/hazards/mission/$MISSION_ID | python3 -m json.tool
 ```
 
+## V5 — Instrument Health
+
+```bash
+# Instrument health, fault chance per use, uses left before degrading, recommendations
+curl -s $BASE/simulation/rovers/$ROVER_ID/instruments | python3 -m json.tool
+
+# Recalibrate the spectrometer (uplink-gated; the rover must be parked)
+curl -s -X POST $BASE/simulation/rovers/$ROVER_ID/instruments/spectrometer/maintain | python3 -m json.tool
+
+# Claude maintenance brief (SSE)
+curl -N $BASE/explain/llm/instruments/$ROVER_ID
+```
+
 ### Inspect communication status and queued uplinks
 
 ```bash
@@ -279,7 +292,9 @@ curl -s $BASE/comm/$MISSION_ID/queue | python3 -m json.tool
 | `/api/v1/samples/{sample_id}/archive` | Archive an analysed sample |
 | `/api/v1/simulation/rovers/{rover_id}/deviation-budget` | Set the opportunistic-science deviation budget (uplink-gated) |
 | `/api/v1/hazards/mission/{mission_id}` | `GET` the shared hazard map; `DELETE` clears it |
+| `/api/v1/simulation/rovers/{rover_id}/instruments` | Instrument health and maintenance recommendations |
+| `/api/v1/simulation/rovers/{rover_id}/instruments/{kind}/maintain` | Recalibrate an instrument (uplink-gated) |
 
-Ground-control operations such as anomaly resolution, autonomy-level changes, AEGIS proposal approval/rejection, ground-selected targets, sample analyses and deviation-budget changes can be gated by the communication window. When closed, the action is queued and delivered when the next window opens.
+Ground-control operations such as anomaly resolution, autonomy-level changes, AEGIS proposal approval/rejection, ground-selected targets, sample analyses, deviation-budget changes and instrument recalibrations can be gated by the communication window. When closed, the action is queued and delivered when the next window opens.
 
 For the authoritative endpoint schemas and current request/response models, use the generated OpenAPI documentation.

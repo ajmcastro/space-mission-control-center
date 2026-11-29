@@ -3,6 +3,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.models.rover import Rover
 from core.models.comm import UplinkKind
+from core.models.instrument import InstrumentKind, InstrumentReport
 from api.deps import get_simulation_service, get_session, get_comm_service
 from services.comm_service.service import CommWindowService
 from services.comm_service.schemas import UplinkResult
@@ -106,6 +107,41 @@ async def set_deviation_budget(
         raise HTTPException(404, f"Rover {rover_id} not found")
     result = await comm.gate(
         session, rover.mission_id, rover_id, UplinkKind.SET_DEVIATION_BUDGET, {"budget": req.budget}
+    )
+    await session.commit()
+    return result
+
+
+@router.get("/rovers/{rover_id}/instruments", response_model=InstrumentReport)
+async def get_instruments(
+    rover_id: str,
+    svc: SimulationService = Depends(get_simulation_service),
+    session: AsyncSession = Depends(get_session),
+) -> InstrumentReport:
+    """Instrument health and rule-based maintenance recommendations for a rover."""
+    report = await svc.instrument_report(session, rover_id)
+    if not report:
+        raise HTTPException(404, f"Rover {rover_id} not found")
+    return report
+
+
+@router.post("/rovers/{rover_id}/instruments/{kind}/maintain", response_model=UplinkResult)
+async def maintain_instrument(
+    rover_id: str,
+    kind: InstrumentKind,
+    svc: SimulationService = Depends(get_simulation_service),
+    session: AsyncSession = Depends(get_session),
+    comm: CommWindowService = Depends(get_comm_service),
+) -> UplinkResult:
+    """Recalibrate one instrument (uplink-gated). The rover must be parked; it draws battery."""
+    rover = await svc.get_rover(session, rover_id)
+    if not rover or not rover.mission_id:
+        raise HTTPException(404, f"Rover {rover_id} not found")
+    reason = await svc.validate_maintenance(session, rover_id)
+    if reason:
+        raise HTTPException(409, reason)
+    result = await comm.gate(
+        session, rover.mission_id, rover_id, UplinkKind.INSTRUMENT_MAINTENANCE, {"instrument": kind.value}
     )
     await session.commit()
     return result
