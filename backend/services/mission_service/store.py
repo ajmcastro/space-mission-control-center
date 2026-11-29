@@ -1,5 +1,6 @@
-"""Terrain generation helper — pure function, no in-memory state in V2."""
+"""Terrain generation helper — pure function, no in-memory state."""
 import math
+from collections.abc import Iterable
 import random
 from core.models.environment import Environment, Grid, Cell, TerrainType, compute_science_scores
 from core.config import settings
@@ -39,8 +40,20 @@ def _generate_elevation_map(width: int, height: int, rng: random.Random) -> list
     return elevations
 
 
-def generate_env(env_id: str, width: int = 20, height: int = 20) -> Environment:
-    """Generate a deterministic Enceladus-like terrain grid seeded by env_id."""
+def generate_env(
+    env_id: str,
+    width: int = 20,
+    height: int = 20,
+    keep_passable: Iterable[tuple[int, int]] = (),
+) -> Environment:
+    """Generate a deterministic Enceladus-like terrain grid seeded by env_id.
+
+    Cells in `keep_passable` (the mission's objective targets) never become crevasses:
+    an objective inside impassable terrain could never be reached. Such a cell is
+    flat ground instead; neither terrain draws from the RNG, so the rest of the map
+    is the same as without the override.
+    """
+    clear = set(keep_passable)
     rng = random.Random(env_id)
 
     # Build elevation map first so terrain biases can be applied consistently.
@@ -64,6 +77,8 @@ def generate_env(env_id: str, width: int = 20, height: int = 20) -> Environment:
         row: list[Cell] = []
         for x in range(width):
             terrain = rng.choice(terrain_choices)
+            if terrain == TerrainType.CREVASSE and (x, y) in clear:
+                terrain = TerrainType.FLAT
             has_sample = terrain in (TerrainType.ROCKY, TerrainType.CRATER) and rng.random() < 0.3
 
             base_elev = elevation_map[y][x]

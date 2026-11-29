@@ -134,6 +134,9 @@ make test-verbose   # with full output
 - New pathfinding or simulation logic goes in `tests/test_astar.py` or `tests/test_simulation.py`.
 - Tests use `pytest-asyncio` in `asyncio_mode = "auto"`.
 - API tests trigger the FastAPI lifespan via `app.router.lifespan_context(app)`.
+- WebSocket endpoints are tested with a sync test using `fastapi.testclient.TestClient` (httpx's ASGI transport has no WebSocket support); seed data with `tc.portal.call(...)`.
+- Gated endpoints: force the uplink window with `monkeypatch.setattr(settings, "comm_window_duration_seconds", …)` (`0.0` closed, `settings.comm_slot_seconds` open) and assert both the delivered and the queued result.
+- Terrain is generated from the environment id, so pass a fixed `environment_id` when a test needs particular terrain. Objective cells are never crevasses (`generate_env(keep_passable=…)`), but other fixed cells can be.
 - Tests run against a throwaway SQLite **file** (`tests/conftest.py`), not `:memory:`; SQLite file databases use `NullPool` (`core/database.py`) because an aiosqlite connection is bound to the event loop that opened it and pytest-asyncio gives each test its own loop.
 - Background tasks must shut down cleanly inside the lifespan: cancel **and await** them (see `lifespan` in `main.py` and `SimulationService.shutdown()`), and never let a cancellation interrupt a DB write. A task left pending at loop teardown hangs the whole test run.
 

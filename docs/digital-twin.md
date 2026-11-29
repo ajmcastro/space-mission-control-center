@@ -42,7 +42,7 @@ The environment is a grid containing per-cell information such as:
 - reveal state;
 - hazard/science information.
 
-Elevation is generated procedurally and movement cost is influenced by terrain and slope.
+Terrain and elevation are generated procedurally, seeded by the environment id, and movement cost is influenced by terrain and slope. The rover start cell (0, 0) is always flat, and a mission's objective cells are never impassable crevasses (`mission_service/store.py::generate_env`, `keep_passable`); an objective cell that would have been a crevasse is flat ground instead.
 
 Representative physics tuning:
 

@@ -125,6 +125,8 @@ cd backend
 uv run pytest -v
 ```
 
+Every endpoint, including the telemetry WebSocket, has at least one integration test in `tests/test_mission_api.py`. Uplink-gated endpoints are tested with the window forced open and closed.
+
 Tests use a throwaway SQLite file created by `tests/conftest.py` and removed at the end of the session; your development database is never touched. Each test runs the FastAPI lifespan on its own event loop, so background tasks must be cancelled and awaited on shutdown (see `lifespan` in `main.py`); a task left pending at loop teardown makes the run hang.
 
 Lint and type-check (Ruff and mypy are optional dev tools, see the table above):

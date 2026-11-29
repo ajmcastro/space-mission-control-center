@@ -258,3 +258,26 @@ def test_rover_is_idle_after_collecting_a_sample():
     rover = Rover(name="R", state=RoverState.SAMPLING)
     rover.collect_sample()
     assert rover.state == RoverState.IDLE and rover.samples_collected == 1
+
+
+class TestObjectiveTerrain:
+    """Mission objectives are never generated inside an impassable crevasse."""
+
+    @staticmethod
+    def _env_with_crevasse_at(x: int, y: int) -> str:
+        from services.mission_service.store import generate_env
+        for i in range(2000):
+            env_id = f"crevasse-{i}"
+            if generate_env(env_id).grid.cells[y][x].terrain == TerrainType.CREVASSE:
+                return env_id
+        raise AssertionError("no seed with a crevasse at the target")
+
+    def test_objective_cells_stay_passable_and_the_rest_is_unchanged(self):
+        from services.mission_service.store import generate_env
+        env_id = self._env_with_crevasse_at(3, 3)
+        plain = generate_env(env_id)
+        kept = generate_env(env_id, keep_passable=[(3, 3), (99, 99)])  # out-of-grid targets are ignored
+        assert kept.grid.cells[3][3].terrain == TerrainType.FLAT and kept.grid.cells[3][3].passable
+        changed = [(c.x, c.y) for row_a, row_b in zip(plain.grid.cells, kept.grid.cells)
+                   for c, d in zip(row_a, row_b) if c.terrain != d.terrain]
+        assert changed == [(3, 3)]

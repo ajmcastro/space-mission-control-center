@@ -31,7 +31,8 @@ class MissionService:
 
     async def create_mission(self, session: AsyncSession, data: MissionCreate) -> Mission:
         env_id = data.environment_id or str(uuid.uuid4())
-        env = generate_env(env_id, data.grid_width, data.grid_height)
+        env = generate_env(env_id, data.grid_width, data.grid_height,
+                           keep_passable=[(o.target_x, o.target_y) for o in data.objectives])
         await self._environments.save(session, env)
 
         objectives = [

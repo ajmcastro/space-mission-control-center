@@ -1,4 +1,6 @@
-"""Integration tests for the mission and planning APIs."""
+"""Integration tests for the REST and WebSocket APIs."""
+import asyncio
+
 import pytest
 from httpx import AsyncClient, ASGITransport
 from main import app
@@ -449,3 +451,230 @@ class TestTelemetryTypesFilter:
         got = (await client.get(f"/api/v1/telemetry/events/{mid}", params={"types": "hazard_event", "limit": 2})).json()
         assert [e["payload"]["i"] for e in got] == [3, 4]
         assert all(e["type"] == "hazard_event" for e in got)
+
+
+# ── Endpoints added to the integration suite after the fact ────────────────────
+
+def _window(monkeypatch, open_: bool) -> None:
+    """Force the uplink window open (duration = slot) or closed (duration 0)."""
+    from core.config import settings
+    monkeypatch.setattr(settings, "comm_window_duration_seconds", settings.comm_slot_seconds if open_ else 0.0)
+
+
+async def _mission_with_rover(client: AsyncClient, name: str, *, start: bool = True) -> tuple[str, dict]:
+    m = await client.post("/api/v1/missions/", json={
+        "name": name,
+        "objectives": [{"type": "reach_waypoint", "target_x": 6, "target_y": 6, "priority": 1}],
+    })
+    mission_id = m.json()["id"]
+    if start:
+        assert (await client.post(f"/api/v1/missions/{mission_id}/start")).status_code == 200
+    rover = (await client.post("/api/v1/simulation/rovers", json={"mission_id": mission_id, "name": "T"})).json()
+    return mission_id, rover
+
+
+async def _seed_anomaly(mission_id: str, rover_id: str, kind: str = "comm_loss", state: str | None = "comm_lost") -> str:
+    from core.database import AsyncSessionLocal
+    from core.models.anomaly import Anomaly, AnomalySeverity, AnomalyType
+    from core.models.rover import RoverState
+    from core.repositories import AnomalyRepository, RoverRepository
+    anomaly = Anomaly(type=AnomalyType(kind), severity=AnomalySeverity.HIGH, mission_id=mission_id,
+                      rover_id=rover_id, x=0, y=0, description="seeded for test")
+    async with AsyncSessionLocal() as session:
+        await AnomalyRepository().append(session, anomaly)
+        if state:
+            rovers = RoverRepository()
+            rover = await rovers.get(session, rover_id)
+            rover.state = RoverState(state)
+            await rovers.save(session, rover)
+        await session.commit()
+    return anomaly.id
+
+
+class TestMissionLifecycleApi:
+    async def test_complete_mission(self, client: AsyncClient):
+        m = await client.post("/api/v1/missions/", json={"name": "Complete me"})
+        mission_id = m.json()["id"]
+        await client.post(f"/api/v1/missions/{mission_id}/start")
+        r = await client.post(f"/api/v1/missions/{mission_id}/complete")
+        assert r.status_code == 200 and r.json()["status"] == "completed"
+        assert (await client.post("/api/v1/missions/missing/complete")).status_code == 404
+
+
+class TestObjectiveTerrainApi:
+    async def test_objective_on_a_crevasse_seed_is_reachable(self, client: AsyncClient):
+        from core.models.environment import TerrainType
+        from services.mission_service.store import generate_env
+        env_id = next(f"crevasse-{i}" for i in range(2000)
+                      if generate_env(f"crevasse-{i}").grid.cells[3][3].terrain == TerrainType.CREVASSE)
+        m = (await client.post("/api/v1/missions/", json={
+            "name": "Crevasse objective", "environment_id": env_id,
+            "objectives": [{"type": "reach_waypoint", "target_x": 3, "target_y": 3, "priority": 1}],
+        })).json()
+        env = (await client.get(f"/api/v1/missions/{m['id']}/environment")).json()
+        assert env["grid"]["cells"][3][3]["terrain"] == "flat"
+        await client.post(f"/api/v1/missions/{m['id']}/start")
+        rover = (await client.post("/api/v1/simulation/rovers", json={"mission_id": m["id"], "name": "R"})).json()
+        plan = (await client.post("/api/v1/planning/auto", json={"mission_id": m["id"], "rover_id": rover["id"]})).json()
+        assert plan["total_commands"] > 0
+
+
+class TestManualPlanApi:
+    async def test_manual_plan_moves_through_waypoints(self, client: AsyncClient):
+        mission_id, rover = await _mission_with_rover(client, "Manual plan")
+        r = await client.post("/api/v1/planning/manual", json={
+            "mission_id": mission_id, "rover_id": rover["id"], "waypoints": [[1, 0], [2, 0], [2, 1]],
+        })
+        assert r.status_code == 201
+        plan = r.json()
+        assert plan["planner"] == "manual"
+        assert [(s["command"]["target_x"], s["command"]["target_y"]) for s in plan["steps"]] == [(1, 0), (2, 0), (2, 1)]
+
+
+class TestSimulationControlApi:
+    async def test_status_and_stop(self, client: AsyncClient):
+        mission_id, rover = await _mission_with_rover(client, "Status and stop")
+        idle = (await client.get(f"/api/v1/simulation/{mission_id}/status")).json()
+        assert idle["running"] is False and [r["id"] for r in idle["rovers"]] == [rover["id"]]
+
+        plan = (await client.post("/api/v1/planning/auto", json={"mission_id": mission_id, "rover_id": rover["id"]})).json()
+        assert (await client.post("/api/v1/simulation/run", json={"mission_id": mission_id, "plan_id": plan["id"]})).status_code == 202
+        assert (await client.get(f"/api/v1/simulation/{mission_id}/status")).json()["running"] is True
+
+        r = await client.post(f"/api/v1/simulation/{mission_id}/stop")
+        assert r.status_code == 200 and r.json() == {"stopped": True, "mission_id": mission_id}
+        for _ in range(50):
+            if not (await client.get(f"/api/v1/simulation/{mission_id}/status")).json()["running"]:
+                break
+            await asyncio.sleep(0.05)
+        assert (await client.post(f"/api/v1/simulation/{mission_id}/stop")).json()["stopped"] is False
+
+
+class TestAutonomyAndAegisApi:
+    async def test_set_autonomy_delivered_and_queued(self, client: AsyncClient, monkeypatch):
+        _, rover = await _mission_with_rover(client, "Autonomy")
+        _window(monkeypatch, open_=True)
+        r = await client.patch(f"/api/v1/simulation/rovers/{rover['id']}/autonomy", json={"level": "supervised"})
+        assert r.status_code == 200 and r.json()["delivered"] is True
+        assert (await client.get(f"/api/v1/simulation/rovers/{rover['id']}")).json()["autonomy_level"] == "supervised"
+
+        _window(monkeypatch, open_=False)
+        r = await client.patch(f"/api/v1/simulation/rovers/{rover['id']}/autonomy", json={"level": "fully_autonomous"})
+        assert r.json()["delivered"] is False and r.json()["uplink"]["kind"] == "set_autonomy"
+        assert (await client.patch("/api/v1/simulation/rovers/missing/autonomy", json={"level": "supervised"})).status_code == 404
+
+    async def test_aegis_proposal_lifecycle(self, client: AsyncClient, monkeypatch):
+        from services.simulation_service.aegis import AegisTarget
+        mission_id, rover = await _mission_with_rover(client, "AEGIS proposal")
+        rover_id = rover["id"]
+        base = f"/api/v1/simulation/rovers/{rover_id}/aegis-proposal"
+        assert (await client.get(base)).json() == {"pending": False}
+        assert (await client.post(f"{base}/approve", params={"mission_id": mission_id})).status_code == 404
+        assert (await client.post(f"{base}/reject")).status_code == 404
+
+        sim = app.state.simulation_service
+        sim._aegis_proposals[rover_id] = AegisTarget(x=4, y=5, score=0.8123, reason="test target")
+        proposal = (await client.get(base)).json()
+        assert proposal == {"pending": True, "x": 4, "y": 5, "score": 0.812, "reason": "test target"}
+
+        _window(monkeypatch, open_=False)
+        r = await client.post(f"{base}/approve", params={"mission_id": mission_id})
+        assert r.status_code == 200 and r.json()["uplink"]["kind"] == "aegis_approve"
+
+        _window(monkeypatch, open_=True)
+        r = await client.post(f"{base}/reject")
+        assert r.status_code == 200 and r.json()["delivered"] is True
+        assert (await client.get(base)).json() == {"pending": False}
+
+
+class TestAnomalyApi:
+    async def test_list_resolve_and_dismiss_all(self, client: AsyncClient, monkeypatch):
+        mission_id, rover = await _mission_with_rover(client, "Anomalies")
+        first = await _seed_anomaly(mission_id, rover["id"])
+        second = await _seed_anomaly(mission_id, rover["id"], kind="energy_spike", state=None)
+        third = await _seed_anomaly(mission_id, rover["id"], kind="energy_spike", state=None)
+
+        listed = (await client.get(f"/api/v1/telemetry/anomalies/{mission_id}")).json()
+        assert {a["id"] for a in listed} == {first, second, third}
+        assert {first, second, third} <= {a["id"] for a in (await client.get("/api/v1/telemetry/anomalies")).json()}
+
+        _window(monkeypatch, open_=True)
+        r = await client.patch(f"/api/v1/telemetry/anomalies/{first}/resolve", json={"resolution": "ignored"})
+        assert r.status_code == 200 and r.json()["delivered"] is True
+        assert (await client.get(f"/api/v1/simulation/rovers/{rover['id']}")).json()["state"] == "idle"
+        assert (await client.patch("/api/v1/telemetry/anomalies/missing/resolve", json={})).status_code == 404
+
+        _window(monkeypatch, open_=False)
+        queued = (await client.post(f"/api/v1/telemetry/anomalies/{mission_id}/dismiss-all")).json()
+        assert queued["delivered"] == [] and {u["payload"]["anomaly_id"] for u in queued["queued"]} == {second, third}
+
+        _window(monkeypatch, open_=True)
+        done = (await client.post(f"/api/v1/telemetry/anomalies/{mission_id}/dismiss-all")).json()
+        assert len(done["delivered"]) == 2 and done["queued"] == []
+        pending = [a for a in (await client.get(f"/api/v1/telemetry/anomalies/{mission_id}")).json() if a["resolution"] == "pending"]
+        assert pending == []
+
+
+class TestExplainApi:
+    async def test_mission_and_anomaly_explanations(self, client: AsyncClient):
+        mission_id, rover = await _mission_with_rover(client, "Explain")
+        anomaly_id = await _seed_anomaly(mission_id, rover["id"], kind="wheel_stuck", state="stuck")
+        mission = (await client.get(f"/api/v1/explain/mission/{mission_id}")).json()
+        assert mission["mission_id"] == mission_id and mission["name"] == "Explain"
+        anomaly = (await client.get(f"/api/v1/explain/anomaly/{anomaly_id}")).json()
+        assert anomaly["type"] == "wheel_stuck" and anomaly["recommended_actions"]
+        assert (await client.get("/api/v1/explain/anomaly/missing")).status_code == 404
+
+    async def test_llm_stream_falls_back_without_api_key(self, client: AsyncClient, monkeypatch):
+        from core.config import settings
+        monkeypatch.setattr(settings, "anthropic_api_key", "")
+        mission_id, _ = await _mission_with_rover(client, "LLM fallback")
+        r = await client.get(f"/api/v1/explain/llm/mission/{mission_id}")
+        assert r.status_code == 200 and r.headers["content-type"].startswith("text/event-stream")
+        assert "ANTHROPIC_API_KEY" in r.text
+        assert (await client.get(f"/api/v1/explain/llm/unknown/{mission_id}")).status_code == 422
+
+
+class TestCommApi:
+    async def test_status_and_queue(self, client: AsyncClient, monkeypatch):
+        from core.config import settings
+        _window(monkeypatch, open_=False)
+        status = (await client.get("/api/v1/comm/status")).json()
+        assert status["open"] is False and status["slot_seconds"] == settings.comm_slot_seconds
+        assert 0 < status["seconds_until_next_open"] <= settings.comm_slot_seconds
+
+        mission_id, rover = await _mission_with_rover(client, "Comm queue")
+        assert (await client.get(f"/api/v1/comm/{mission_id}/queue")).json() == []
+        await client.patch(f"/api/v1/simulation/rovers/{rover['id']}/autonomy", json={"level": "supervised"})
+        queue = (await client.get(f"/api/v1/comm/{mission_id}/queue")).json()
+        assert [u["kind"] for u in queue] == ["set_autonomy"] and queue[0]["delivered"] is False
+
+        _window(monkeypatch, open_=True)
+        assert (await client.get("/api/v1/comm/status")).json()["open"] is True
+
+
+def test_telemetry_websocket_sends_history():
+    """Sync test: Starlette's TestClient is the only client here that speaks WebSocket."""
+    from fastapi.testclient import TestClient
+    from core.database import AsyncSessionLocal
+    from core.models.telemetry import TelemetryEvent, TelemetryType
+    from core.repositories import TelemetryRepository
+
+    from uuid import uuid4
+
+    # A mission id with no lifecycle events, so the history is exactly what is seeded here
+    # (the persist listener writes mission events asynchronously).
+    mission_id = f"ws-{uuid4()}"
+    with TestClient(app) as tc:
+        async def seed() -> None:
+            async with AsyncSessionLocal() as session:
+                for i in range(3):
+                    await TelemetryRepository().append(session, TelemetryEvent(
+                        type=TelemetryType.POSITION, mission_id=mission_id, rover_id="r", x=i, y=4))
+                await session.commit()
+        tc.portal.call(seed)
+
+        with tc.websocket_connect(f"/api/v1/telemetry/ws/{mission_id}") as ws:
+            history = [ws.receive_json() for _ in range(3)]
+        assert {m["type"] for m in history} == {"history"}
+        assert [(m["data"]["x"], m["data"]["y"]) for m in history] == [(0, 4), (1, 4), (2, 4)]
