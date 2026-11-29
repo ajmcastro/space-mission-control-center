@@ -384,3 +384,56 @@ export interface InstrumentReport {
   degraded_threshold: number;
   offline_threshold: number;
 }
+
+// ─── Operations Metrics (V5) ─────────────────────────────────────────────────
+
+export interface Deviations {
+  detours: number;
+  hazard_reroutes: number;
+  replans: number;
+  recovery_moves: number;
+}
+
+export interface RoverMetrics {
+  rover_id: string;
+  name: string;
+  state: RoverState;
+  battery_consumed: number;
+  samples: number;
+  science_return_rate: number | null;
+  executed_steps: number;
+  on_plan_steps: number;
+  plan_adherence_pct: number | null;
+  deviations: Deviations;
+  uptime_pct: number | null;
+  downtime_seconds: number;
+  cells_visited: number;
+}
+
+export interface MissionMetrics {
+  mission_id: string;
+  name: string;
+  status: MissionStatus;
+  computed_at: string;
+  has_activity: boolean;
+  samples: number;
+  science_value: number;
+  battery_consumed: number;
+  /** Samples per full charge (1 000 battery units) consumed. */
+  science_return_rate: number | null;
+  executed_steps: number;
+  on_plan_steps: number;
+  plan_adherence_pct: number | null;
+  deviations: Deviations;
+  rover_seconds: number;
+  downtime_seconds: number;
+  uptime_pct: number | null;
+  cells_visited: number;
+  total_cells: number;
+  coverage_pct: number | null;
+  charted_pct: number | null;
+  objectives_pct: number;
+  anomalies: number;
+  mttr_seconds: number | null;
+  rovers: RoverMetrics[];
+}

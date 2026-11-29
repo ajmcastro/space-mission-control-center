@@ -265,6 +265,17 @@ curl -s -X POST $BASE/simulation/rovers/$ROVER_ID/instruments/spectrometer/maint
 curl -N $BASE/explain/llm/instruments/$ROVER_ID
 ```
 
+## V5 — Operations Metrics
+
+```bash
+# KPIs for every mission (as shown on the Dashboard)
+curl -s $BASE/metrics/missions | python3 -m json.tool
+
+# One mission with a per-rover breakdown
+curl -s $BASE/metrics/missions/$MISSION_ID \
+  | python3 -c "import json,sys; d=json.load(sys.stdin); print({k: d[k] for k in ('science_return_rate','plan_adherence_pct','uptime_pct','coverage_pct')})"
+```
+
 ### Inspect communication status and queued uplinks
 
 ```bash
@@ -292,6 +303,7 @@ curl -s $BASE/comm/$MISSION_ID/queue | python3 -m json.tool
 | `/api/v1/samples/{sample_id}/archive` | Archive an analysed sample |
 | `/api/v1/simulation/rovers/{rover_id}/deviation-budget` | Set the opportunistic-science deviation budget (uplink-gated) |
 | `/api/v1/hazards/mission/{mission_id}` | `GET` the shared hazard map; `DELETE` clears it |
+| `/api/v1/metrics/missions` | Operations KPIs for every mission (`/{mission_id}` for one, with per-rover breakdown) |
 | `/api/v1/simulation/rovers/{rover_id}/instruments` | Instrument health and maintenance recommendations |
 | `/api/v1/simulation/rovers/{rover_id}/instruments/{kind}/maintain` | Recalibrate an instrument (uplink-gated) |
 

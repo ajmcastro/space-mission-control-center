@@ -21,6 +21,7 @@ from services.explainability_service.service import ExplainabilityService
 from services.comm_service.service import CommWindowService
 from services.sample_service.service import SampleService
 from services.hazard_service.service import HazardMapService
+from services.metrics_service.service import MetricsService
 
 from services.mission_service.router import router as mission_router
 from services.planning_service.router import router as planning_router
@@ -30,6 +31,7 @@ from services.explainability_service.router import router as explain_router
 from services.comm_service.router import router as comm_router
 from services.sample_service.router import router as sample_router
 from services.hazard_service.router import router as hazard_router
+from services.metrics_service.router import router as metrics_router
 
 log = structlog.get_logger(__name__)
 
@@ -186,6 +188,7 @@ async def lifespan(app: FastAPI):
     app.state.sample_service = SampleService(bus, AsyncSessionLocal)
     app.state.sample_service.wire(app.state.simulation_service)
     app.state.hazard_service = HazardMapService(bus, AsyncSessionLocal)
+    app.state.metrics_service = MetricsService()
     app.state.planning_service.wire_hazards(app.state.hazard_service)
     app.state.simulation_service.wire_hazards(app.state.hazard_service)
 
@@ -254,6 +257,7 @@ app.include_router(explain_router, prefix="/api/v1")
 app.include_router(comm_router, prefix="/api/v1")
 app.include_router(sample_router, prefix="/api/v1")
 app.include_router(hazard_router, prefix="/api/v1")
+app.include_router(metrics_router, prefix="/api/v1")
 
 
 @app.get("/", tags=["health"])

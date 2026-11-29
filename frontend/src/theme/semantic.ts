@@ -53,6 +53,15 @@ export const INSTRUMENT_LABEL: Record<InstrumentKind, string> = {
   camera: 'Camera', drill: 'Drill', spectrometer: 'Spectrometer',
 };
 
+/** Operations KPI tones. Adherence below 100 % is often onboard autonomy doing its job, so it only warns when low. */
+export function adherenceTone(v: number | null): Tone {
+  return v == null ? 'neutral' : v >= 85 ? 'ok' : v >= 60 ? 'info' : 'warn';
+}
+
+export function uptimeTone(v: number | null): Tone {
+  return v == null ? 'neutral' : v >= 95 ? 'ok' : v >= 80 ? 'warn' : 'danger';
+}
+
 export function significanceTone(score: number): Tone {
   if (score >= 7) return 'ok';
   if (score >= 4) return 'warn';

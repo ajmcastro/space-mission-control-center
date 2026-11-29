@@ -8,6 +8,8 @@ import type { LucideIcon } from 'lucide-react';
 import { useMissions, useRovers } from '@/hooks/useMissions';
 import { telemetryApi } from '@/services/api';
 import { MissionCard } from '@/components/MissionCard';
+import { OperationsMetrics } from '@/components/OperationsMetrics';
+import { useAllMissionMetrics } from '@/hooks/useMetrics';
 import { AnomalyAlert } from '@/components/AnomalyAlert';
 import { Badge, Button, EmptyState, Input, Meter, Panel, PanelHeader, Segmented, Skeleton } from '@/components/ui/primitives';
 import { ROVER_STATE_TONE, batteryTone, humanize, tone, type Tone } from '@/theme/semantic';
@@ -43,6 +45,8 @@ export function Dashboard() {
     queryFn: () => telemetryApi.getAnomalies(),
     refetchInterval: 5000,
   });
+  const { data: metrics = [] } = useAllMissionMetrics();
+  const metricsById = useMemo(() => Object.fromEntries(metrics.map(m => [m.mission_id, m])), [metrics]);
   const [filter, setFilter] = useState<Filter>('all');
   const [query, setQuery] = useState('');
 
@@ -85,52 +89,55 @@ export function Dashboard() {
       </div>
 
       <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) 360px', gap: 16, alignItems: 'start' }}>
-        <Panel>
-          <PanelHeader
-            title="Missions"
-            icon={Rocket}
-            meta={`${shown.length} shown`}
-            actions={
-              <>
-                <div style={{ position: 'relative', width: 200 }}>
-                  <Search size={13} className="faint" style={{ position: 'absolute', left: 9, top: 7 }} />
-                  <Input compact placeholder="Filter missions" value={query} onChange={e => setQuery(e.target.value)} style={{ paddingLeft: 28 }} />
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 16, minWidth: 0 }}>
+          <Panel>
+            <PanelHeader
+              title="Missions"
+              icon={Rocket}
+              meta={`${shown.length} shown`}
+              actions={
+                <>
+                  <div style={{ position: 'relative', width: 200 }}>
+                    <Search size={13} className="faint" style={{ position: 'absolute', left: 9, top: 7 }} />
+                    <Input compact placeholder="Filter missions" value={query} onChange={e => setQuery(e.target.value)} style={{ paddingLeft: 28 }} />
+                  </div>
+                  <Segmented<Filter>
+                    value={filter}
+                    onChange={setFilter}
+                    options={[
+                      { value: 'all', label: 'All' },
+                      { value: 'active', label: 'Active' },
+                      { value: 'draft', label: 'Draft' },
+                      { value: 'done', label: 'Finished' },
+                    ]}
+                  />
+                </>
+              }
+            />
+            <div className="panel-body">
+              {isLoading ? (
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: 12 }}>
+                  {[0, 1, 2].map(i => <Skeleton key={i} height={136} style={{ borderRadius: 12 }} />)}
                 </div>
-                <Segmented<Filter>
-                  value={filter}
-                  onChange={setFilter}
-                  options={[
-                    { value: 'all', label: 'All' },
-                    { value: 'active', label: 'Active' },
-                    { value: 'draft', label: 'Draft' },
-                    { value: 'done', label: 'Finished' },
-                  ]}
-                />
-              </>
-            }
-          />
-          <div className="panel-body">
-            {isLoading ? (
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: 12 }}>
-                {[0, 1, 2].map(i => <Skeleton key={i} height={136} style={{ borderRadius: 12 }} />)}
-              </div>
-            ) : missions.length === 0 ? (
-              <EmptyState
-                icon={Satellite}
-                title="No missions yet"
-                action={<Button variant="primary" icon={Plus} onClick={() => navigate('/planner')}>Plan your first mission</Button>}
-              >
-                Create a mission with objectives, start it, then deploy rovers to explore the terrain.
-              </EmptyState>
-            ) : shown.length === 0 ? (
-              <EmptyState icon={Search} title="No missions match">Try a different filter or search term.</EmptyState>
-            ) : (
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: 12 }}>
-                {shown.map(m => <MissionCard key={m.id} mission={m} />)}
-              </div>
-            )}
-          </div>
-        </Panel>
+              ) : missions.length === 0 ? (
+                <EmptyState
+                  icon={Satellite}
+                  title="No missions yet"
+                  action={<Button variant="primary" icon={Plus} onClick={() => navigate('/planner')}>Plan your first mission</Button>}
+                >
+                  Create a mission with objectives, start it, then deploy rovers to explore the terrain.
+                </EmptyState>
+              ) : shown.length === 0 ? (
+                <EmptyState icon={Search} title="No missions match">Try a different filter or search term.</EmptyState>
+              ) : (
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: 12 }}>
+                  {shown.map(m => <MissionCard key={m.id} mission={m} metrics={metricsById[m.id]} />)}
+                </div>
+              )}
+            </div>
+          </Panel>
+          <OperationsMetrics metrics={metrics} onOpen={id => navigate(`/missions/${id}`)} />
+        </div>
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
           <Panel>

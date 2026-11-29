@@ -1,11 +1,23 @@
 import { Link } from 'react-router-dom';
 import { formatDistanceToNowStrict } from 'date-fns';
 import { Bot, Target, ArrowUpRight } from 'lucide-react';
-import type { Mission } from '@/types';
-import { MISSION_STATUS_TONE, tone } from '@/theme/semantic';
+import type { Mission, MissionMetrics } from '@/types';
+import { MISSION_STATUS_TONE, adherenceTone, tone, toneVar, uptimeTone, type Tone } from '@/theme/semantic';
 import { Badge, Meter } from '@/components/ui/primitives';
+import { KPI_HELP } from '@/lib/metrics';
 
-export function MissionCard({ mission }: { mission: Mission }) {
+function MiniKpi({ label, value, t, help }: { label: string; value: string; t: Tone; help: string }) {
+  return (
+    <div className="mini-kpi" title={help}>
+      <span className="eyebrow">{label}</span>
+      <span className="mono" style={{ color: toneVar(t) }}>{value}</span>
+    </div>
+  );
+}
+
+const fmt = (v: number | null, suffix = '%', digits = 0) => (v == null ? '—' : `${v.toFixed(digits)}${suffix}`);
+
+export function MissionCard({ mission, metrics }: { mission: Mission; metrics?: MissionMetrics }) {
   const t = MISSION_STATUS_TONE[mission.status] ?? 'neutral';
   const done = mission.objectives.filter(o => o.completed).length;
 
@@ -30,6 +42,15 @@ export function MissionCard({ mission }: { mission: Mission }) {
         </div>
         <Meter value={mission.progress_pct} tone={t} />
       </div>
+
+      {metrics?.has_activity && (
+        <div className="mini-kpis">
+          <MiniKpi label="Science" value={fmt(metrics.science_return_rate, '/chg', 1)} t="violet" help={KPI_HELP.science} />
+          <MiniKpi label="On plan" value={fmt(metrics.plan_adherence_pct)} t={adherenceTone(metrics.plan_adherence_pct)} help={KPI_HELP.adherence} />
+          <MiniKpi label="Uptime" value={fmt(metrics.uptime_pct)} t={uptimeTone(metrics.uptime_pct)} help={KPI_HELP.uptime} />
+          <MiniKpi label="Coverage" value={fmt(metrics.coverage_pct)} t="info" help={KPI_HELP.coverage} />
+        </div>
+      )}
 
       <div className="mono faint" style={{ display: 'flex', alignItems: 'center', gap: 14, fontSize: 10.5 }}>
         <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}><Bot size={12} /> {mission.rover_ids.length}</span>

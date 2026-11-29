@@ -1,6 +1,6 @@
 import axios from 'axios';
 import type {
-  HazardMap, InstrumentKind, InstrumentReport,
+  HazardMap, InstrumentKind, InstrumentReport, MissionMetrics,
   Mission, Rover, Environment, Plan, Anomaly, TelemetryEvent,
   AutonomyLevel, AegisProposal, CommStatus, UplinkCommand, UplinkResult, Sample, SampleSummary,
 } from '@/types';
@@ -128,6 +128,13 @@ export const samplesApi = {
 export const hazardsApi = {
   get: (missionId: string) => http.get<HazardMap>(`/hazards/mission/${missionId}`).then(r => r.data),
   clear: (missionId: string) => http.delete<{ mission_id: string; removed: number }>(`/hazards/mission/${missionId}`).then(r => r.data),
+};
+
+// ─── Operations Metrics ──────────────────────────────────────────────────────
+
+export const metricsApi = {
+  all: () => http.get<MissionMetrics[]>('/metrics/missions').then(r => r.data),
+  mission: (missionId: string) => http.get<MissionMetrics>(`/metrics/missions/${missionId}`).then(r => r.data),
 };
 
 // ─── Explainability ──────────────────────────────────────────────────────────

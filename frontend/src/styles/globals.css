@@ -873,3 +873,18 @@ h1, h2, h3, h4 { margin: 0; letter-spacing: -0.01em; }
   background: color-mix(in srgb, var(--tone) 6%, transparent);
 }
 .recommendation > div { flex: 1; }
+
+/* Operations metrics (V5) */
+.mini-kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; padding: 7px 8px; border-radius: var(--radius-sm); background: var(--surface-2); border: 1px solid var(--border); }
+.mini-kpi { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.mini-kpi .eyebrow { font-size: 8.5px; }
+.mini-kpi .mono { font-size: 12px; font-weight: 700; white-space: nowrap; }
+.ops-table td { vertical-align: middle; }
+.ops-table tbody tr { cursor: pointer; }
+.ops-table tbody tr[data-idle="true"] td { color: var(--text-faint); }
+.ops-table th button { all: unset; cursor: pointer; display: inline-flex; align-items: center; gap: 3px; }
+.ops-table th button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
+.ops-bar { display: flex; align-items: center; gap: 6px; min-width: 96px; }
+.ops-bar .meter { flex: 1; }
+.ops-bar .mono { width: 38px; text-align: right; }
+.ops-summary { display: flex; gap: 22px; flex-wrap: wrap; padding: 4px 0 12px; }

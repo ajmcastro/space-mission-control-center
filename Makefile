@@ -121,7 +121,7 @@ test-verbose: ## Run all tests with verbose output
 	cd $(BACKEND) && uv run pytest -v
 
 test-unit: ## Run unit tests only (astar + simulation models + aegis + comm windows + samples + opportunistic)
-	cd $(BACKEND) && uv run pytest tests/test_astar.py tests/test_simulation.py tests/test_aegis.py tests/test_comm_windows.py tests/test_samples.py tests/test_opportunistic.py tests/test_hazards.py tests/test_instruments.py -v
+	cd $(BACKEND) && uv run pytest tests/test_astar.py tests/test_simulation.py tests/test_aegis.py tests/test_comm_windows.py tests/test_samples.py tests/test_opportunistic.py tests/test_hazards.py tests/test_instruments.py tests/test_metrics.py -v
 
 test-api: ## Run API integration tests
 	cd $(BACKEND) && uv run pytest tests/test_mission_api.py -v

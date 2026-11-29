@@ -68,6 +68,8 @@ Examples include:
 
 The rover can remain protected until a suitable recovery or ground-control action occurs.
 
+When ground resolves the anomaly and the rover returns to service, the backend publishes `fps.safe_mode_exited`, or `rover.state_changed` when the rover was stuck or comm-lost. Both are stored as `state_change` telemetry, so the operations metrics can measure how long the rover was down.
+
 ## Configurable FPS Parameters
 
 Representative environment variables include:

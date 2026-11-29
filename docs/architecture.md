@@ -61,6 +61,7 @@ Enceladus Mission Control Center is a full-stack autonomous mission-control simu
 | Explainability | `/api/v1/explain` | Structured decision context and Claude streaming explanations |
 | Communications | `/api/v1/comm` | Communication-window schedule and queued uplinks |
 | Samples | `/api/v1/samples` | Sample registry and summary, uplink-gated onboard analysis, archiving |
+| Metrics | `/api/v1/metrics` | Read-only operations KPIs per mission (science return, plan adherence, uptime, coverage) aggregated from telemetry, anomalies, plans, samples and the environment |
 | Hazards | `/api/v1/hazards` | Shared per-mission hazard map built from anomaly events; penalties used by every planner |
 
 ## Backend Layers

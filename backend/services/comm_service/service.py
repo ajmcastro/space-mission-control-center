@@ -25,7 +25,7 @@ from .schemas import CommStatusResponse, UplinkResult
 
 log = structlog.get_logger(__name__)
 
-ResolveAnomalyFn = Callable[[AsyncSession, str, str], Awaitable[Anomaly | None]]
+ResolveAnomalyFn = Callable[..., Awaitable[Anomaly | None]]
 
 
 class CommWindowService:
@@ -136,7 +136,8 @@ class CommWindowService:
         if kind == UplinkKind.RESOLVE_ANOMALY:
             assert self._resolve_anomaly_fn is not None
             anomaly = await self._resolve_anomaly_fn(
-                session, payload["anomaly_id"], payload.get("resolution", AnomalyResolution.IGNORED.value)
+                session, payload["anomaly_id"], payload.get("resolution", AnomalyResolution.IGNORED.value),
+                bus=self._bus,
             )
             await session.commit()
             return anomaly.model_dump(mode="json") if anomaly else None

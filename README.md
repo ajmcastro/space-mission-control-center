@@ -31,6 +31,7 @@ It is designed as an educational and portfolio project exploring how software ar
 - 🔀 **Opportunistic science** — rovers detour on their own, within a per-rover deviation budget, to grab a nearby sample or survey a feature, and every deviation is logged and explainable
 - 🚧 **Shared hazard maps** — terrain that stuck or damaged one rover is avoided by every planner, and rovers already driving reroute around it
 - 🔧 **Instrument health** — each rover's camera, drill and spectrometer wear with use and anomalies, raise sensor faults when degraded, go offline when worn out, and are recalibrated by uplinked ground commands with rule-based and Claude maintenance advice
+- 📈 **Operations metrics** — science return per battery charge, plan adherence, rover uptime and terrain coverage for every mission, on the Dashboard
 - 🧪 **Sample chain of custody** — every sample registered at collection, analysed onboard via uplink-gated commands, archived by the science team, with a Claude science brief
 - 🌋 Dynamic terrain with geysers, ice fractures, frost cycles, and fog of war
 - 📡 Communication windows with delayed command uplink
@@ -57,10 +58,20 @@ The interface is designed as an operations console: realistic and data-dense, wi
 
 ### Dashboard
 
-Fleet-wide KPIs, a filterable mission list, a fleet power summary and the live anomaly feed.
+Fleet-wide KPIs, a filterable mission list, a fleet power summary and the live anomaly feed. Each mission card shows its operations KPIs: science return, plan adherence, uptime and coverage.
 
 <p align="center">
   <img src="images/01.Dashboard.png" alt="Enceladus Mission Control dashboard" width="950">
+</p>
+
+The **Operations metrics** panel below the missions has two parts:
+- **Fleet summary:** science return, plan adherence, uptime, coverage, samples and onboard deviations, each weighted across the fleet.
+- **Mission table:** sortable, one row per mission. Hovering a cell explains it, for example how many commands were on plan and how long rovers were down.
+
+Selecting a row opens the mission.
+
+<p align="center">
+  <img src="images/24.DashboardOperations.png" alt="Operations metrics on the Dashboard" width="950">
 </p>
 
 ### Mission Planner
@@ -214,6 +225,7 @@ Onboard detours taken while the plan ran are listed above the step table and inc
   <img src="images/light/21.MissionExplainHazards.png" alt="Explain hazard reroutes in light theme" width="470">
   <img src="images/light/22.MissionInstruments.png" alt="Instrument health in light theme" width="470">
   <img src="images/light/23.MissionInstrumentsFaults.png" alt="Instrument faults in light theme" width="470">
+  <img src="images/light/24.DashboardOperations.png" alt="Operations metrics in light theme" width="470">
 </p>
 
 Light-theme versions of every screen are in [`images/light/`](images/light/).
@@ -437,6 +449,23 @@ Each rover carries a camera, a drill and a spectrometer, each with its own healt
 - **Advice and telemetry:** recommendations come from rules and from a Claude maintenance brief. Status changes and recalibrations are `instrument_event` telemetry.
 
 See [Digital Twin](docs/digital-twin.md#instrument-health).
+
+---
+
+### Operations Metrics
+
+Engineering and science efficiency KPIs per mission, computed by `services/metrics_service/` from data the mission already records:
+
+| KPI | Definition |
+|---|---|
+| Science return | Samples collected per full battery charge consumed (battery drops in telemetry; recharges are not counted) |
+| Plan adherence | Share of executed commands that were steps of a ground-approved plan; the rest are onboard deviations (detours, hazard reroutes, FPS replans, recovery moves), counted separately |
+| Uptime | Share of each rover's operating span not spent stuck, comm-lost or in safe mode |
+| Terrain coverage | Share of grid cells a rover has visited at least once (the share charted is reported too) |
+
+Each mission also reports objectives done, samples, anomalies, mean time to resolve them, and a per-rover breakdown.
+
+The APIs are `GET /api/v1/metrics/missions` and `GET /api/v1/metrics/missions/{id}`. When ground brings a rover out of safe mode, stuck or comm-loss, a recovery event is now recorded so downtime has a measured end.
 
 ---
 
@@ -878,6 +907,7 @@ The tests cover areas such as:
 - opportunistic science;
 - shared hazard maps and dynamic replanning;
 - instrument health, sensor faults and maintenance;
+- operations metrics (KPI maths and the metrics API);
 - API behavior.
 
 Linting is available with:
@@ -894,7 +924,7 @@ The backend exposes several types of interfaces.
 
 ### REST
 
-Mission creation, planning, simulation control, rover state, anomalies, communications, and related operations are exposed through versioned FastAPI endpoints. V6 adds `POST /api/v1/simulation/rovers/{rover_id}/target` (send a rover to a ground-selected cell, gated by the uplink window). V5 adds instrument health (`GET /api/v1/simulation/rovers/{rover_id}/instruments`, uplink-gated `POST …/instruments/{kind}/maintain`), the shared hazard map at `GET`/`DELETE /api/v1/hazards/mission/{mission_id}`, `PATCH /api/v1/simulation/rovers/{rover_id}/deviation-budget` (uplink-gated) for opportunistic science, and the sample registry under `/api/v1/samples` — list and summary per mission, `POST /samples/{id}/analyse` (uplink-gated) and `POST /samples/{id}/archive`; see [API Workflows](docs/api-workflows.md).
+Mission creation, planning, simulation control, rover state, anomalies, communications, and related operations are exposed through versioned FastAPI endpoints. V6 adds `POST /api/v1/simulation/rovers/{rover_id}/target` (send a rover to a ground-selected cell, gated by the uplink window). V5 adds operations metrics (`GET /api/v1/metrics/missions` and `/metrics/missions/{mission_id}`), instrument health (`GET /api/v1/simulation/rovers/{rover_id}/instruments`, uplink-gated `POST …/instruments/{kind}/maintain`), the shared hazard map at `GET`/`DELETE /api/v1/hazards/mission/{mission_id}`, `PATCH /api/v1/simulation/rovers/{rover_id}/deviation-budget` (uplink-gated) for opportunistic science, and the sample registry under `/api/v1/samples` — list and summary per mission, `POST /samples/{id}/analyse` (uplink-gated) and `POST /samples/{id}/archive`; see [API Workflows](docs/api-workflows.md).
 
 Run the backend and open:
 

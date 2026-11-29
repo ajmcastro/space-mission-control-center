@@ -383,3 +383,14 @@ class TestInstrumentApi:
         assert report["maintenance_cost"] == settings.instrument_maintenance_cost
         r = await client.post(f"/api/v1/simulation/rovers/{rover['id']}/instruments/camera/maintain")
         assert r.status_code == 200 and r.json()["uplink"]["kind"] == "instrument_maintenance"
+
+
+class TestMetricsApi:
+    async def test_metrics_endpoints(self, client: AsyncClient):
+        r = await client.post("/api/v1/missions/", json={"name": "Metrics API"})
+        mission_id = r.json()["id"]
+        r = await client.get(f"/api/v1/metrics/missions/{mission_id}")
+        assert r.status_code == 200 and r.json()["has_activity"] is False
+        r = await client.get("/api/v1/metrics/missions")
+        assert r.status_code == 200 and any(m["mission_id"] == mission_id for m in r.json())
+        assert (await client.get("/api/v1/metrics/missions/missing")).status_code == 404

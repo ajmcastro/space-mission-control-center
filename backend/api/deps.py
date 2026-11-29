@@ -14,6 +14,7 @@ from services.explainability_service.service import ExplainabilityService
 from services.comm_service.service import CommWindowService
 from services.sample_service.service import SampleService
 from services.hazard_service.service import HazardMapService
+from services.metrics_service.service import MetricsService
 
 
 async def get_session() -> AsyncGenerator[AsyncSession, None]:
@@ -47,3 +48,7 @@ def get_sample_service(request: Request) -> SampleService:
 
 def get_hazard_service(request: Request) -> HazardMapService:
     return request.app.state.hazard_service
+
+
+def get_metrics_service(request: Request) -> MetricsService:
+    return request.app.state.metrics_service
