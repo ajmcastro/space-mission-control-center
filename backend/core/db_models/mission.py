@@ -17,6 +17,8 @@ class MissionRow(Base):
     created_at:     Mapped[datetime]       = mapped_column(DateTime(timezone=True), nullable=False)
     started_at:     Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     completed_at:   Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    branch_of:      Mapped[str | None]     = mapped_column(String, nullable=True, index=True)
+    branch_checkpoint_id: Mapped[str | None] = mapped_column(String, nullable=True)
 
     objectives: Mapped[list["ObjectiveRow"]] = relationship(
         "ObjectiveRow", back_populates="mission",

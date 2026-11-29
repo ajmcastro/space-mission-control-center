@@ -32,6 +32,9 @@ export interface Mission {
   started_at: string | null;
   completed_at: string | null;
   progress_pct: number;
+  /** What-if branches (V5): the mission and checkpoint this one was branched from. */
+  branch_of?: string | null;
+  branch_checkpoint_id?: string | null;
 }
 
 export type RoverState =
@@ -542,4 +545,80 @@ export interface FleetOverview {
   summary: FleetSummary;
   missions: FleetMission[];
   alerts: FleetAlert[];
+}
+
+// ─── Mission Replay & What-If (V5) ───────────────────────────────────────────
+
+export type CheckpointReason = 'plan_started' | 'sol_ended' | 'mission_completed' | 'manual';
+export type BranchStrategy = 'multi_agent' | 'multi_agent_science' | 'astar' | 'rl';
+
+export interface CheckpointSummary {
+  id: string;
+  mission_id: string;
+  reason: CheckpointReason;
+  label: string;
+  created_at: string;
+  summary: {
+    objectives_done: number;
+    objectives_total: number;
+    progress_pct: number;
+    samples: number;
+    hazard_marks: number;
+    rovers: { name: string; x: number; y: number; state: RoverState; battery_pct: number; sol: number }[];
+  };
+}
+
+export interface BranchRequest {
+  name?: string;
+  strategy: BranchStrategy;
+  deviation_budget?: number;
+  max_steps_per_sol?: number;
+  battery_reserve_pct?: number;
+  auto_run?: boolean;
+}
+
+export interface BranchResult {
+  mission: Mission;
+  checkpoint_id: string;
+  strategy: BranchStrategy;
+  plan_ids: string[];
+  started: boolean;
+}
+
+export interface BranchInfo {
+  mission_id: string;
+  name: string;
+  status: MissionStatus;
+  created_at: string;
+  checkpoint_id: string | null;
+  checkpoint_label: string | null;
+  progress_pct: number;
+}
+
+export interface KpiDelta {
+  key: string;
+  label: string;
+  a: number | null;
+  b: number | null;
+  delta: number | null;
+  better: 'a' | 'b' | 'same' | null;
+  unit: string;
+}
+
+export interface CompareSide {
+  mission_id: string;
+  name: string;
+  status: MissionStatus;
+  branch_of: string | null;
+  objectives_done: number;
+  objectives_total: number;
+  metrics: MissionMetrics;
+  map: FleetMission;
+}
+
+export interface CompareResult {
+  a: CompareSide;
+  b: CompareSide;
+  kpis: KpiDelta[];
+  diverged_at: CheckpointSummary | null;
 }

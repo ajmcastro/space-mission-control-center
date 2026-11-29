@@ -97,3 +97,156 @@ class TestAnomalyEngine:
         assert anomaly.type == AnomalyType.WHEEL_STUCK
         engine.apply(rover, anomaly)
         assert rover.state == RoverState.STUCK
+
+
+def test_fps_replan_keeps_sampling_at_sample_objectives():
+    from core.models.command import CommandType
+    from core.models.environment import Grid
+    from core.models.mission import Objective, ObjectiveType
+    from core.models.rover import Rover
+    from services.simulation_service.fault_protection import FaultProtectionEngine
+
+    grid = Grid.create_empty(6, 3)
+    rover = Rover(name="R", mission_id="m", x=0, y=0)
+    objectives = [
+        Objective(type=ObjectiveType.COLLECT_SAMPLE, target_x=3, target_y=0, priority=1),
+        Objective(type=ObjectiveType.REACH_WAYPOINT, target_x=5, target_y=2, priority=2),
+    ]
+    cmds = FaultProtectionEngine()._replan_commands(rover, objectives, grid)
+    kinds = [c.type for c in cmds]
+    assert kinds.count(CommandType.COLLECT_SAMPLE) == 1
+    i = kinds.index(CommandType.COLLECT_SAMPLE)
+    assert (cmds[i].target_x, cmds[i].target_y) == (3, 0)
+    assert (cmds[i - 1].target_x, cmds[i - 1].target_y) == (3, 0)   # collected on arrival, before moving on
+
+
+async def test_concurrent_rovers_keep_each_others_objectives(monkeypatch):
+    """Two plan loops each hold a Mission copy; neither may overwrite the other's completions."""
+    import asyncio
+    from httpx import AsyncClient, ASGITransport
+    from core.config import settings
+    from core.database import AsyncSessionLocal
+    from core.models.environment import TerrainType
+    from core.repositories import EnvironmentRepository
+    from main import app
+
+    for k, v in {"sim_step_delay_seconds": 0.0, "comm_delay_seconds": 0.0, "sol_rest_seconds": 0.0,
+                 "terrain_fracture_prob_per_tick": 0.0, "terrain_geyser_flip_prob": 0.0,
+                 "opportunistic_deviation_budget": 0}.items():
+        monkeypatch.setattr(settings, k, v)
+    async with app.router.lifespan_context(app):
+        monkeypatch.setattr(app.state.simulation_service._executor._anomaly_engine, "check", lambda *a, **k: None)
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            m = (await client.post("/api/v1/missions/", json={
+                "name": "Pair", "grid_width": 12, "grid_height": 6,
+                "objectives": [
+                    {"type": "reach_waypoint", "target_x": 10, "target_y": 0, "priority": 1},
+                    {"type": "reach_waypoint", "target_x": 2, "target_y": 5, "priority": 2},
+                ],
+            })).json()
+            async with AsyncSessionLocal() as session:
+                repo = EnvironmentRepository()
+                env = await repo.get(session, m["environment_id"])
+                for row in env.grid.cells:
+                    for c in row:
+                        c.terrain, c.elevation, c.has_sample = TerrainType.FLAT, 0.0, False
+                await repo.save(session, env)
+                await session.commit()
+            await client.post(f"/api/v1/missions/{m['id']}/start")
+            rovers = [(await client.post("/api/v1/simulation/rovers", json={"mission_id": m["id"], "name": f"P{i}"})).json() for i in range(2)]
+            plans = (await client.post("/api/v1/planning/multi-agent", json={"mission_id": m["id"], "rover_ids": [r["id"] for r in rovers]})).json()
+            for p in plans:
+                await client.post("/api/v1/simulation/run", json={"mission_id": m["id"], "plan_id": p["id"]})
+            for _ in range(200):
+                if not (await client.get(f"/api/v1/simulation/{m['id']}/status")).json()["running"]:
+                    break
+                await asyncio.sleep(0.05)
+            await asyncio.sleep(0.1)
+            mission = (await client.get(f"/api/v1/missions/{m['id']}")).json()
+            assert all(o["completed"] for o in mission["objectives"]) and mission["status"] == "completed"
+            events = (await client.get(f"/api/v1/telemetry/events/{m['id']}", params={"limit": 500})).json()
+            assert sum(1 for e in events if e["payload"].get("event_type") == "mission.completed") == 1
+
+
+def test_fps_replan_with_nothing_left_stops_instead_of_safe_mode():
+    from core.models.anomaly import Anomaly, AnomalySeverity, AnomalyType
+    from core.models.environment import Grid
+    from core.models.mission import Objective, ObjectiveType
+    from core.models.rover import Rover
+    from services.simulation_service.fault_protection import FaultProtectionEngine, FPSAction
+
+    rover = Rover(name="R", mission_id="m", x=2, y=0)
+    done = Objective(type=ObjectiveType.REACH_WAYPOINT, target_x=2, target_y=0, completed=True)
+    anomaly = Anomaly(type=AnomalyType.GEYSER_PROXIMITY, severity=AnomalySeverity.HIGH,
+                      mission_id="m", rover_id=rover.id, x=2, y=0)
+    result = FaultProtectionEngine().handle(rover, anomaly, [done], Grid.create_empty(4, 2))
+    assert result.action == FPSAction.REPLAN and result.new_commands == []
+
+
+async def test_fps_replan_stays_within_the_rovers_assignment(monkeypatch):
+    """A coordinated rover that replans must not drive to objectives assigned to another rover."""
+    import asyncio
+    from httpx import AsyncClient, ASGITransport
+    from core.config import settings
+    from core.database import AsyncSessionLocal
+    from core.models.anomaly import Anomaly, AnomalySeverity, AnomalyType
+    from core.models.environment import TerrainType
+    from core.repositories import EnvironmentRepository
+    from main import app
+
+    for k, v in {"sim_step_delay_seconds": 0.0, "comm_delay_seconds": 0.0, "sol_rest_seconds": 0.0,
+                 "terrain_fracture_prob_per_tick": 0.0, "terrain_geyser_flip_prob": 0.0,
+                 "opportunistic_deviation_budget": 0, "hazard_maps": False}.items():
+        monkeypatch.setattr(settings, k, v)
+    fired: set[str] = set()
+
+    def one_geyser_halt(rover, command, env):
+        # Halt the first rover once, on its first command, so FPS replans it.
+        if rover.name == "P0" and "P0" not in fired:
+            fired.add("P0")
+            return Anomaly(type=AnomalyType.GEYSER_PROXIMITY, severity=AnomalySeverity.HIGH,
+                           mission_id=rover.mission_id, rover_id=rover.id, x=rover.x, y=rover.y,
+                           description="test geyser halt")
+        return None
+
+    async with app.router.lifespan_context(app):
+        monkeypatch.setattr(app.state.simulation_service._executor._anomaly_engine, "check", one_geyser_halt)
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            m = (await client.post("/api/v1/missions/", json={
+                "name": "Scoped", "grid_width": 12, "grid_height": 6,
+                "objectives": [
+                    {"type": "reach_waypoint", "target_x": 10, "target_y": 0, "priority": 1},
+                    {"type": "reach_waypoint", "target_x": 2, "target_y": 5, "priority": 2},
+                ],
+            })).json()
+            async with AsyncSessionLocal() as session:
+                repo = EnvironmentRepository()
+                env = await repo.get(session, m["environment_id"])
+                for row in env.grid.cells:
+                    for c in row:
+                        c.terrain, c.elevation, c.has_sample = TerrainType.FLAT, 0.0, False
+                await repo.save(session, env)
+                await session.commit()
+            await client.post(f"/api/v1/missions/{m['id']}/start")
+            rovers = [(await client.post("/api/v1/simulation/rovers", json={"mission_id": m["id"], "name": f"P{i}"})).json() for i in range(2)]
+            plans = (await client.post("/api/v1/planning/multi-agent", json={"mission_id": m["id"], "rover_ids": [r["id"] for r in rovers]})).json()
+            by_rover = {p["rover_id"]: p for p in plans}
+            p0 = rovers[0]
+            own = by_rover[p0["id"]]["metadata"]["assigned_objectives"]
+            others = [o for o in m["objectives"] if o["id"] not in own]
+            assert own and others   # the coordinator split the work
+            for p in plans:
+                await client.post("/api/v1/simulation/run", json={"mission_id": m["id"], "plan_id": p["id"]})
+            for _ in range(200):
+                if not (await client.get(f"/api/v1/simulation/{m['id']}/status")).json()["running"]:
+                    break
+                await asyncio.sleep(0.05)
+
+            events = (await client.get(f"/api/v1/telemetry/events/{m['id']}", params={"limit": 500})).json()
+            assert any(e["payload"].get("event_type") == "replan.triggered" and e["rover_id"] == p0["id"] for e in events)
+            after = (await client.get(f"/api/v1/simulation/rovers/{p0['id']}")).json()
+            visited = {tuple(c) for c in after["path_history"]} | {(after["x"], after["y"])}
+            for o in others:
+                assert (o["target_x"], o["target_y"]) not in visited
+            mission = (await client.get(f"/api/v1/missions/{m['id']}")).json()
+            assert all(o["completed"] for o in mission["objectives"])

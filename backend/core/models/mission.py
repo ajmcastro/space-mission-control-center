@@ -50,6 +50,9 @@ class Mission(BaseModel):
     started_at: datetime | None = None
     completed_at: datetime | None = None
     metadata: dict = Field(default_factory=dict)
+    # What-if branches (V5): the mission and checkpoint this one was branched from.
+    branch_of: str | None = None
+    branch_checkpoint_id: str | None = None
 
     @computed_field
     @property

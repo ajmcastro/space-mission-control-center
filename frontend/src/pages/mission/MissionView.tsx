@@ -32,6 +32,8 @@ import { SamplesTab } from './tabs/SamplesTab';
 import { InstrumentsTab } from './tabs/InstrumentsTab';
 import { useSamples } from '@/hooks/useSamples';
 import { useClearHazards, useHazardMap } from '@/hooks/useHazards';
+import { useCheckpoints } from '@/hooks/useReplay';
+import { WhatIfPanel } from '@/components/WhatIfPanel';
 
 type TabId = 'map' | '3d' | 'telemetry' | 'charts' | 'timeline' | 'explain' | 'anomalies' | 'samples' | 'instruments';
 const TABS: { id: TabId; label: string; icon: LucideIcon }[] = [
@@ -87,6 +89,9 @@ function MissionWorkspace({ missionId }: { missionId: string }) {
   const { data: samples = [] } = useSamples(missionId);
   const { data: hazardMap } = useHazardMap(missionId);
   const clearHazards = useClearHazards(missionId);
+  const { data: checkpoints = [] } = useCheckpoints(missionId);
+  const [checkpointId, setCheckpointId] = useState<string | null>(null);
+  const [cursorTime, setCursorTime] = useState<string | null>(null);
   const telemetryBuffer = useMissionStore(s => s.telemetryBuffer);
   useTelemetrySocket(missionId);
   useMissionNotifications(mission, rovers, anomalies, roversLoaded && anomaliesLoaded, hazardMap);
@@ -260,8 +265,12 @@ function MissionWorkspace({ missionId }: { missionId: string }) {
               {tab === 'telemetry' && <TelemetryTab events={telemetryEvents} rovers={rovers} roverColors={roverColors} />}
               {tab === 'charts' && <ChartsTab rovers={rovers} events={telemetryEvents} buffer={telemetryBuffer} roverColors={roverColors} />}
               {tab === 'timeline' && (
-                <div style={{ padding: 14 }}>
-                  <TimelinePlayer missionId={missionId} rovers={rovers} environment={env ?? null} targetCells={targetCells} />
+                <div className="timeline-layout">
+                  <TimelinePlayer missionId={missionId} rovers={rovers} environment={env ?? null} targetCells={targetCells}
+                    checkpoints={checkpoints} selectedCheckpointId={checkpointId}
+                    onSelectCheckpoint={setCheckpointId} onCursorTime={setCursorTime} />
+                  <WhatIfPanel missionId={missionId} checkpoints={checkpoints} selectedId={checkpointId}
+                    onSelect={setCheckpointId} cursorTime={cursorTime} />
                 </div>
               )}
               {tab === 'explain' && (

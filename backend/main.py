@@ -23,6 +23,7 @@ from services.sample_service.service import SampleService
 from services.hazard_service.service import HazardMapService
 from services.metrics_service.service import MetricsService
 from services.fleet_service.service import FleetService
+from services.replay_service.service import ReplayService
 
 from services.mission_service.router import router as mission_router
 from services.planning_service.router import router as planning_router
@@ -34,6 +35,7 @@ from services.sample_service.router import router as sample_router
 from services.hazard_service.router import router as hazard_router
 from services.metrics_service.router import router as metrics_router
 from services.fleet_service.router import router as fleet_router
+from services.replay_service.router import router as replay_router
 
 log = structlog.get_logger(__name__)
 
@@ -113,6 +115,9 @@ async def _event_persist_listener(bus: EventBus, inflight: set[asyncio.Task]) ->
         EventType.SOL_STARTED:               TelemetryType.SOL_EVENT,
         EventType.ACTIVITY_DEFERRED:         TelemetryType.SOL_EVENT,
         EventType.ACTIVITY_REFUSED:          TelemetryType.SOL_EVENT,
+        # Mission Replay & What-If (PLAN_EXECUTION_STARTED stays a generic mission event)
+        EventType.CHECKPOINT_SAVED:          TelemetryType.MISSION_EVENT,
+        EventType.MISSION_BRANCHED:          TelemetryType.MISSION_EVENT,
     }
 
     repo = TelemetryRepository()
@@ -197,6 +202,10 @@ async def lifespan(app: FastAPI):
     app.state.hazard_service = HazardMapService(bus, AsyncSessionLocal)
     app.state.metrics_service = MetricsService()
     app.state.fleet_service = FleetService()
+    app.state.replay_service = ReplayService(bus, AsyncSessionLocal)
+    app.state.replay_service.wire(
+        app.state.planning_service, app.state.simulation_service, app.state.metrics_service
+    )
     app.state.planning_service.wire_hazards(app.state.hazard_service)
     app.state.simulation_service.wire_hazards(app.state.hazard_service)
 
@@ -220,6 +229,7 @@ async def lifespan(app: FastAPI):
         _comm_uplink_flusher(app.state.comm_service), name="comm-uplink-flusher"
     )
     app.state.hazard_service.start()
+    app.state.replay_service.start()
 
     log.info("services_ready", bus=bus.__class__.__name__)
     yield
@@ -230,6 +240,7 @@ async def lifespan(app: FastAPI):
     await app.state.sample_service.shutdown()
     await app.state.simulation_service.shutdown()
     await app.state.hazard_service.shutdown()
+    await app.state.replay_service.shutdown()
     background = [ws_task, persist_task, uplink_task]
     for task in background:
         task.cancel()
@@ -268,6 +279,7 @@ app.include_router(sample_router, prefix="/api/v1")
 app.include_router(hazard_router, prefix="/api/v1")
 app.include_router(metrics_router, prefix="/api/v1")
 app.include_router(fleet_router, prefix="/api/v1")
+app.include_router(replay_router, prefix="/api/v1")
 
 
 @app.get("/", tags=["health"])

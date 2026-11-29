@@ -101,10 +101,12 @@ function Crumb() {
   const missionMatch = useMatch('/missions/:id');
   const plannerMatch = useMatch('/planner');
   const fleetMatch = useMatch('/fleet');
+  const compareMatch = useMatch('/compare');
   const { data: mission } = useMission(missionMatch?.params.id ?? '');
   if (missionMatch) return <div className="topbar-crumb">Missions / <b>{mission?.name ?? '…'}</b></div>;
   if (plannerMatch) return <div className="topbar-crumb"><b>Mission planner</b></div>;
   if (fleetMatch) return <div className="topbar-crumb"><b>Fleet view</b></div>;
+  if (compareMatch) return <div className="topbar-crumb">Replay / <b>Compare outcomes</b></div>;
   return <div className="topbar-crumb"><b>Surface operations</b></div>;
 }
 

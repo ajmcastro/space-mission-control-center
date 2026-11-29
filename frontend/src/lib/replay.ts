@@ -1,4 +1,4 @@
-import type { Rover, TelemetryEvent } from '@/types';
+import type { CheckpointReason, Rover, TelemetryEvent } from '@/types';
 
 /** Telemetry events that carry a position, oldest first: the frames of a replay. */
 export function positionalEvents(raw: TelemetryEvent[]): TelemetryEvent[] {
@@ -32,3 +32,8 @@ export function replayRovers(rovers: Rover[], events: TelemetryEvent[], idx: num
     };
   });
 }
+
+/** Short labels for why a checkpoint was saved (What-if analysis, V5). */
+export const CHECKPOINT_REASON_LABEL: Record<CheckpointReason, string> = {
+  plan_started: 'Plan start', sol_ended: 'Sol end', mission_completed: 'Completed', manual: 'Ground',
+};

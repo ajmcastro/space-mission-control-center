@@ -7,6 +7,7 @@ from core.models.rover import Rover, RoverState
 from core.models.anomaly import Anomaly, AnomalyType, AnomalyResolution
 from core.models.command import Command, CommandType
 from core.models.environment import Grid
+from core.models.mission import ObjectiveType
 from core.config import settings
 
 log = structlog.get_logger(__name__)
@@ -172,9 +173,11 @@ class FaultProtectionEngine:
         grid: Grid,
     ) -> list[Command] | None:
         """
-        Run A* from the rover's current position through all incomplete objectives
-        in priority order.  Returns a flat list of MOVE commands, or None if any
-        objective is unreachable.
+        Run A* from the rover's current position through the incomplete objectives it
+        is given (the plan loop passes only the rover's own assignment), in priority
+        order. Returns MOVE commands, plus a COLLECT_SAMPLE at each sample objective (or
+        sample cell) so a replan never drops planned sampling; an empty list when none
+        of them is left to do; None if any objective is unreachable.
         """
         # Lazy import to avoid circular dependency.
         from services.planning_service.astar import astar
@@ -182,9 +185,7 @@ class FaultProtectionEngine:
         commands: list[Command] = []
         cx, cy = rover.x, rover.y
 
-        for obj in sorted(remaining_objectives, key=lambda o: o.priority):
-            if obj.completed:
-                continue
+        for obj in sorted((o for o in remaining_objectives if not o.completed), key=lambda o: o.priority):
             path, _ = astar(grid, (cx, cy), (obj.target_x, obj.target_y))
             if path is None:
                 log.warning(
@@ -204,6 +205,16 @@ class FaultProtectionEngine:
                     target_x=wx,
                     target_y=wy,
                 ))
+            target = grid.get_cell(obj.target_x, obj.target_y)
+            if obj.type == ObjectiveType.COLLECT_SAMPLE or (target and target.has_sample):
+                commands.append(Command(
+                    mission_id=rover.mission_id or "",
+                    rover_id=rover.id,
+                    type=CommandType.COLLECT_SAMPLE,
+                    sequence=len(commands),
+                    target_x=obj.target_x,
+                    target_y=obj.target_y,
+                ))
             cx, cy = obj.target_x, obj.target_y
 
-        return commands if commands else None
+        return commands

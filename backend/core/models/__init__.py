@@ -10,6 +10,7 @@ from .sample import Sample, SampleState, SampleAnalysis, CustodyEntry
 from .hazard import HazardMark, HazardCell
 from .instrument import Instrument, InstrumentKind, InstrumentStatus
 from .resources import ResourceBudget, SolState
+from .checkpoint import Checkpoint, CheckpointReason
 
 __all__ = [
     "Mission", "MissionStatus", "Objective",
@@ -24,4 +25,5 @@ __all__ = [
     "HazardMark", "HazardCell",
     "Instrument", "InstrumentKind", "InstrumentStatus",
     "ResourceBudget", "SolState",
+    "Checkpoint", "CheckpointReason",
 ]

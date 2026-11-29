@@ -5,6 +5,7 @@ import { Dashboard } from '@/pages/Dashboard';
 import { MissionPlanner } from '@/pages/MissionPlanner';
 import { MissionView } from '@/pages/mission/MissionView';
 import { Fleet } from '@/pages/Fleet';
+import { Compare } from '@/pages/Compare';
 
 const queryClient = new QueryClient({
   defaultOptions: { queries: { retry: 1, staleTime: 2000 } },
@@ -18,6 +19,7 @@ export default function App() {
           <Routes>
             <Route path="/" element={<Dashboard />} />
             <Route path="/fleet" element={<Fleet />} />
+            <Route path="/compare" element={<Compare />} />
             <Route path="/planner" element={<MissionPlanner />} />
             <Route path="/missions/:id" element={<MissionView />} />
           </Routes>

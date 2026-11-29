@@ -106,6 +106,8 @@ Each rover can then execute its plan independently and concurrently.
 
 This models a practical multi-agent pattern: centralized task allocation followed by decentralized execution.
 
+The assignment holds during execution too. Each plan records `metadata.assigned_objectives`, and a Fault Protection replan of that rover stays within them (see [Autonomy](autonomy.md#anomaly-behavior)).
+
 ## Science-Value Optimization
 
 The coordinator also supports a science-oriented mode.
@@ -159,6 +161,40 @@ The rover therefore participates in a loop:
 ```text
 Plan → Execute → Observe → Detect change → Replan → Continue
 ```
+
+## Mission Replay and What-If Analysis
+
+`services/replay_service/` lets operators ask "what if the fleet had been planned differently from here?"
+
+**Checkpoints** (`checkpoints` table):
+- **Contents:** a full snapshot of the mission:
+  - the environment (terrain, fog of war, geyser state);
+  - every rover (position, battery, sol, instruments, budgets);
+  - the objectives and their completion;
+  - the sample registry and the shared hazard map marks.
+- **Automatic capture:** the replay service listens on the bus and saves one on `plan.execution_started`, `sol.ended` and `mission.completed`. Snapshots of the same kind for the same mission within 2 s are deduplicated.
+- **Manual capture:** `POST /replay/missions/{id}/checkpoints`, a ground-side record that is not uplink-gated.
+
+**Branching** (`POST /replay/checkpoints/{id}/branch`):
+- **Cloning:** the snapshot becomes a new active mission linked by `branch_of` and `branch_checkpoint_id`, with:
+  - new IDs for the environment, rovers, samples, hazard marks and objectives;
+  - completed objectives kept;
+  - rovers caught mid-activity reset to idle.
+- **Overrides:** optional changes to the deviation budget, steps per sol and battery reserve are applied to every rover.
+- **Strategies:**
+  - `multi_agent` coordinator;
+  - `multi_agent_science` (science ROI);
+  - `astar` or `rl` (each rover plans every remaining objective).
+- **Running:** with `auto_run`, the branch is planned and started at once. A `replay.mission_branched` event is recorded on the source mission.
+
+**Comparing** (`GET /replay/compare?a=…&b=…`):
+- the two missions' operations metrics with deltas, and which side did better for each KPI where that has a meaning;
+- both final maps, with full rover tracks;
+- the checkpoint where the branch diverged.
+
+`GET /replay/missions/{id}/branches` lists a mission's branches.
+
+The simulation is stochastic (anomalies, terrain events), so a branch is one sampled outcome rather than a deterministic replay. Comparing several branches from the same checkpoint gives a feel for the spread.
 
 ## AEGIS and Planning
 

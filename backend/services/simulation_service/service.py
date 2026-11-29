@@ -6,7 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from core.models.rover import Rover, RoverState, AutonomyLevel
 from core.models.command import Command, CommandType, CommandStatus
 from core.models.anomaly import Anomaly, AnomalyResolution
-from core.models.mission import MissionStatus, Objective, ObjectiveType
+from core.models.mission import Mission, MissionStatus, Objective, ObjectiveType
 from core.models.plan import Plan, PlanStep, PlannerType
 from core.events import EventBus, MissionEvent, EventType
 from core.config import settings
@@ -162,6 +162,12 @@ class SimulationService:
         self._mission_plans.setdefault(mission_id, [])
         if plan_id not in self._mission_plans[mission_id]:
             self._mission_plans[mission_id].append(plan_id)
+        await self._bus.publish(MissionEvent(
+            type=EventType.PLAN_EXECUTION_STARTED,
+            stream=settings.mission_stream,
+            mission_id=mission_id,
+            payload={"plan_id": plan_id},
+        ))
 
     async def stop_simulation(self, mission_id: str) -> bool:
         """Cancel all running plan tasks for a mission."""
@@ -453,6 +459,7 @@ class SimulationService:
         rover.aegis_objectives_generated += 1
         await self._rovers.save(session, rover)
 
+        await self._refresh_mission(session, mission)
         mission.objectives.append(Objective(
             type=ObjectiveType.REACH_WAYPOINT,
             target_x=target.x,
@@ -476,6 +483,38 @@ class SimulationService:
             },
         ))
         return steps
+
+    @staticmethod
+    def _replan_scope(mission: Mission, scope: set[str] | None) -> list[Objective]:
+        """Objectives an FPS replan may route through: the rover's own assignment, or all of them
+        for an uncoordinated (single-rover) plan."""
+        if scope is None:
+            return mission.objectives
+        return [o for o in mission.objectives if o.id in scope]
+
+    async def _refresh_mission(self, session: AsyncSession, mission: Mission) -> None:
+        """Pull objectives and status from the DB into this loop's mission copy.
+
+        Each rover's plan loop holds its own Mission object; saving a stale copy would
+        overwrite (or, for objectives added by another rover, delete) its siblings' progress.
+        """
+        session.expire_all()
+        fresh = await self._missions.get(session, mission.id)
+        if fresh:
+            mission.objectives = fresh.objectives
+            mission.status = fresh.status
+            mission.completed_at = fresh.completed_at
+
+    async def _mark_reached(self, session: AsyncSession, mission: Mission, rover: Rover) -> None:
+        """Complete every objective at the rover's cell, on the latest copy of the mission."""
+        await self._refresh_mission(session, mission)
+        reached = [o for o in mission.objectives
+                   if not o.completed and (rover.x, rover.y) == (o.target_x, o.target_y)]
+        for obj in reached:
+            obj.complete()
+        if reached:
+            await self._missions.save(session, mission)
+            await session.commit()
 
     async def _resource_gate(
         self, session: AsyncSession, mission_id: str, rover: Rover, env: Environment, step: PlanStep
@@ -654,6 +693,9 @@ class SimulationService:
             return
         self._live[rover.id] = rover
         detours = 0
+        # A coordinated plan covers only the objectives assigned to this rover; FPS replans
+        # must stay within them instead of re-routing through other rovers' work.
+        scope: set[str] | None = set(plan.metadata.get("assigned_objectives") or []) or None
         await self._attach_hazards(session, env, mission_id)
         seen_hazards = -1  # check the route against the hazard map before the first move
 
@@ -730,7 +772,7 @@ class SimulationService:
 
                 # ── Fault Protection System ──────────────────────────────
                 fps_result = self._fps.handle(
-                    rover, anomaly, mission.objectives, env.grid
+                    rover, anomaly, self._replan_scope(mission, scope), env.grid
                 )
 
                 await self._bus.publish(MissionEvent(
@@ -887,7 +929,7 @@ class SimulationService:
                             payload=self._anomaly_payload(path_anomaly, rover),
                         ))
                         fps_result = self._fps.handle(
-                            rover, path_anomaly, mission.objectives, env.grid
+                            rover, path_anomaly, self._replan_scope(mission, scope), env.grid
                         )
                         if fps_result.action == FPSAction.REPLAN and fps_result.new_commands:
                             new_steps = [
@@ -913,11 +955,7 @@ class SimulationService:
                             continue
 
             # Mark objectives completed when rover reaches a target position.
-            for obj in mission.objectives:
-                if not obj.completed and (rover.x, rover.y) == (obj.target_x, obj.target_y):
-                    obj.complete()
-            await self._missions.save(session, mission)
-            await session.commit()
+            await self._mark_reached(session, mission, rover)
 
             # ── Opportunistic science (V5) ───────────────────────────────
             if (
@@ -956,6 +994,8 @@ class SimulationService:
                 session, mission, rover, env, mission_id, env_repo
             )
             if aegis_steps:
+                if scope is not None:
+                    scope.add(mission.objectives[-1].id)   # the objective AEGIS just created for this rover
                 # Run AEGIS steps through the same full execution loop (reuse pending/idx).
                 pending = aegis_steps
                 idx = 0
@@ -983,7 +1023,7 @@ class SimulationService:
                             rover_id=rover.id,
                             payload=self._anomaly_payload(anomaly, rover),
                         ))
-                        fps_result = self._fps.handle(rover, anomaly, mission.objectives, env.grid)
+                        fps_result = self._fps.handle(rover, anomaly, self._replan_scope(mission, scope), env.grid)
                         await self._bus.publish(MissionEvent(
                             type=EventType.FPS_RULE_TRIGGERED,
                             stream=settings.telemetry_stream,
@@ -1061,11 +1101,7 @@ class SimulationService:
                                                            "x": change.x, "y": change.y},
                             ))
 
-                    for obj in mission.objectives:
-                        if not obj.completed and (rover.x, rover.y) == (obj.target_x, obj.target_y):
-                            obj.complete()
-                    await self._missions.save(session, mission)
-                    await session.commit()
+                    await self._mark_reached(session, mission, rover)
 
                     idx += 1
 
@@ -1097,17 +1133,10 @@ class SimulationService:
 
         # Final objective check — guards against objectives whose matching step was
         # skipped by a terrain-replan or whose loop iteration exited early.
-        final_obj_changed = False
-        for obj in mission.objectives:
-            if not obj.completed and (rover.x, rover.y) == (obj.target_x, obj.target_y):
-                obj.complete()
-                final_obj_changed = True
-        if final_obj_changed:
-            await self._missions.save(session, mission)
-            await session.commit()
+        await self._mark_reached(session, mission, rover)
 
-        # Final mission completion check
-        if all(o.completed for o in mission.objectives):
+        # Final mission completion check (another rover may already have completed it).
+        if mission.status != MissionStatus.COMPLETED and all(o.completed for o in mission.objectives):
             mission.complete()
             await self._missions.save(session, mission)
             await session.commit()

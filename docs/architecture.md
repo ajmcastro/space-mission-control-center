@@ -48,6 +48,7 @@ Enceladus Mission Control Center is a full-stack autonomous mission-control simu
 | `CustodyEntry` | One custody-log entry: time, state, actor and note |
 | `HazardMark` | One terrain-caused anomaly on the shared hazard map: cell, anomaly type, severity, rover, penalty |
 | `Instrument` | A science instrument (camera, drill, spectrometer): health, recoverable ceiling, uses, faults, recalibrations; status nominal / degraded / offline |
+| `Checkpoint` | Full mission snapshot (environment, rovers, objectives, samples, hazard marks) with a reason and label; `Mission.branch_of` / `branch_checkpoint_id` link a what-if branch to its source |
 | `ResourceBudget` / `SolState` | Per-rover budget (sample slots, drive steps per sol, battery reserve) and position in the working day (sol, steps this sol, rests, deferrals, refusals) |
 | `HazardCell` | Aggregated hazard at a cell: planning penalty, mark count, anomaly types and reporting rovers |
 
@@ -62,6 +63,7 @@ Enceladus Mission Control Center is a full-stack autonomous mission-control simu
 | Explainability | `/api/v1/explain` | Structured decision context and Claude streaming explanations |
 | Communications | `/api/v1/comm` | Communication-window schedule and queued uplinks |
 | Samples | `/api/v1/samples` | Sample registry and summary, uplink-gated onboard analysis, archiving |
+| Replay | `/api/v1/replay` | Mission checkpoints (captured from bus events or on demand), what-if branches cloned from a checkpoint and re-planned, and side-by-side comparison |
 | Fleet | `/api/v1/fleet` | Read-only snapshot of every active mission: compact terrain maps with live rover positions and trails, a cross-mission resource summary and an alert roll-up |
 | Metrics | `/api/v1/metrics` | Read-only operations KPIs per mission (science return, plan adherence, uptime, coverage) aggregated from telemetry, anomalies, plans, samples and the environment |
 | Hazards | `/api/v1/hazards` | Shared per-mission hazard map built from anomaly events; penalties used by every planner |

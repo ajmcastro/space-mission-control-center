@@ -34,6 +34,7 @@ It is designed as an educational and portfolio project exploring how software ar
 - 📈 **Operations metrics** — science return per battery charge, plan adherence, rover uptime and terrain coverage for every mission, on the Dashboard
 - 🌗 **Resource-aware scheduling** — per-rover budgets (sample cache, drive steps per sol, battery reserve); rovers rest and recharge between sols or refuse activities rather than fail mid-drive, plans forecast their sols, and the Timeline shows sol bands
 - 🌐 **Multi-mission fleet view** — every active mission at once: live mini-maps with rover positions and trails, a fleet-wide resource summary and one roll-up of every open alert, one click from the affected mission
+- 🔁 **Mission replay & what-if analysis** — automatic and manual checkpoints; branch any checkpoint into a linked mission with a different planner or budget, run it, and compare the outcomes side by side
 - 🧪 **Sample chain of custody** — every sample registered at collection, analysed onboard via uplink-gated commands, archived by the science team, with a Claude science brief
 - 🌋 Dynamic terrain with geysers, ice fractures, frost cycles, and fog of war
 - 📡 Communication windows with delayed command uplink
@@ -243,6 +244,8 @@ Onboard detours taken while the plan ran are listed above the step table and inc
   <img src="images/light/25.MissionTimelineSols.png" alt="Sol lanes in light theme" width="470">
   <img src="images/light/26.MissionExplainSols.png" alt="Sol forecast in light theme" width="470">
   <img src="images/light/27.FleetView.png" alt="Fleet view in light theme" width="470">
+  <img src="images/light/28.MissionWhatIf.png" alt="What-if panel in light theme" width="470">
+  <img src="images/light/29.CompareOutcomes.png" alt="Compare outcomes in light theme" width="470">
 </p>
 
 Light-theme versions of every screen are in [`images/light/`](images/light/).
@@ -504,6 +507,32 @@ See [Digital Twin](docs/digital-twin.md#resource-budgets-and-sols).
 
 <p align="center">
   <img src="images/26.MissionExplainSols.png" alt="Plan explanation with the sol forecast" width="950">
+</p>
+
+---
+
+### Mission Replay & What-If Analysis
+
+**Checkpoints:** each checkpoint is a full snapshot of a mission: terrain and fog, rovers (with sols, instruments and budgets), objective progress, the sample registry and the shared hazard map.
+- They are captured automatically when a plan starts executing, at every sol end and when the mission completes.
+- Ground can also save one at any moment.
+- They appear as flags on the Timeline.
+
+**Branches:** branching clones a checkpoint into a new mission linked to the original, then re-plans it.
+- **Strategies:** the fleet coordinator, science-ROI coordination, or independent A* or RL plans for each rover.
+- **Overrides:** optional changes to drive steps per sol, battery reserve and detour budget.
+- **Running:** the branch runs like any other mission, so every tab works on it.
+
+**Comparison:** `/compare` shows the original and a branch side by side, with both final maps and KPI deltas. Green means the branch did better and red means the original did. Anomalies and terrain events are random, so a branch shows one possible outcome.
+
+The APIs live under `/api/v1/replay`. See [Mission Planning](docs/mission-planning.md#mission-replay-and-what-if-analysis).
+
+<p align="center">
+  <img src="images/28.MissionWhatIf.png" alt="Timeline with checkpoints and the what-if panel" width="950">
+</p>
+
+<p align="center">
+  <img src="images/29.CompareOutcomes.png" alt="Comparing a mission with a what-if branch" width="950">
 </p>
 
 ---
@@ -949,6 +978,7 @@ The tests cover areas such as:
 - operations metrics (KPI maths and the metrics API);
 - resource-aware scheduling (sols, rests, deferral and refusal);
 - the multi-mission fleet overview;
+- mission replay checkpoints, what-if branches and comparison;
 - API behavior.
 
 Linting is available with:
@@ -965,7 +995,7 @@ The backend exposes several types of interfaces.
 
 ### REST
 
-Mission creation, planning, simulation control, rover state, anomalies, communications, and related operations are exposed through versioned FastAPI endpoints. V6 adds `POST /api/v1/simulation/rovers/{rover_id}/target` (send a rover to a ground-selected cell, gated by the uplink window). V5 adds the fleet overview (`GET /api/v1/fleet/overview`), resource budgets (uplink-gated `PATCH /api/v1/simulation/rovers/{rover_id}/resource-budget`), operations metrics (`GET /api/v1/metrics/missions` and `/metrics/missions/{mission_id}`), instrument health (`GET /api/v1/simulation/rovers/{rover_id}/instruments`, uplink-gated `POST …/instruments/{kind}/maintain`), the shared hazard map at `GET`/`DELETE /api/v1/hazards/mission/{mission_id}`, `PATCH /api/v1/simulation/rovers/{rover_id}/deviation-budget` (uplink-gated) for opportunistic science, and the sample registry under `/api/v1/samples` — list and summary per mission, `POST /samples/{id}/analyse` (uplink-gated) and `POST /samples/{id}/archive`; see [API Workflows](docs/api-workflows.md).
+Mission creation, planning, simulation control, rover state, anomalies, communications, and related operations are exposed through versioned FastAPI endpoints. V6 adds `POST /api/v1/simulation/rovers/{rover_id}/target` (send a rover to a ground-selected cell, gated by the uplink window). V5 adds mission replay (`/api/v1/replay`: checkpoints, branches, compare), the fleet overview (`GET /api/v1/fleet/overview`), resource budgets (uplink-gated `PATCH /api/v1/simulation/rovers/{rover_id}/resource-budget`), operations metrics (`GET /api/v1/metrics/missions` and `/metrics/missions/{mission_id}`), instrument health (`GET /api/v1/simulation/rovers/{rover_id}/instruments`, uplink-gated `POST …/instruments/{kind}/maintain`), the shared hazard map at `GET`/`DELETE /api/v1/hazards/mission/{mission_id}`, `PATCH /api/v1/simulation/rovers/{rover_id}/deviation-budget` (uplink-gated) for opportunistic science, and the sample registry under `/api/v1/samples` — list and summary per mission, `POST /samples/{id}/analyse` (uplink-gated) and `POST /samples/{id}/archive`; see [API Workflows](docs/api-workflows.md).
 
 Run the backend and open:
 

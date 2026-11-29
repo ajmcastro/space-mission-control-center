@@ -78,6 +78,11 @@ class EventType(str, Enum):
     ACTIVITY_DEFERRED  = "activity.deferred"   # pushed to the next sol to stay within budget
     ACTIVITY_REFUSED   = "activity.refused"    # skipped: it would violate a hard budget
 
+    # Mission Replay & What-If (V5)
+    PLAN_EXECUTION_STARTED = "plan.execution_started"  # a rover began executing a plan
+    CHECKPOINT_SAVED       = "replay.checkpoint_saved"
+    MISSION_BRANCHED       = "replay.mission_branched"  # a what-if branch was created from this mission
+
 
 class MissionEvent(BaseModel):
     id: str = Field(default_factory=lambda: str(uuid4()))

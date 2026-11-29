@@ -1,6 +1,6 @@
 import { Link } from 'react-router-dom';
 import { formatDistanceToNowStrict } from 'date-fns';
-import { Bot, Target, ArrowUpRight } from 'lucide-react';
+import { Bot, Target, ArrowUpRight, GitFork } from 'lucide-react';
 import type { Mission, MissionMetrics } from '@/types';
 import { MISSION_STATUS_TONE, adherenceTone, tone, toneVar, uptimeTone, type Tone } from '@/theme/semantic';
 import { Badge, Meter } from '@/components/ui/primitives';
@@ -32,6 +32,7 @@ export function MissionCard({ mission, metrics }: { mission: Mission; metrics?: 
             {mission.description || 'No description'}
           </div>
         </div>
+        {mission.branch_of && <Badge tone="violet" icon={GitFork}>what-if</Badge>}
         <Badge tone={t}>{mission.status}</Badge>
       </div>
 

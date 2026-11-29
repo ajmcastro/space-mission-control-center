@@ -44,8 +44,14 @@ Recovery state is tracked per rover so repeated failures can escalate rather tha
 | `geyser_proximity` | Active geyser cell | Rover becomes `STUCK` | Replan around hazard or enter safe mode |
 | `low_battery` | Battery below threshold | Critical alert | Safe mode |
 | `path_blocked` | Terrain event blocks planned path | Route invalidated | Replan or safe mode |
-| `sensor_fault` | Reserved for future instrument-health work | — | Rule exists for future use |
+| `sensor_fault` | A degraded instrument in use (see [Instrument Health](digital-twin.md#instrument-health)) | Instrument wears further; analysis may be provisional | Continue |
 | `unknown` | Generic fallback | — | Retry, then safe mode |
+
+An FPS replan runs A* from the rover's position through its incomplete objectives, in priority order. It adds a sample collection at each sample objective, so a replan never silently drops planned sampling.
+
+**Scope:** when the plan came from the multi-agent coordinator, the replan covers only the objectives assigned to that rover (`plan.metadata.assigned_objectives`), plus any objective AEGIS created for it during the run. So a rover recovering from an anomaly never drives to another rover's work. Single-rover plans (A*, RL, ground targets) have no assignment and replan through all incomplete objectives.
+
+**Nothing left:** when none of the rover's objectives is left to do, the replan is empty and the rover simply stops, instead of entering safe mode.
 
 Anomalies have severity levels:
 

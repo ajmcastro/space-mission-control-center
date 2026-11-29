@@ -1,6 +1,6 @@
 import { useState, useEffect, useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Play, Pause, SkipBack, SkipForward, StepBack, StepForward, History, SatelliteDish, GitBranch, Moon } from 'lucide-react';
+import { Play, Pause, SkipBack, SkipForward, StepBack, StepForward, History, SatelliteDish, GitBranch, Moon, Flag } from 'lucide-react';
 import { telemetryApi } from '@/services/api';
 import { useCommStatus } from '@/hooks/useComm';
 import { useHotkeys } from '@/hooks/useHotkeys';
@@ -9,7 +9,7 @@ import { batteryTone, toneVar } from '@/theme/semantic';
 import { Button, Callout, EmptyState, Kbd, Segmented, Skeleton, Stat } from '@/components/ui/primitives';
 import { GridMap } from './GridMap';
 import { positionalEvents, replayRovers } from '@/lib/replay';
-import type { Rover, Environment, TelemetryEvent } from '@/types';
+import type { Rover, Environment, TelemetryEvent, CheckpointSummary } from '@/types';
 
 const BAND_SEGMENTS = 160;
 
@@ -123,11 +123,39 @@ function DetourMarkers({ detours, last, cursor, onJump, roverColors }: {
   );
 }
 
+/** Saved checkpoints as flags on the replay axis; clicking one selects it for a what-if branch. */
+function CheckpointMarkers({ checkpoints, events, selectedId, onSelect }: {
+  checkpoints: CheckpointSummary[]; events: TelemetryEvent[]; selectedId: string | null; onSelect: (id: string) => void;
+}) {
+  if (checkpoints.length === 0 || events.length === 0) return null;
+  const last = Math.max(1, events.length - 1);
+  return (
+    <div className="detour-track checkpoint-track" aria-label="Saved checkpoints">
+      {checkpoints.map(cp => {
+        const i = events.findIndex(e => e.timestamp >= cp.created_at);
+        const step = i === -1 ? last : i;
+        return (
+          <button key={cp.id} className="detour-marker checkpoint-marker" data-active={cp.id === selectedId || undefined}
+            style={{ left: `${(step / last) * 100}%` }} title={`Checkpoint: ${cp.label}`}
+            aria-label={`Select checkpoint ${cp.label}`} onClick={() => onSelect(cp.id)}>
+            <Flag size={10} />
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
 interface Props {
   missionId: string;
   rovers: Rover[];
   environment: Environment | null;
   targetCells?: [number, number][];
+  checkpoints?: CheckpointSummary[];
+  selectedCheckpointId?: string | null;
+  onSelectCheckpoint?: (id: string) => void;
+  /** Reports the timestamp under the replay cursor (for "branch from here"). */
+  onCursorTime?: (timestamp: string | null) => void;
 }
 
 const SPEEDS = [
@@ -138,7 +166,9 @@ const SPEEDS = [
   { label: '10×', ms: 50 },
 ];
 
-export function TimelinePlayer({ missionId, rovers, environment, targetCells = [] }: Props) {
+export function TimelinePlayer({
+  missionId, rovers, environment, targetCells = [], checkpoints = [], selectedCheckpointId = null, onSelectCheckpoint, onCursorTime,
+}: Props) {
   const [stepIdx, setStepIdx] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [speedMs, setSpeedMs] = useState(250);
@@ -178,6 +208,8 @@ export function TimelinePlayer({ missionId, rovers, environment, targetCells = [
   const cIdx = Math.min(stepIdx, last);
   const current = events[cIdx] ?? null;
   const currentRover = rovers.find(r => r.id === current?.rover_id);
+  const currentTs = current?.timestamp ?? null;
+  useEffect(() => { onCursorTime?.(currentTs); }, [currentTs, onCursorTime]);
 
   const step = (d: number) => { setPlaying(false); setStepIdx(i => Math.max(0, Math.min(last, i + d))); };
   useHotkeys({
@@ -260,6 +292,15 @@ export function TimelinePlayer({ missionId, rovers, environment, targetCells = [
         {commStatus && (
           <CommWindowBands events={events} cursor={cIdx}
             slotSeconds={commStatus.slot_seconds} windowDurationSeconds={commStatus.window_duration_seconds} />
+        )}
+        {onSelectCheckpoint && (
+          <CheckpointMarkers checkpoints={checkpoints} events={events} selectedId={selectedCheckpointId}
+            onSelect={id => {
+              onSelectCheckpoint(id);
+              const cp = checkpoints.find(c => c.id === id);
+              const i = cp ? events.findIndex(e => e.timestamp >= cp.created_at) : -1;
+              if (cp) { setPlaying(false); setStepIdx(i === -1 ? last : i); }
+            }} />
         )}
         <SolLanes events={events} solEvents={solEvents} rovers={rovers} roverColors={roverColors} cursor={cIdx} />
         <DetourMarkers detours={detours} last={last} cursor={cIdx} roverColors={roverColors}

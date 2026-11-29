@@ -265,6 +265,24 @@ curl -s -X POST $BASE/simulation/rovers/$ROVER_ID/instruments/spectrometer/maint
 curl -N $BASE/explain/llm/instruments/$ROVER_ID
 ```
 
+## V5 — Mission Replay & What-If
+
+```bash
+# Checkpoints (automatic at plan start, sol end and completion; or save one now)
+curl -s $BASE/replay/missions/$MISSION_ID/checkpoints | python3 -m json.tool
+curl -s -X POST $BASE/replay/missions/$MISSION_ID/checkpoints -H "Content-Type: application/json" -d '{"label": "Before the ridge"}'
+
+# Branch from a checkpoint with a different strategy and budget, and run it
+BRANCH=$(curl -s -X POST $BASE/replay/checkpoints/$CHECKPOINT_ID/branch -H "Content-Type: application/json" \
+  -d '{"strategy": "multi_agent_science", "max_steps_per_sol": 15, "deviation_budget": 0}' \
+  | python3 -c "import json,sys; print(json.load(sys.stdin)['mission']['id'])")
+
+# Branches of a mission, and a side-by-side comparison
+curl -s $BASE/replay/missions/$MISSION_ID/branches | python3 -m json.tool
+curl -s "$BASE/replay/compare?a=$MISSION_ID&b=$BRANCH" \
+  | python3 -c "import json,sys; [print(k['label'], k['a'], '->', k['b'], k['better']) for k in json.load(sys.stdin)['kpis']]"
+```
+
 ## V5 — Multi-Mission Fleet View
 
 ```bash
@@ -335,6 +353,10 @@ curl -s $BASE/comm/$MISSION_ID/queue | python3 -m json.tool
 | `/api/v1/simulation/rovers/{rover_id}/deviation-budget` | Set the opportunistic-science deviation budget (uplink-gated) |
 | `/api/v1/hazards/mission/{mission_id}` | `GET` the shared hazard map; `DELETE` clears it |
 | `/api/v1/simulation/rovers/{rover_id}/resource-budget` | Set drive steps per sol and battery reserve (uplink-gated) |
+| `/api/v1/replay/missions/{mission_id}/checkpoints` | List or save mission checkpoints |
+| `/api/v1/replay/checkpoints/{checkpoint_id}/branch` | Branch a what-if mission from a checkpoint and run it |
+| `/api/v1/replay/missions/{mission_id}/branches` | What-if branches of a mission |
+| `/api/v1/replay/compare` | Compare two missions (`?a=…&b=…`) |
 | `/api/v1/fleet/overview` | Every active mission's map, rovers and alerts, plus a fleet summary |
 | `/api/v1/metrics/missions` | Operations KPIs for every mission (`/{mission_id}` for one, with per-rover breakdown) |
 | `/api/v1/simulation/rovers/{rover_id}/instruments` | Instrument health and maintenance recommendations |

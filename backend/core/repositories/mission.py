@@ -32,6 +32,8 @@ def _mission_to_domain(row: MissionRow) -> Mission:
         created_at=row.created_at,
         started_at=row.started_at,
         completed_at=row.completed_at,
+        branch_of=row.branch_of,
+        branch_checkpoint_id=row.branch_checkpoint_id,
     )
 
 
@@ -47,6 +49,8 @@ def _mission_to_row(mission: Mission) -> MissionRow:
         created_at=mission.created_at,
         started_at=mission.started_at,
         completed_at=mission.completed_at,
+        branch_of=mission.branch_of,
+        branch_checkpoint_id=mission.branch_checkpoint_id,
         objectives=[_obj_to_row(o, mission.id) for o in mission.objectives],
     )
 

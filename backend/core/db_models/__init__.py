@@ -6,6 +6,7 @@ from .anomaly import AnomalyRow
 from .environment import EnvironmentRow
 from .sample import SampleRow
 from .hazard import HazardMarkRow
+from .checkpoint import CheckpointRow
 
 __all__ = [
     "MissionRow", "ObjectiveRow",
@@ -16,4 +17,5 @@ __all__ = [
     "EnvironmentRow",
     "SampleRow",
     "HazardMarkRow",
+    "CheckpointRow",
 ]

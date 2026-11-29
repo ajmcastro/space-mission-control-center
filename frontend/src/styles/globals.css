@@ -935,3 +935,25 @@ h1, h2, h3, h4 { margin: 0; letter-spacing: -0.01em; }
 }
 .fleet-alert:hover { border-color: var(--tone); }
 .fleet-alert:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* Mission replay & what-if (V5) */
+.timeline-layout { padding: 14px; display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 14px; align-items: start; }
+@media (max-width: 1100px) { .timeline-layout { grid-template-columns: 1fr; } }
+.checkpoint-track .checkpoint-marker { --rover: var(--c-violet); }
+.checkpoint-card { display: flex; flex-direction: column; gap: 6px; padding: 10px; border-radius: var(--radius-sm); border: 1px solid color-mix(in srgb, var(--c-violet) 35%, var(--border)); background: color-mix(in srgb, var(--c-violet) 6%, transparent); }
+.checkpoint-rover { display: grid; grid-template-columns: minmax(0, 1fr) auto auto auto 36px; gap: 8px; font-size: 11px; align-items: center; }
+.whatif-budget { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.whatif-budget label { display: flex; flex-direction: column; gap: 3px; }
+.whatif-budget .eyebrow { font-size: 9px; }
+.branch-row { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: var(--radius-sm); border: 1px solid var(--border); background: var(--surface); }
+.branch-banner { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 6px; padding: 5px 10px; border-radius: var(--radius-sm); font-size: 12px; color: var(--text-sec); background: color-mix(in srgb, var(--c-violet) 8%, transparent); border: 1px solid color-mix(in srgb, var(--c-violet) 30%, var(--border)); }
+.branch-banner svg { color: var(--c-violet); }
+.branch-banner a { color: var(--accent); }
+.compare-maps { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.compare-side { display: flex; flex-direction: column; gap: 8px; padding: 10px; border-radius: var(--radius); border: 1px solid var(--border); background: var(--surface); }
+.compare-side .fleet-minimap { max-height: 340px; }
+.compare-side a { color: var(--text); text-decoration: none; }
+.compare-side a:hover { color: var(--accent); }
+.compare-tag { display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 5px; font-family: var(--font-mono); font-weight: 700; font-size: 11px; color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); flex-shrink: 0; }
+.compare-table td:first-child { color: var(--text); }
+.compare-table td, .compare-table th { padding-left: 8px; padding-right: 8px; }

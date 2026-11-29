@@ -1,7 +1,7 @@
 import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { Pencil, Play, Plus, Network, Trash2, Check, X, Sparkles, PanelRight } from 'lucide-react';
-import { useDeleteMission, useUpdateMission } from '@/hooks/useMissions';
+import { Link, useNavigate } from 'react-router-dom';
+import { Pencil, Play, Plus, Network, Trash2, Check, X, Sparkles, PanelRight, GitFork, Scale } from 'lucide-react';
+import { useDeleteMission, useMission, useUpdateMission } from '@/hooks/useMissions';
 import { useUplinkQueue } from '@/hooks/useComm';
 import { MISSION_STATUS_TONE } from '@/theme/semantic';
 import { Badge, Button, Checkbox, Input, Meter, Textarea } from '@/components/ui/primitives';
@@ -30,6 +30,7 @@ export function MissionHeader(p: Props) {
   const updateMission = useUpdateMission();
   const deleteMission = useDeleteMission();
   const { data: queue = [] } = useUplinkQueue(mission.id);
+  const { data: source } = useMission(mission.branch_of ?? '');
   const [editing, setEditing] = useState(false);
   const [name, setName] = useState('');
   const [desc, setDesc] = useState('');
@@ -73,6 +74,15 @@ export function MissionHeader(p: Props) {
                   onClick={() => { setName(mission.name); setDesc(mission.description ?? ''); setEditing(true); }} />
               </div>
               {mission.description && <p className="muted" style={{ margin: '3px 0 0', fontSize: 12.5 }}>{mission.description}</p>}
+              {mission.branch_of && (
+                <div className="branch-banner">
+                  <GitFork size={13} />
+                  <span>What-if branch of <Link to={`/missions/${mission.branch_of}?tab=timeline`}>{source?.name ?? 'the original mission'}</Link></span>
+                  <Link to={`/compare?a=${mission.branch_of}&b=${mission.id}`} className="btn btn-sm btn-secondary" style={{ marginLeft: 4 }}>
+                    <Scale size={13} /> Compare with original
+                  </Link>
+                </div>
+              )}
             </>
           )}
         </div>

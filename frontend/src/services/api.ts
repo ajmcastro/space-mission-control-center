@@ -1,6 +1,7 @@
 import axios from 'axios';
 import type {
   HazardMap, InstrumentKind, InstrumentReport, MissionMetrics, FleetOverview,
+  CheckpointSummary, BranchRequest, BranchResult, BranchInfo, CompareResult,
   Mission, Rover, Environment, Plan, Anomaly, TelemetryEvent,
   AutonomyLevel, AegisProposal, CommStatus, UplinkCommand, UplinkResult, Sample, SampleSummary,
 } from '@/types';
@@ -130,6 +131,21 @@ export const samplesApi = {
 export const hazardsApi = {
   get: (missionId: string) => http.get<HazardMap>(`/hazards/mission/${missionId}`).then(r => r.data),
   clear: (missionId: string) => http.delete<{ mission_id: string; removed: number }>(`/hazards/mission/${missionId}`).then(r => r.data),
+};
+
+// ─── Mission Replay & What-If ────────────────────────────────────────────────
+
+export const replayApi = {
+  checkpoints: (missionId: string) =>
+    http.get<CheckpointSummary[]>(`/replay/missions/${missionId}/checkpoints`).then(r => r.data),
+  saveCheckpoint: (missionId: string, label = '') =>
+    http.post<CheckpointSummary>(`/replay/missions/${missionId}/checkpoints`, { label }).then(r => r.data),
+  branch: (checkpointId: string, req: BranchRequest) =>
+    http.post<BranchResult>(`/replay/checkpoints/${checkpointId}/branch`, req).then(r => r.data),
+  branches: (missionId: string) =>
+    http.get<BranchInfo[]>(`/replay/missions/${missionId}/branches`).then(r => r.data),
+  compare: (a: string, b: string) =>
+    http.get<CompareResult>('/replay/compare', { params: { a, b } }).then(r => r.data),
 };
 
 // ─── Multi-Mission Fleet View ────────────────────────────────────────────────

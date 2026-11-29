@@ -414,3 +414,17 @@ class TestFleetApi:
         data = (await client.get("/api/v1/fleet/overview")).json()
         assert any(m["mission_id"] == r.json()["id"] for m in data["missions"])
         assert {"summary", "missions", "alerts"} <= set(data)
+
+
+class TestReplayApi:
+    async def test_replay_endpoints(self, client: AsyncClient):
+        r = await client.post("/api/v1/missions/", json={"name": "Replay API"})
+        mission_id = r.json()["id"]
+        cp = await client.post(f"/api/v1/replay/missions/{mission_id}/checkpoints", json={"label": "t0"})
+        assert cp.status_code == 201
+        assert (await client.get(f"/api/v1/replay/missions/{mission_id}/checkpoints")).json()[0]["label"] == "t0"
+        branch = await client.post(f"/api/v1/replay/checkpoints/{cp.json()['id']}/branch", json={"auto_run": False})
+        assert branch.status_code == 201 and branch.json()["mission"]["branch_of"] == mission_id
+        assert len((await client.get(f"/api/v1/replay/missions/{mission_id}/branches")).json()) == 1
+        cmp = await client.get("/api/v1/replay/compare", params={"a": mission_id, "b": branch.json()["mission"]["id"]})
+        assert cmp.status_code == 200 and cmp.json()["diverged_at"]["label"] == "t0"

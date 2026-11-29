@@ -6,6 +6,7 @@ from .telemetry import TelemetryRepository
 from .anomaly import AnomalyRepository
 from .sample import SampleRepository
 from .hazard import HazardRepository
+from .checkpoint import CheckpointRepository
 
 __all__ = [
     "MissionRepository",
@@ -16,4 +17,5 @@ __all__ = [
     "AnomalyRepository",
     "SampleRepository",
     "HazardRepository",
+    "CheckpointRepository",
 ]
