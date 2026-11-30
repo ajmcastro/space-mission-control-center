@@ -678,3 +678,48 @@ def test_telemetry_websocket_sends_history():
             history = [ws.receive_json() for _ in range(3)]
         assert {m["type"] for m in history} == {"history"}
         assert [(m["data"]["x"], m["data"]["y"]) for m in history] == [(0, 4), (1, 4), (2, 4)]
+
+
+class TestSharedEnvironment:
+    async def test_concurrent_rovers_keep_each_others_reveals(self, client: AsyncClient, monkeypatch):
+        """Two rovers drive at once; the saved map must hold what both of them revealed.
+        Before V7 stage 1 each loop saved its own copy and the last save won."""
+        from core.config import settings
+        monkeypatch.setattr(settings, "sim_step_delay_seconds", 0.02)
+        monkeypatch.setattr(settings, "fog_of_war", True)
+        monkeypatch.setattr(settings, "aegis_max_auto_objectives", 0)   # stop when the objectives are done
+        monkeypatch.setattr(settings, "sol_rest_seconds", 0.05)
+        m = (await client.post("/api/v1/missions/", json={
+            "name": "Shared environment",
+            "objectives": [
+                {"type": "reach_waypoint", "target_x": 15, "target_y": 2, "priority": 1},
+                {"type": "reach_waypoint", "target_x": 2, "target_y": 15, "priority": 2},
+            ],
+        })).json()
+        mission_id = m["id"]
+        await client.post(f"/api/v1/missions/{mission_id}/start")
+        rover_ids = [
+            (await client.post("/api/v1/simulation/rovers", json={"mission_id": mission_id, "name": n})).json()["id"]
+            for n in ("A", "B")
+        ]
+        plans = (await client.post("/api/v1/planning/multi-agent", json={"mission_id": mission_id, "rover_ids": rover_ids})).json()
+        assert len(plans) == 2
+        for plan in plans:
+            assert (await client.post("/api/v1/simulation/run", json={"mission_id": mission_id, "plan_id": plan["id"]})).status_code == 202
+        for _ in range(400):
+            status = (await client.get(f"/api/v1/simulation/{mission_id}/status")).json()
+            if not status["running"]:
+                break
+            await asyncio.sleep(0.05)
+        assert not status["running"]
+
+        env = (await client.get(f"/api/v1/missions/{mission_id}/environment")).json()
+        assert env["sim_tick"] > 0   # the terrain clock is persisted, not reset on every load
+        revealed = {(c["x"], c["y"]) for row in env["grid"]["cells"] for c in row if c["revealed"]}
+        r = settings.sensor_range
+        for rover in status["rovers"]:
+            assert len(rover["path_history"]) > 1, rover["name"]
+            seen = {(x + dx, y + dy) for x, y in rover["path_history"]
+                    for dx in range(-r, r + 1) for dy in range(-r, r + 1)
+                    if 0 <= x + dx < 20 and 0 <= y + dy < 20}
+            assert seen <= revealed, f"{rover['name']} lost {len(seen - revealed)} revealed cells"

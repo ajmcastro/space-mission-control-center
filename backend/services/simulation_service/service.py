@@ -17,7 +17,8 @@ from core.repositories import (
 from core.models.environment import Environment
 from .executor import CommandExecutor
 from .fault_protection import FaultProtectionEngine, FPSAction
-from .terrain_events import TerrainEventEngine
+from .terrain_events import TerrainChange, TerrainEventEngine
+from .live_env import LiveEnvironments
 from .aegis import select_target, AegisTarget
 from .opportunistic import find_opportunity, Opportunity
 from .hazard_reroute import find_reroute, Reroute
@@ -56,6 +57,7 @@ class SimulationService:
         self._live: dict[str, Rover] = {}
         self._investigated: dict[str, set[tuple[int, int]]] = {}  # mission_id → cells already detoured to
         self._hazards = None  # HazardMapService, wired at startup
+        self._envs = LiveEnvironments()  # one shared Environment per mission while rovers drive
 
     def wire_hazards(self, hazards) -> None:  # type: ignore[no-untyped-def]
         self._hazards = hazards
@@ -89,11 +91,9 @@ class SimulationService:
         """Reveal cells around (cx, cy) and persist + broadcast if any were newly uncovered."""
         if not settings.fog_of_war:
             return
-        env_repo = EnvironmentRepository()
         newly = env.grid.reveal_around(cx, cy, settings.sensor_range)
         if newly:
-            await env_repo.save(session, env)
-            await session.commit()
+            await self._envs.save(session, mission_id, env)
             await self._bus.publish(MissionEvent(
                 type=EventType.CELLS_REVEALED,
                 stream=settings.telemetry_stream,
@@ -112,8 +112,7 @@ class SimulationService:
             await self._missions.save(session, mission)
 
         # Reveal terrain around spawn position.
-        env_repo = EnvironmentRepository()
-        env = await env_repo.get(session, mission.environment_id) if mission else None
+        env = await self._envs.current(session, mission) if mission else None
         if env:
             await self._reveal(session, env, mission_id, rover.id, x, y)
 
@@ -304,8 +303,7 @@ class SimulationService:
 
         rover = await self._rovers.get(session, rover_id)
         mission = await self._missions.get(session, mission_id)
-        env_repo = EnvironmentRepository()
-        env = await env_repo.get(session, mission.environment_id) if mission else None
+        env = await self._envs.current(session, mission) if mission else None
         if not rover or not mission or not env:
             return False
 
@@ -349,7 +347,7 @@ class SimulationService:
             return f"Rover is {rover.state.value.replace('_', ' ')}; wait until it is idle"
         if rover_id in self._held:
             return "Rover is busy with an onboard activity; wait until it is idle"
-        env = await EnvironmentRepository().get(session, mission.environment_id)
+        env = await self._envs.current(session, mission)
         cell = env.grid.get_cell(x, y) if env else None
         if cell is None:
             return "Target is outside the operating area"
@@ -367,7 +365,7 @@ class SimulationService:
             return False
         rover = await self._rovers.get(session, rover_id)
         mission = await self._missions.get(session, mission_id)
-        env = await EnvironmentRepository().get(session, mission.environment_id) if mission else None
+        env = await self._envs.current(session, mission) if mission else None
         if not rover or not mission or not env:
             return False
 
@@ -595,6 +593,27 @@ class SimulationService:
         ))
         log.info("sol_rest", rover=rover.name, sol=ended, reason=reason, recharged=gained)
 
+    async def _terrain_step(
+        self, session: AsyncSession, env: Environment, mission_id: str, rover_id: str
+    ) -> list[TerrainChange]:
+        """Advance the mission's terrain clock if a tick is due, then return the terrain
+        changes this rover has not seen yet (including ones made on other rovers' ticks)."""
+        if self._envs.tick_due(mission_id):
+            changes = self._terrain.tick(env, mission_id, rover_id)
+            if changes:
+                self._envs.record(mission_id, changes)
+                await self._envs.save(session, mission_id, env)
+                for change in changes:
+                    await self._bus.publish(MissionEvent(
+                        type=change.event_type,
+                        stream=settings.telemetry_stream,
+                        mission_id=mission_id,
+                        rover_id=rover_id,
+                        payload=change.payload | {"description": change.description,
+                                                   "x": change.x, "y": change.y},
+                    ))
+        return self._envs.unseen(mission_id, rover_id)
+
     @staticmethod
     def _anomaly_payload(anomaly: Anomaly, rover: Rover) -> dict:
         # x/y/rover_name let the hazard service place the anomaly on the shared map.
@@ -671,6 +690,7 @@ class SimulationService:
             try:
                 await self._drive_plan(session, mission_id, plan_id, plan)
             finally:
+                self._envs.release(mission_id, plan.rover_id)
                 if self._executing.get(plan.rover_id) == plan_id:
                     self._executing.pop(plan.rover_id, None)
                     self._live.pop(plan.rover_id, None)
@@ -682,7 +702,7 @@ class SimulationService:
             return
 
         env_repo = EnvironmentRepository()
-        env = await env_repo.get(session, mission.environment_id)
+        env = await self._envs.acquire(session, mission, plan.rover_id)
         if not env:
             log.warning("execute_plan_no_env", env_id=mission.environment_id)
             return
@@ -888,18 +908,9 @@ class SimulationService:
                 self._fps.reset_streak(rover)
 
             # ── Dynamic terrain tick (V4) ────────────────────────────────
-            terrain_changes = self._terrain.tick(env, mission_id, rover.id)
+            terrain_changes = await self._terrain_step(session, env, mission_id, rover.id)
             if terrain_changes:
-                await env_repo.save(session, env)
                 for change in terrain_changes:
-                    await self._bus.publish(MissionEvent(
-                        type=change.event_type,
-                        stream=settings.telemetry_stream,
-                        mission_id=mission_id,
-                        rover_id=rover.id,
-                        payload=change.payload | {"description": change.description,
-                                                   "x": change.x, "y": change.y},
-                    ))
                     # If an ice fracture or geyser eruption blocks the planned path,
                     # synthesise a PATH_BLOCKED anomaly so the FPS can replan.
                     affected = (change.x, change.y)
@@ -1088,18 +1099,7 @@ class SimulationService:
                     else:
                         self._fps.reset_streak(rover)
 
-                    terrain_changes = self._terrain.tick(env, mission_id, rover.id)
-                    if terrain_changes:
-                        await env_repo.save(session, env)
-                        for change in terrain_changes:
-                            await self._bus.publish(MissionEvent(
-                                type=change.event_type,
-                                stream=settings.telemetry_stream,
-                                mission_id=mission_id,
-                                rover_id=rover.id,
-                                payload=change.payload | {"description": change.description,
-                                                           "x": change.x, "y": change.y},
-                            ))
+                    await self._terrain_step(session, env, mission_id, rover.id)
 
                     await self._mark_reached(session, mission, rover)
 

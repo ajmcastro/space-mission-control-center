@@ -123,6 +123,8 @@ Both the 2D and 3D views progressively reveal terrain as rovers explore.
 
 The simulation contains background terrain behavior.
 
+While rovers drive, they share one live copy of the mission's environment (`services/simulation_service/live_env.py`), so every rover sees the same fog of war and terrain state. Terrain events follow a single mission clock: one tick per `SIM_STEP_DELAY_SECONDS` of driving, however many rovers are active. The clock (`sim_tick`) and the day/night state are saved with the environment and carry over between plans. A terrain change on any rover's tick is checked against every rover's remaining route.
+
 ### Geyser cycles
 
 Geysers can transition between active and dormant states.

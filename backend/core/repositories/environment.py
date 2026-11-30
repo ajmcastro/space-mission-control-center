@@ -14,6 +14,8 @@ def _to_domain(row: EnvironmentRow) -> Environment:
         "pressure_pa": row.pressure_pa,
         "active_geysers": row.active_geysers,
         "hazard_zones": row.hazard_zones,
+        "sim_tick": row.sim_tick or 0,
+        "is_night": bool(row.is_night),
     })
 
 
@@ -26,6 +28,8 @@ def _to_row(env: Environment) -> EnvironmentRow:
         pressure_pa=env.pressure_pa,
         active_geysers=[list(g) for g in env.active_geysers],
         hazard_zones=[list(h) for h in env.hazard_zones],
+        sim_tick=env.sim_tick,
+        is_night=env.is_night,
     )
 
 
@@ -48,6 +52,8 @@ class EnvironmentRepository:
             existing.pressure_pa = env.pressure_pa
             existing.active_geysers = [list(g) for g in env.active_geysers]
             existing.hazard_zones = [list(h) for h in env.hazard_zones]
+            existing.sim_tick = env.sim_tick
+            existing.is_night = env.is_night
         else:
             session.add(_to_row(env))
         await session.flush()

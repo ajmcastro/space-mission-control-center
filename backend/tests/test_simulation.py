@@ -3,6 +3,7 @@ import pytest
 from core.models.rover import Rover, RoverState
 from core.models.environment import Grid, Cell, TerrainType, Environment
 from core.models.command import Command, CommandType
+from core.models.mission import Mission
 from services.simulation_service.anomaly_engine import AnomalyEngine
 from core.models.anomaly import AnomalyType
 from core.config import settings
@@ -281,3 +282,91 @@ class TestObjectiveTerrain:
         changed = [(c.x, c.y) for row_a, row_b in zip(plain.grid.cells, kept.grid.cells)
                    for c, d in zip(row_a, row_b) if c.terrain != d.terrain]
         assert changed == [(3, 3)]
+
+
+class TestLiveEnvironments:
+    """One shared Environment per mission while its rovers drive (V7 stage 1)."""
+
+    @staticmethod
+    async def _saved_mission():
+        from uuid import uuid4
+        from core.database import AsyncSessionLocal, create_tables
+        from core.repositories import EnvironmentRepository
+        await create_tables()
+        from services.mission_service.store import generate_env
+        env = generate_env(f"live-{uuid4()}")
+        mission = Mission(name="live", environment_id=env.id)
+        async with AsyncSessionLocal() as session:
+            await EnvironmentRepository().save(session, env)
+            await session.commit()
+        return mission
+
+    async def test_rovers_share_one_object_until_the_last_releases(self):
+        from core.database import AsyncSessionLocal
+        from services.simulation_service.live_env import LiveEnvironments
+        envs, mission = LiveEnvironments(), await self._saved_mission()
+        async with AsyncSessionLocal() as session:
+            a = await envs.acquire(session, mission, "rover-a")
+            b = await envs.acquire(session, mission, "rover-b")
+        assert a is b is envs.get(mission.id)
+        envs.release(mission.id, "never-acquired")   # ignored: not a user
+        envs.release(mission.id, "rover-a")
+        assert envs.get(mission.id) is b
+        envs.release(mission.id, "rover-b")
+        assert envs.get(mission.id) is None
+
+    async def test_terrain_changes_reach_every_rover_once(self):
+        from core.database import AsyncSessionLocal
+        from core.events import EventType
+        from services.simulation_service.live_env import LiveEnvironments
+        from services.simulation_service.terrain_events import TerrainChange
+        envs, mission = LiveEnvironments(), await self._saved_mission()
+        async with AsyncSessionLocal() as session:
+            await envs.acquire(session, mission, "rover-a")
+            await envs.acquire(session, mission, "rover-b")
+        change = TerrainChange(event_type=EventType.ICE_FRACTURE, x=3, y=4, description="crack")
+        envs.record(mission.id, [change])
+        assert envs.unseen(mission.id, "rover-a") == [change]
+        assert envs.unseen(mission.id, "rover-a") == []
+        assert envs.unseen(mission.id, "rover-b") == [change]
+
+    async def test_one_tick_per_step_duration_however_many_rovers(self, monkeypatch):
+        from core.config import settings
+        from core.database import AsyncSessionLocal
+        from services.simulation_service.live_env import LiveEnvironments
+        envs, mission = LiveEnvironments(), await self._saved_mission()
+        async with AsyncSessionLocal() as session:
+            await envs.acquire(session, mission, "rover-a")
+            await envs.acquire(session, mission, "rover-b")
+        monkeypatch.setattr(settings, "sim_step_delay_seconds", 60.0)
+        assert envs.tick_due(mission.id) is True    # rover A's step ticks the mission clock
+        assert envs.tick_due(mission.id) is False   # rover B's step in the same interval does not
+        monkeypatch.setattr(settings, "sim_step_delay_seconds", 0.0)
+        assert envs.tick_due(mission.id) is True
+
+    async def test_saves_persist_the_shared_object(self):
+        from core.database import AsyncSessionLocal
+        from core.repositories import EnvironmentRepository
+        from services.simulation_service.live_env import LiveEnvironments
+        envs, mission = LiveEnvironments(), await self._saved_mission()
+        async with AsyncSessionLocal() as session:
+            env = await envs.acquire(session, mission, "rover-a")
+            env.grid.reveal_around(10, 10, 1)
+            await envs.save(session, mission.id, env)
+        async with AsyncSessionLocal() as session:
+            saved = await EnvironmentRepository().get(session, mission.environment_id)
+        assert saved.grid.cells[10][10].revealed and saved.grid.cells[11][9].revealed
+
+    async def test_terrain_clock_survives_a_reload(self):
+        from core.database import AsyncSessionLocal
+        from core.repositories import EnvironmentRepository
+        mission = await self._saved_mission()
+        async with AsyncSessionLocal() as session:
+            repo = EnvironmentRepository()
+            env = await repo.get(session, mission.environment_id)
+            env.sim_tick, env.is_night = 37, True
+            await repo.save(session, env)
+            await session.commit()
+        async with AsyncSessionLocal() as session:
+            again = await EnvironmentRepository().get(session, mission.environment_id)
+        assert (again.sim_tick, again.is_night) == (37, True)

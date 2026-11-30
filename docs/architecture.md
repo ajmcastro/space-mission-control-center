@@ -60,7 +60,7 @@ Enceladus Mission Control Center is a full-stack autonomous mission-control simu
 |---|---|---|
 | Mission | `/api/v1/missions` | Mission CRUD, lifecycle, objectives, environment/elevation generation |
 | Planning | `/api/v1/planning` | A*, RL, multi-agent planning, science-value optimization |
-| Simulation | `/api/v1/simulation` | Rover spawn, plan execution, anomalies, FPS, AEGIS, opportunistic science, hazard reroutes, instrument health and recalibration, terrain events |
+| Simulation | `/api/v1/simulation` | Rover spawn, plan execution, anomalies, FPS, AEGIS, opportunistic science, hazard reroutes, instrument health and recalibration, terrain events; owns the live environment that a mission's running rovers share |
 | Telemetry | `/api/v1/telemetry` | Event history, WebSocket streaming, anomaly resolution |
 | Explainability | `/api/v1/explain` | Structured decision context and Claude streaming explanations |
 | Communications | `/api/v1/comm` | Communication-window schedule and queued uplinks |

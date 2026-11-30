@@ -436,14 +436,16 @@ Delivered in stages, each reviewed before the next starts.
   - **Delivered as:** `Rover3D` (rest-phase pose and RTG glow, `StatusLight`s, `Sparks` driven by a `lastFault` prop for sensor faults under 15 s old), `RoverHud` and the replay bar in `TerrainScene` (reusing `SolLanes` / `CheckpointMarkers` from `TimelinePlayer`), `DecisionMarks` and `GhostTracks` in `Overlays.tsx`, mast-cam static and offline card. Live decisions come from `GET /telemetry/events/{id}?types=opportunistic_science,hazard_event` (the newest matching events, returned oldest first). Also fixed: collecting a sample now returns the rover to idle (a plan ending on a sample left it 'sampling' and refusing new commands), and layer chips go icon-only in narrow scenes.
   - **Constraints:** everything goes through `TerrainField` (`heightAt`, `cellToWorld`) and the existing layer toggles, respects the Low / Medium / High quality presets (instanced meshes, no extra shadow casters on Low), uses no GLSL reserved words, and is verified in both themes with re-captured 3D screenshots.
 
-### V7 — Autonomy depth, exploration and simulation fidelity (planned)
+### V7 — Autonomy depth, exploration and simulation fidelity (in progress)
 
 The items that were left out of the earlier versions, plus one bug they depend on. Staged like V6: stop after each stage for testing, and commit and push only when asked. Each stage follows the documentation rule in `CLAUDE.md`, adds unit and API tests, and re-captures screenshots in both themes when the UI changes. Order and rationale are in the V7 Priority Summary below.
 
-- [ ] **Stage 1: shared live environment (bug fix)**
+- [x] **Stage 1: shared live environment (bug fix)**
   - **Problem:** every running plan loop loads its own copy of the mission's `Environment` (`SimulationService._run_plan_loop`), ticks terrain events on it and saves the whole grid. With two or more rovers the last save wins: cells one rover revealed disappear from the saved map (65 of rover A's cells in a two-rover test run), and each loop runs its own geyser and frost cycle, so the rovers see different terrain.
   - **Fix:** one live `Environment` per mission shared by all its running loops (`SimulationService._live_env`, alongside `_live` for rovers), saved under a per-mission `asyncio.Lock` and dropped when the last loop ends. Terrain ticks advance a single mission clock, so geyser and frost cycles no longer speed up with the number of rovers. Ground reads (`GET /missions/{id}/environment`, fleet, metrics) keep reading the saved row.
   - **Tests:** two concurrent rovers leave a saved map that contains both rovers' reveals; one mission tick per step; terrain changes seen by both loops.
+  - **Delivered as:** `services/simulation_service/live_env.py` (`LiveEnvironments`: `acquire` / `release` per rover, `current` for ground reads that prefer the live object, `save`, the `tick_due` mission clock, and a terrain-change log read through per-rover cursors with `unseen`). Both plan loops tick through `SimulationService._terrain_step`; changes from another rover's tick still run each loop's path-blocked check. Rover spawn, AEGIS approval and ground targets read the live environment while rovers drive. Saves take no Python lock: a loop holding an uncommitted SQLite write while waiting for a lock held by a loop that waits on that write deadlocked in testing.
+  - **Also fixed:** `environments.sim_tick` and `environments.is_night` were never persisted (Alembic `c9d4e5f6a7b8`), so every plan restarted the terrain clock at tick 0 in daytime and the saved environment never showed night. The clock now carries over between plans.
 - [ ] **Stage 2: uplink delivery estimates**
   - **Backend:** `UplinkCommand.estimated_delivery_at`, set by `CommWindowService.gate()` from `windows.seconds_until_next_open()` plus the simulated one-way delay, and moved to the next window when a delivery fails and is retried. Returned by `GET /comm/{mission_id}/queue` and in every queued `UplinkResult`.
   - **Frontend:** "delivers in mm:ss" on queued notices (rover cards, Samples, Instruments, 3D target markers) and on the mission-header uplink badge; queued uplinks drawn at their delivery time on the Timeline's window bands.
@@ -483,7 +485,7 @@ The items that were left out of the earlier versions, plus one bug they depend o
 
 ## Features Backlog
 
-Features grounded in real planetary rover operations software (MER, MSL Curiosity, Mars 2020 Perseverance and proposed ocean-world mission concepts). All fourteen are implemented: the six marked ★ in V4, the other eight in V5 (see the Roadmap above). Each entry describes what was built. Ideas from the original proposals that were not built are planned in [V7](#v7--autonomy-depth-exploration-and-simulation-fidelity-planned).
+Features grounded in real planetary rover operations software (MER, MSL Curiosity, Mars 2020 Perseverance and proposed ocean-world mission concepts). All fourteen are implemented: the six marked ★ in V4, the other eight in V5 (see the Roadmap above). Each entry describes what was built. Ideas from the original proposals that were not built are planned in [V7](#v7--autonomy-depth-exploration-and-simulation-fidelity-in-progress).
 
 ---
 
