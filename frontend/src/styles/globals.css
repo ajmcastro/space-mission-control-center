@@ -881,9 +881,9 @@ h1, h2, h3, h4 { margin: 0; letter-spacing: -0.01em; }
 .recommendation > div { flex: 1; }
 
 /* Operations metrics (V5) */
-.mini-kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; padding: 7px 8px; border-radius: var(--radius-sm); background: var(--surface-2); border: 1px solid var(--border); }
+.mini-kpis { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; padding: 7px 8px; border-radius: var(--radius-sm); background: var(--surface-2); border: 1px solid var(--border); }
 .mini-kpi { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.mini-kpi .eyebrow { font-size: 8.5px; }
+.mini-kpi .eyebrow { font-size: 8.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .mini-kpi .mono { font-size: 12px; font-weight: 700; white-space: nowrap; }
 .ops-table td { vertical-align: middle; }
 .ops-table tbody tr { cursor: pointer; }

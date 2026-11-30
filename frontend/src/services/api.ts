@@ -1,6 +1,6 @@
 import axios from 'axios';
 import type {
-  HazardMap, InstrumentKind, InstrumentReport, MissionMetrics, FleetOverview, ContactStatus,
+  HazardMap, InstrumentKind, InstrumentReport, MissionMetrics, FleetOverview, ContactStatus, ExplorationMap,
   CheckpointSummary, BranchRequest, BranchResult, BranchInfo, CompareResult,
   Mission, Rover, Environment, Plan, Anomaly, TelemetryEvent,
   AutonomyLevel, AegisProposal, CommStatus, UplinkCommand, UplinkResult, Sample, SampleSummary,
@@ -164,6 +164,7 @@ export const fleetApi = {
 export const metricsApi = {
   all: () => http.get<MissionMetrics[]>('/metrics/missions').then(r => r.data),
   mission: (missionId: string) => http.get<MissionMetrics>(`/metrics/missions/${missionId}`).then(r => r.data),
+  exploration: (missionId: string) => http.get<ExplorationMap>(`/metrics/missions/${missionId}/exploration`).then(r => r.data),
 };
 
 // ─── Explainability ──────────────────────────────────────────────────────────

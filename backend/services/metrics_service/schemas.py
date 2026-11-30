@@ -51,8 +51,20 @@ class MissionMetrics(BaseModel):
     total_cells: int
     coverage_pct: float | None
     charted_pct: float | None
+    science_coverage_pct: float | None = None   # share of charted science value traversed or sampled (V7)
     # Context
     objectives_pct: float
     anomalies: int
     mttr_seconds: float | None              # mean time to resolve a resolved anomaly
     rovers: list[RoverMetrics]
+
+
+class ExplorationMap(BaseModel):
+    """How far each cell of a mission's grid has been characterised (V7)."""
+    mission_id: str
+    width: int
+    height: int
+    levels: list[str]                   # one string per row, a digit per cell: index into `legend`
+    legend: list[str]                   # uncharted, charted, traversed, sampled, analysed
+    counts: dict[str, int]              # cells per level
+    science_coverage_pct: float | None

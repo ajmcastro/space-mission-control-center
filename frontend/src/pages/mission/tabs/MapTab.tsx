@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react';
-import { Moon, Sun, Thermometer, Gauge, Eye, Sparkles, Type, Construction, Eraser } from 'lucide-react';
+import { Moon, Sun, Thermometer, Gauge, Eye, Sparkles, Type, Construction, Eraser, Compass } from 'lucide-react';
 import { GridMap, type MapPath } from '@/components/GridMap';
 import { Button, Checkbox, Skeleton, Stat } from '@/components/ui/primitives';
-import type { Environment, HazardMap, Rover } from '@/types';
+import type { Environment, ExplorationMap, HazardMap, Rover } from '@/types';
+import { decodeExploration } from '@/theme/terrain';
+import { KPI_HELP } from '@/lib/metrics';
 
 interface Props {
   env: Environment | undefined;
@@ -16,6 +18,9 @@ interface Props {
   hazards: HazardMap | undefined;
   hazardOverlay: boolean;
   setHazardOverlay: (v: boolean) => void;
+  exploration: ExplorationMap | undefined;
+  explorationOverlay: boolean;
+  setExplorationOverlay: (v: boolean) => void;
   onClearHazards: () => void;
   clearingHazards: boolean;
   terrainLabels: boolean;
@@ -49,6 +54,11 @@ export function MapTab(p: Props) {
         <Stat label="Surface temp" value={<span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}><Thermometer size={13} className="muted" />{env.temperature_k.toFixed(0)} K</span>} />
         <Stat label="Pressure" value={<span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}><Gauge size={13} className="muted" />{env.pressure_pa.toExponential(1)} Pa</span>} />
         <Stat label="Charted" value={<span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}><Eye size={13} className="muted" />{Math.round((revealed / total) * 100)}%</span>} />
+        <Stat label="Science coverage" tone={p.exploration?.science_coverage_pct != null ? 'violet' : undefined} value={
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }} title={KPI_HELP.scienceCoverage}>
+            <Compass size={13} className="muted" />{p.exploration?.science_coverage_pct != null ? `${p.exploration.science_coverage_pct.toFixed(0)}%` : '—'}
+          </span>
+        } />
         <Stat label="Known hazards" tone={hazardCells ? 'danger' : undefined} value={
           <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }} title={`${marks} anomal${marks === 1 ? 'y' : 'ies'} recorded on the shared hazard map`}>
             <Construction size={13} className={hazardCells ? undefined : 'muted'} />{hazardCells} cell{hazardCells === 1 ? '' : 's'}
@@ -58,6 +68,7 @@ export function MapTab(p: Props) {
           <Checkbox label={<><Type size={12} /> Terrain labels</>} checked={p.terrainLabels} onChange={p.setTerrainLabels} />
           <Checkbox label={<><Sparkles size={12} /> Science overlay</>} checked={p.scienceOverlay} onChange={p.setScienceOverlay} tone="warn" />
           <Checkbox label={<><Construction size={12} /> Hazard overlay</>} checked={p.hazardOverlay} onChange={p.setHazardOverlay} tone="danger" />
+          <Checkbox label={<><Compass size={12} /> Exploration</>} checked={p.explorationOverlay} onChange={p.setExplorationOverlay} tone="violet" />
           {marks > 0 && (
             <Button size="sm" variant={confirmClear ? 'secondary' : 'ghost'} tone={confirmClear ? 'danger' : undefined} icon={Eraser}
               disabled={p.clearingHazards}
@@ -78,6 +89,8 @@ export function MapTab(p: Props) {
           showScienceOverlay={p.scienceOverlay}
           hazards={p.hazards?.cells}
           showHazardOverlay={p.hazardOverlay}
+          exploration={p.exploration ? decodeExploration(p.exploration.levels) : undefined}
+          showExplorationOverlay={p.explorationOverlay}
           showTerrainLabels={p.terrainLabels}
           maxCellSize={40}
         />

@@ -50,6 +50,7 @@ export function MissionCard({ mission, metrics }: { mission: Mission; metrics?: 
           <MiniKpi label="On plan" value={fmt(metrics.plan_adherence_pct)} t={adherenceTone(metrics.plan_adherence_pct)} help={KPI_HELP.adherence} />
           <MiniKpi label="Uptime" value={fmt(metrics.uptime_pct)} t={uptimeTone(metrics.uptime_pct)} help={KPI_HELP.uptime} />
           <MiniKpi label="Coverage" value={fmt(metrics.coverage_pct)} t="info" help={KPI_HELP.coverage} />
+          <MiniKpi label="Sci cov" value={fmt(metrics.science_coverage_pct)} t="violet" help={KPI_HELP.scienceCoverage} />
         </div>
       )}
 

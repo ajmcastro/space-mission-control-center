@@ -441,6 +441,8 @@ export interface MissionMetrics {
   total_cells: number;
   coverage_pct: number | null;
   charted_pct: number | null;
+  /** Share of the charted science value on cells a rover has traversed or sampled (V7). */
+  science_coverage_pct: number | null;
   objectives_pct: number;
   anomalies: number;
   mttr_seconds: number | null;
@@ -649,4 +651,17 @@ export interface ContactStatus {
   out_of_contact: boolean;
   lost_at: string | null;
   recovery_uplink_id: string | null;
+}
+
+// ─── Exploration map (V7) ────────────────────────────────────────────────────
+
+export interface ExplorationMap {
+  mission_id: string;
+  width: number;
+  height: number;
+  /** One string per row, a digit per cell indexing `legend`. */
+  levels: string[];
+  legend: ('uncharted' | 'charted' | 'traversed' | 'sampled' | 'analysed')[];
+  counts: Record<string, number>;
+  science_coverage_pct: number | null;
 }

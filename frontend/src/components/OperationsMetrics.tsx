@@ -5,7 +5,7 @@ import { Badge, Checkbox, EmptyState, Meter, Panel, PanelHeader, Stat } from '@/
 import { MISSION_STATUS_TONE, adherenceTone, toneVar, uptimeTone, type Tone } from '@/theme/semantic';
 import { KPI_HELP } from '@/lib/metrics';
 
-type SortKey = 'name' | 'science' | 'adherence' | 'uptime' | 'coverage' | 'samples' | 'anomalies';
+type SortKey = 'name' | 'science' | 'adherence' | 'uptime' | 'coverage' | 'sciCoverage' | 'samples' | 'anomalies';
 
 const VALUE: Record<SortKey, (m: MissionMetrics) => number | string | null> = {
   name: m => m.name.toLowerCase(),
@@ -13,6 +13,7 @@ const VALUE: Record<SortKey, (m: MissionMetrics) => number | string | null> = {
   adherence: m => m.plan_adherence_pct,
   uptime: m => m.uptime_pct,
   coverage: m => m.coverage_pct,
+  sciCoverage: m => m.science_coverage_pct,
   samples: m => m.samples,
   anomalies: m => m.anomalies,
 };
@@ -53,6 +54,11 @@ export function OperationsMetrics({ metrics, onOpen }: { metrics: MissionMetrics
       adherence: executed ? (onPlan * 100) / executed : null,
       uptime: roverS ? ((roverS - downS) * 100) / roverS : null,
       coverage: cells ? (visited * 100) / cells : null,
+      // Missions' grids differ in total science value, so the fleet figure is a plain mean.
+      sciCoverage: (() => {
+        const v = active.map(m => m.science_coverage_pct).filter((x): x is number => x != null);
+        return v.length ? v.reduce((s, x) => s + x, 0) / v.length : null;
+      })(),
       samples, devs,
     };
   }, [active]);
@@ -99,6 +105,7 @@ export function OperationsMetrics({ metrics, onOpen }: { metrics: MissionMetrics
               <span title={KPI_HELP.adherence}><Stat label="Plan adherence" tone={adherenceTone(fleet.adherence)} value={fleet.adherence == null ? '—' : `${fleet.adherence.toFixed(0)}%`} /></span>
               <span title={KPI_HELP.uptime}><Stat label="Uptime" tone={uptimeTone(fleet.uptime)} value={fleet.uptime == null ? '—' : `${fleet.uptime.toFixed(1)}%`} /></span>
               <span title={KPI_HELP.coverage}><Stat label="Coverage" tone="info" value={fleet.coverage == null ? '—' : `${fleet.coverage.toFixed(0)}%`} /></span>
+              <span title={`${KPI_HELP.scienceCoverage} (mean across missions)`}><Stat label="Science coverage" tone="violet" value={fleet.sciCoverage == null ? '—' : `${fleet.sciCoverage.toFixed(0)}%`} /></span>
               <Stat label="Samples" value={fleet.samples} />
               <span title="Detours, hazard reroutes, replans and recovery moves made onboard"><Stat label="Onboard deviations" value={fleet.devs} /></span>
             </div>
@@ -111,6 +118,7 @@ export function OperationsMetrics({ metrics, onOpen }: { metrics: MissionMetrics
                     {head('adherence', 'Plan adherence', KPI_HELP.adherence)}
                     {head('uptime', 'Uptime', KPI_HELP.uptime)}
                     {head('coverage', 'Coverage', KPI_HELP.coverage)}
+                    {head('sciCoverage', 'Science cov.', KPI_HELP.scienceCoverage)}
                     {head('samples', 'Samples', undefined, 'right')}
                     {head('anomalies', 'Anomalies', 'Anomalies detected, and the mean time to resolve them', 'right')}
                   </tr>
@@ -135,6 +143,7 @@ export function OperationsMetrics({ metrics, onOpen }: { metrics: MissionMetrics
                       <td title={m.coverage_pct != null ? `${m.cells_visited} of ${m.total_cells} cells visited · ${m.charted_pct ?? 0}% charted` : undefined}>
                         <Bar value={m.coverage_pct} t="info" />
                       </td>
+                      <td><Bar value={m.science_coverage_pct} t="violet" /></td>
                       <td className="mono" style={{ textAlign: 'right' }}>{m.samples}</td>
                       <td className="mono" style={{ textAlign: 'right' }}>
                         {m.anomalies}{m.mttr_seconds != null && <span className="faint"> · {duration(m.mttr_seconds)}</span>}

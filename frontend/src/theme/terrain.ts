@@ -65,3 +65,24 @@ export function hazardOverlayColor(penalty: number): string {
 export function labelOn(terrain: TerrainType): string {
   return terrain === 'ice' || terrain === 'flat' ? 'rgba(8,16,26,0.45)' : 'rgba(255,255,255,0.4)';
 }
+
+// ─── Exploration map (V7) ─────────────────────────────────────────────────────
+// How far each cell has been characterised: 0 uncharted (left to the fog drawing), 1 charted,
+// 2 traversed, 3 sampled, 4 analysed. Drawn over the terrain like the science heatmap, so it is
+// the same in both UI themes; shared by the 2D map and the 3D layer.
+export const EXPLORATION_LEVELS = [
+  { key: 'uncharted', label: 'Uncharted', color: 'rgba(0,0,0,0)' },
+  { key: 'charted', label: 'Charted only', color: 'rgba(15,23,42,0.42)' },
+  { key: 'traversed', label: 'Traversed', color: 'rgba(56,189,248,0.42)' },
+  { key: 'sampled', label: 'Sampled', color: 'rgba(245,158,11,0.62)' },
+  { key: 'analysed', label: 'Analysed', color: 'rgba(167,139,250,0.72)' },
+] as const;
+
+export function explorationColor(level: number): string {
+  return EXPLORATION_LEVELS[level]?.color ?? 'rgba(0,0,0,0)';
+}
+
+/** Decode the API's rows of digits into levels[y][x]. */
+export function decodeExploration(rows: string[]): number[][] {
+  return rows.map(r => Array.from(r, ch => Number(ch)));
+}

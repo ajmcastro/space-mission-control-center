@@ -137,3 +137,68 @@ class TestMetricsApi:
             await asyncio.sleep(0.02)
         exited = [e for e in events if e["payload"].get("event_type") == "fps.safe_mode_exited"]
         assert exited and exited[0]["payload"]["to"] == "idle" and exited[0]["payload"]["by"] == "ground"
+
+
+# ─── Exploration map and science coverage (V7) ────────────────────────────────
+
+def _grid_3x2():
+    from core.models.environment import Cell, Grid
+    cells = [[Cell(x=x, y=y, terrain=TerrainType.FLAT) for x in range(3)] for y in range(2)]
+    return Grid(width=3, height=2, cells=cells)
+
+
+def _sample(x, y, state="collected"):
+    from core.models.sample import Sample, SampleState
+    return Sample(code="ENC-1", mission_id="m", rover_id="r", rover_name="R", x=x, y=y,
+                  terrain=TerrainType.FLAT, state=SampleState(state))
+
+
+class TestExploration:
+    def test_each_cell_gets_its_highest_level(self):
+        from services.metrics_service.exploration import encode_levels, exploration_levels, level_counts
+        grid = _grid_3x2()
+        for c in (grid.cells[0][0], grid.cells[0][1], grid.cells[0][2], grid.cells[1][0]):
+            c.revealed = True
+        traversed = {(0, 0), (1, 0), (2, 0)}
+        samples = [_sample(1, 0), _sample(2, 0, "analysed")]
+        levels = exploration_levels(grid, traversed, samples)
+        assert encode_levels(levels) == ["234", "100"]
+        assert level_counts(levels) == {"uncharted": 2, "charted": 1, "traversed": 1, "sampled": 1, "analysed": 1}
+
+    def test_archived_counts_as_analysed(self):
+        from services.metrics_service.exploration import ANALYSED, exploration_levels
+        levels = exploration_levels(_grid_3x2(), set(), [_sample(2, 1, "archived")])
+        assert levels[1][2] == ANALYSED
+
+    def test_science_coverage_weighs_charted_cells_by_value(self):
+        from services.metrics_service.exploration import exploration_levels, science_coverage_pct
+        grid = _grid_3x2()
+        values = {(0, 0): 6.0, (1, 0): 2.0, (2, 0): 0.0, (0, 1): 2.0, (1, 1): 9.0}   # (1,1) stays uncharted
+        for (x, y), v in values.items():
+            grid.cells[y][x].science_value = v
+            grid.cells[y][x].revealed = (x, y) != (1, 1)
+        levels = exploration_levels(grid, {(0, 0), (2, 0)}, [_sample(1, 0)])
+        # charted value 6 + 2 + 0 + 2 = 10; traversed or sampled: (0,0) 6 + (1,0) 2 + (2,0) 0 = 8
+        assert science_coverage_pct(grid, levels) == 80.0
+
+    def test_science_coverage_is_none_without_charted_value(self):
+        from services.metrics_service.exploration import exploration_levels, science_coverage_pct
+        grid = _grid_3x2()
+        assert science_coverage_pct(grid, exploration_levels(grid, set(), [])) is None
+
+
+async def test_exploration_endpoint_and_kpi(monkeypatch):
+    monkeypatch.setattr(settings, "fog_of_war", True)
+    async with app.router.lifespan_context(app):
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            m = (await client.post("/api/v1/missions/", json={"name": "Exploration"})).json()
+            await client.post("/api/v1/simulation/rovers", json={"mission_id": m["id"], "name": "E"})
+            data = (await client.get(f"/api/v1/metrics/missions/{m['id']}/exploration")).json()
+            assert data["legend"] == ["uncharted", "charted", "traversed", "sampled", "analysed"]
+            assert len(data["levels"]) == data["height"] == 20 and all(len(r) == 20 for r in data["levels"])
+            assert data["levels"][0][0] == "2"                 # the rover stands on (0, 0)
+            assert data["counts"]["charted"] > 0 and data["counts"]["uncharted"] > 0
+            assert sum(data["counts"].values()) == 400
+            metrics = (await client.get(f"/api/v1/metrics/missions/{m['id']}")).json()
+            assert metrics["science_coverage_pct"] == data["science_coverage_pct"]
+            assert (await client.get("/api/v1/metrics/missions/missing/exploration")).status_code == 404

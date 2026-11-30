@@ -117,7 +117,7 @@ SENSOR_RANGE=2
 
 Fogged cells hide terrain details, elevation, and samples, while objectives can remain visible as uncharted targets.
 
-Both the 2D and 3D views progressively reveal terrain as rovers explore.
+Both the 2D and 3D views progressively reveal terrain as rovers explore. The exploration overlay (key `E`) goes one step further and shows, per cell, whether it is only charted or has been traversed, sampled or analysed, with the science-coverage KPI (`GET /api/v1/metrics/missions/{id}/exploration`).
 
 ## Dynamic Terrain Events
 

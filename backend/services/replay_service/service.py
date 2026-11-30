@@ -52,6 +52,7 @@ _KPIS: list[tuple[str, str, str, bool | None]] = [
     ("plan_adherence_pct", "Plan adherence", "%", None),
     ("uptime_pct", "Uptime", "%", True),
     ("coverage_pct", "Coverage", "%", True),
+    ("science_coverage_pct", "Science coverage", "%", True),
     ("battery_consumed", "Battery used", "", False),
     ("executed_steps", "Commands executed", "", None),
     ("anomalies", "Anomalies", "", False),

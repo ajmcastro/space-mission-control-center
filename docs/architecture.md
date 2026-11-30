@@ -67,7 +67,7 @@ Enceladus Mission Control Center is a full-stack autonomous mission-control simu
 | Samples | `/api/v1/samples` | Sample registry and summary, uplink-gated onboard analysis, archiving |
 | Replay | `/api/v1/replay` | Mission checkpoints (captured from bus events or on demand), what-if branches cloned from a checkpoint and re-planned, and side-by-side comparison |
 | Fleet | `/api/v1/fleet` | Read-only snapshot of every active mission: compact terrain maps with live rover positions and trails, a cross-mission resource summary and an alert roll-up |
-| Metrics | `/api/v1/metrics` | Read-only operations KPIs per mission (science return, plan adherence, uptime, coverage) aggregated from telemetry, anomalies, plans, samples and the environment |
+| Metrics | `/api/v1/metrics` | Read-only operations KPIs per mission (science return, plan adherence, uptime, coverage, science coverage) aggregated from telemetry, anomalies, plans, samples and the environment, and the per-cell exploration map |
 | Hazards | `/api/v1/hazards` | Shared per-mission hazard map built from anomaly events; penalties used by every planner |
 
 ## Backend Layers
@@ -185,7 +185,7 @@ All colour comes from CSS custom properties defined per theme in `src/styles/glo
 | `Sky.tsx` | Black sky, stars, procedural Saturn and rings, Sun with shadows, Saturnshine and hemisphere fill, eased day/night transitions |
 | `Geysers.tsx` | GPU particle plumes (one draw call) for active and dormant vents |
 | `FogOfWar.tsx` | Two shader cloud shells over uncharted cells, driven by a per-cell reveal mask texture |
-| `Overlays.tsx` | Science heatmap and shared hazard map drapes (hazard pylons at marked cells), animated route ribbons, wheel-rut ribbons, objective beacons, instanced samples, hover cursor, `DecisionMarks` (detours and hazard reroutes) and `GhostTracks` (a branch's original-mission tracks) |
+| `Overlays.tsx` | Science heatmap and shared hazard map drapes (hazard pylons at marked cells), animated route ribbons, wheel-rut ribbons, objective beacons, instanced samples, hover cursor, `DecisionMarks` (detours and hazard reroutes), `GhostTracks` (a branch's original-mission tracks) and `ExplorationOverlay` (characterisation levels) |
 | `Rover3D.tsx` | Procedural rocker-bogie rover (shared materials, primitives only) and its telemetry-driven animation: driving and steering, terrain pitch/roll, wheel spin, arm deployment while sampling, high-gain antenna tracking Saturn during uplink windows, state beacon, safe-mode ring, night headlight; rest-phase pose with RTG glow, instrument status lights and sensor-fault sparks |
 | `Markers.tsx` | Floating anomaly markers with inspect/resolve labels (drei `Html`), queued ground-target markers |
 | `quality.ts` | Low / Medium / High presets (pixel ratio, shadows and map size, terrain resolution, particle and fog budgets, stars, rover lights); High is the default when the WebGL renderer reports an Apple GPU |

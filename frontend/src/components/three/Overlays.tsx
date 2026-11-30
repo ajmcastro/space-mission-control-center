@@ -4,7 +4,7 @@ import { useFrame } from '@react-three/fiber';
 import { Line } from '@react-three/drei';
 import type { Line2 } from 'three-stdlib';
 import type { Grid, HazardCell, Objective, Rover } from '@/types';
-import { hazardOverlayColor, scienceOverlayColor } from '@/theme/terrain';
+import { explorationColor, hazardOverlayColor, scienceOverlayColor } from '@/theme/terrain';
 import { buildSurface, drapePath, type TerrainField } from './heightfield';
 
 // ─── Science heatmap ──────────────────────────────────────────────────────────
@@ -39,6 +39,45 @@ export function ScienceOverlay({ field, grid }: { field: TerrainField; grid: Gri
     for (let i = 0; i < pos.count; i++) uv.setXY(i, (pos.getX(i) + W / 2) / W, (pos.getZ(i) + H / 2) / H);
     uv.needsUpdate = true;
   }, [geo, W, H]);
+
+  return (
+    <mesh geometry={geo} renderOrder={1} raycast={() => null}>
+      <meshBasicMaterial map={texture} transparent depthWrite={false} polygonOffset polygonOffsetFactor={-2} toneMapped={false} />
+    </mesh>
+  );
+}
+
+// ─── Exploration map (V7) ─────────────────────────────────────────────────────
+
+/** How far each cell has been characterised (charted → traversed → sampled → analysed), draped
+ * over the terrain with hard cell edges so the levels read as a map. */
+export function ExplorationOverlay({ field, grid, levels }: { field: TerrainField; grid: Grid; levels: number[][] }) {
+  const W = grid.width, H = grid.height;
+  const geo = useMemo(() => {
+    const g = buildSurface(field, -W / 2, W / 2, -H / 2, H / 2, 0.055, 3);
+    const pos = g.attributes.position as THREE.BufferAttribute;
+    const uv = g.attributes.uv as THREE.BufferAttribute;
+    for (let i = 0; i < pos.count; i++) uv.setXY(i, (pos.getX(i) + W / 2) / W, (pos.getZ(i) + H / 2) / H);
+    uv.needsUpdate = true;
+    return g;
+  }, [field, W, H]);
+  useEffect(() => () => geo.dispose(), [geo]);
+
+  // `levels` is memoised by the caller per API response, so it only changes when the map does.
+  const texture = useMemo(() => {
+    const data = new Uint8Array(W * H * 4);
+    levels.forEach((row, y) => row.forEach((level, x) => {
+      if (level <= 0) return;
+      const m = explorationColor(level).match(/[\d.]+/g)!.map(Number);
+      data.set([m[0], m[1], m[2], Math.round(Math.min(1, m[3] * 1.2) * 255)], (y * W + x) * 4);
+    }));
+    const t = new THREE.DataTexture(data, W, H, THREE.RGBAFormat);
+    t.magFilter = THREE.NearestFilter;
+    t.colorSpace = THREE.SRGBColorSpace;
+    t.needsUpdate = true;
+    return t;
+  }, [levels, W, H]);
+  useEffect(() => () => texture.dispose(), [texture]);
 
   return (
     <mesh geometry={geo} renderOrder={1} raycast={() => null}>

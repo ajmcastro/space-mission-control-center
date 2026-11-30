@@ -13,7 +13,8 @@ from core.repositories import (
     RoverRepository, SampleRepository, TelemetryRepository,
 )
 from .kpis import Interval, battery_consumed, covered_seconds, downtime_intervals, paired_intervals, pct, rate_per
-from .schemas import Deviations, MissionMetrics, RoverMetrics
+from .exploration import LEVELS, encode_levels, exploration_levels, level_counts, science_coverage_pct
+from .schemas import Deviations, ExplorationMap, MissionMetrics, RoverMetrics
 
 _DISABLING = {AnomalyType.WHEEL_STUCK, AnomalyType.GEYSER_PROXIMITY, AnomalyType.COMM_LOSS}
 _DOWN_STATES = {RoverState.STUCK, RoverState.COMM_LOST, RoverState.SAFE_MODE, RoverState.ERROR}
@@ -41,6 +42,21 @@ class MetricsService:
     async def for_mission(self, session: AsyncSession, mission_id: str) -> MissionMetrics | None:
         mission = await self._missions.get(session, mission_id)
         return await self._compute(session, mission) if mission else None
+
+    async def exploration(self, session: AsyncSession, mission_id: str) -> ExplorationMap | None:
+        mission = await self._missions.get(session, mission_id)
+        env = await self._environments.get(session, mission.environment_id) if mission else None
+        if not mission or not env:
+            return None
+        traversed: set[tuple[int, int]] = set()
+        for rover in await self._rovers.list_for_mission(session, mission_id):
+            traversed |= set(map(tuple, rover.path_history)) | {(rover.x, rover.y)}
+        levels = exploration_levels(env.grid, traversed, await self._samples.list_for_mission(session, mission_id))
+        return ExplorationMap(
+            mission_id=mission_id, width=env.grid.width, height=env.grid.height,
+            levels=encode_levels(levels), legend=list(LEVELS), counts=level_counts(levels),
+            science_coverage_pct=science_coverage_pct(env.grid, levels),
+        )
 
     async def _compute(self, session: AsyncSession, mission: Mission) -> MissionMetrics:
         now = datetime.now(timezone.utc)
@@ -101,6 +117,7 @@ class MetricsService:
             cells_visited=len(visited_all), total_cells=total_cells,
             coverage_pct=pct(len(visited_all), total_cells) if rovers else None,
             charted_pct=pct(charted, total_cells),
+            science_coverage_pct=science_coverage_pct(env.grid, exploration_levels(env.grid, visited_all, samples)) if env and rovers else None,
             objectives_pct=mission.progress_pct,
             anomalies=len(anomalies), mttr_seconds=mttr,
             rovers=per_rover,

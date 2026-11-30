@@ -304,6 +304,10 @@ curl -s $BASE/metrics/missions | python3 -m json.tool
 # One mission with a per-rover breakdown
 curl -s $BASE/metrics/missions/$MISSION_ID \
   | python3 -c "import json,sys; d=json.load(sys.stdin); print({k: d[k] for k in ('science_return_rate','plan_adherence_pct','uptime_pct','coverage_pct')})"
+
+# Exploration map: one digit per cell (0 uncharted, 1 charted, 2 traversed, 3 sampled, 4 analysed)
+curl -s $BASE/metrics/missions/$MISSION_ID/exploration \
+  | python3 -c "import json,sys; d=json.load(sys.stdin); print(d['counts'], d['science_coverage_pct']); print('\n'.join(d['levels']))"
 ```
 
 ## V5 — Resource-Aware Scheduling
@@ -392,6 +396,7 @@ curl -s "$BASE/replay/compare?a=$MISSION_ID&b=$BRANCH" \
 | `/api/v1/samples/{sample_id}/archive` | Archive an analysed sample |
 | `/api/v1/hazards/mission/{mission_id}` | `GET` the shared hazard map; `DELETE` clears it |
 | `/api/v1/metrics/missions` | Operations KPIs for every mission (`/{mission_id}` for one, with per-rover breakdown) |
+| `/api/v1/metrics/missions/{mission_id}/exploration` | Per-cell exploration level and science coverage |
 | `/api/v1/fleet/overview` | Every active mission's map, rovers and alerts, plus a fleet summary |
 | `/api/v1/replay/missions/{mission_id}/checkpoints` | List or save mission checkpoints |
 | `/api/v1/replay/checkpoints/{checkpoint_id}/branch` | Branch a what-if mission from a checkpoint and run it |

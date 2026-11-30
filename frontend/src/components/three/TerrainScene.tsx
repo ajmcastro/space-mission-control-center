@@ -5,10 +5,7 @@ import { OrbitControls } from '@react-three/drei';
 import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib';
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
-import {
-  Route, Sparkles, CloudFog, Flame, Moon, Sun, Mountain, Eye, Scan, RotateCcw, MousePointer2,
-  Car, Camera, Crosshair, History, Play, Pause, X, Send, TriangleAlert, Gauge, Construction, GitFork, Package, CameraOff,
-} from 'lucide-react';
+import { Route, Sparkles, CloudFog, Flame, Moon, Sun, Mountain, Eye, Scan, RotateCcw, MousePointer2, Car, Camera, Crosshair, History, Play, Pause, X, Send, TriangleAlert, Gauge, Construction, GitFork, Package, CameraOff, Compass } from 'lucide-react';
 import type { Anomaly, Environment, InstrumentKind, Objective, Rover, TelemetryEvent } from '@/types';
 import type { MapPath } from '@/components/GridMap';
 import { CellDetails } from '@/components/GridMap';
@@ -30,12 +27,14 @@ import { Sky } from './Sky';
 import { Geysers } from './Geysers';
 import { FogOfWar } from './FogOfWar';
 import {
-  CellCursor, DecisionMarks, GhostTracks, HazardOverlay, Objectives, Routes, Samples, ScienceOverlay, WheelTracks,
+  CellCursor, DecisionMarks, ExplorationOverlay, GhostTracks, HazardOverlay, Objectives, Routes, Samples, ScienceOverlay, WheelTracks,
   type DecisionMark,
 } from './Overlays';
 import { Rover3D, type RoverFault, type RoverHandle } from './Rover3D';
 import { AnomalyMarkers, QueuedTargets } from './Markers';
 import { QUALITY, QualityContext, initialQuality, storeQuality, type QualityLevel } from './quality';
+import { useExploration } from '@/hooks/useMetrics';
+import { decodeExploration } from '@/theme/terrain';
 
 export interface TerrainSceneProps {
   missionId: string;
@@ -51,11 +50,11 @@ export interface TerrainSceneProps {
 }
 
 type CameraMode = 'overview' | 'top' | 'horizon' | 'chase' | 'mast';
-type Layers = { routes: boolean; science: boolean; hazards: boolean; fog: boolean; plumes: boolean; anomalies: boolean; original: boolean };
+type Layers = { routes: boolean; science: boolean; hazards: boolean; exploration: boolean; fog: boolean; plumes: boolean; anomalies: boolean; original: boolean };
 type Registry = Map<string, RoverHandle>;
 
 const LAYER_KEY = 'mc-3d-layers';
-const DEFAULT_LAYERS: Layers = { routes: true, science: false, hazards: true, fog: true, plumes: true, anomalies: true, original: true };
+const DEFAULT_LAYERS: Layers = { routes: true, science: false, hazards: true, exploration: false, fog: true, plumes: true, anomalies: true, original: true };
 const DECISION_TYPES = ['opportunistic_science', 'hazard_event'];
 const LIVE_DECISION_SECONDS = 12;      // how long a live detour / reroute stays drawn
 const REPLAY_DECISION_FRAMES = 14;     // … and for how many frames in the 3D replay
@@ -302,6 +301,8 @@ export function TerrainScene({
 
   const { data: comm } = useCommStatus();
   const { data: hazardMap } = useHazardMap(missionId);
+  const { data: exploration } = useExploration(missionId, layers.exploration);
+  const explorationLevels = useMemo(() => exploration ? decodeExploration(exploration.levels) : null, [exploration]);
   const hazardCells = hazardMap?.cells ?? [];
   const hazardAt = useMemo(() => new Map(hazardCells.map(c => [`${c.x},${c.y}`, c])), [hazardCells]);
   const { data: queue = [] } = useUplinkQueue(missionId);
@@ -408,6 +409,7 @@ export function TerrainScene({
     r: () => toggle('routes'),
     h: () => toggle('science'),
     z: () => toggle('hazards'),
+    e: () => toggle('exploration'),
     f: () => toggle('fog'),
     o: () => goTo('overview'),
     t: () => goTo('top'),
@@ -479,6 +481,7 @@ export function TerrainScene({
           />
           {layers.science && <ScienceOverlay field={field} grid={grid} />}
           {layers.hazards && hazardCells.length > 0 && <HazardOverlay field={field} grid={grid} cells={hazardCells} />}
+          {layers.exploration && explorationLevels && <ExplorationOverlay field={field} grid={grid} levels={explorationLevels} />}
           {layers.fog && <FogOfWar field={field} grid={grid} />}
           {layers.plumes && <Geysers field={field} grid={grid} />}
           <WheelTracks field={field} rovers={shownRovers} />
@@ -513,6 +516,7 @@ export function TerrainScene({
         <button className="chip" aria-pressed={layers.routes} onClick={() => toggle('routes')} title="Planned routes (R)"><Route size={13} /> Routes</button>
         <button className="chip" aria-pressed={layers.science} style={tone('warn')} onClick={() => toggle('science')} title="Science heatmap (H)"><Sparkles size={13} /> Science</button>
         <button className="chip" aria-pressed={layers.hazards} style={tone('orange')} onClick={() => toggle('hazards')} title="Shared hazard map (Z)"><Construction size={13} /> Hazards</button>
+        <button className="chip" aria-pressed={layers.exploration} style={tone('violet')} onClick={() => toggle('exploration')} title="Exploration: charted, traversed, sampled and analysed cells (E)"><Compass size={13} /> Explore</button>
         <button className="chip" aria-pressed={layers.fog} style={tone('info')} onClick={() => toggle('fog')} title="Fog of war (F)"><CloudFog size={13} /> Fog</button>
         <button className="chip" aria-pressed={layers.plumes} style={tone('violet')} onClick={() => toggle('plumes')} title="Geyser plumes"><Flame size={13} /> Plumes</button>
         <button className="chip" aria-pressed={layers.anomalies} style={tone('danger')} onClick={() => toggle('anomalies')} title="Anomaly markers"><TriangleAlert size={13} /> Anomalies</button>

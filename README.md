@@ -55,7 +55,7 @@ The interface is designed as an operations console: realistic and data-dense, wi
 - **Global status bar** — live uplink-window countdown, DSN link health, UTC clock and the command palette are always visible.
 - **Mission workspace** — mission header with actions, a full-height tabbed view (Map, 3D, Telemetry, Charts, Timeline, Explain, Anomalies, Samples, Instruments) and a resizable, collapsible side panel with rover cards, active anomalies and objectives. The active tab is part of the URL (`?tab=3d`), so views can be bookmarked and shared.
 - **Command palette (⌘K)** — jump to any mission, switch tabs, deploy rovers, plan or execute routes, toggle the theme.
-- **Keyboard shortcuts** — press `?` for the full list (`1`–`9` switch tabs, `O` / `T` / `V` / `C` / `M` switch 3D cameras, `X` sends a rover to a clicked cell, `B` replays in 3D, `R` / `H` / `Z` / `F` toggle the 3D routes, heatmap, hazard and fog layers, `Esc` leaves a rover camera, `J` / `K` / `A` / `I` browse, analyse and brief in the Samples tab, `I` asks for a maintenance brief in the Instruments tab, `S` / `Z` toggle the science and hazard overlays on the 2D map, `\` toggles the side panel, `G D` / `G F` / `G P` navigate, `⇧L` toggles the theme, `Space` / `←` `→` drive timeline playback).
+- **Keyboard shortcuts** — press `?` for the full list (`1`–`9` switch tabs, `O` / `T` / `V` / `C` / `M` switch 3D cameras, `X` sends a rover to a clicked cell, `B` replays in 3D, `R` / `H` / `Z` / `E` / `F` toggle the 3D routes, heatmap, hazard, exploration and fog layers, `Esc` leaves a rover camera, `J` / `K` / `A` / `I` browse, analyse and brief in the Samples tab, `I` asks for a maintenance brief in the Instruments tab, `S` / `Z` / `E` toggle the science, hazard and exploration overlays on the 2D map, `\` toggles the side panel, `G D` / `G F` / `G P` navigate, `⇧L` toggles the theme, `Space` / `←` `→` drive timeline playback).
 - **Notifications** — toasts for new anomalies, rovers entering safe mode, opportunistic detours, new hazards and reroutes, instrument status changes, refused activities, completed objectives, mission completion and commands queued behind a closed uplink window.
 
 ### Dashboard
@@ -102,6 +102,13 @@ Hill-shaded terrain, fog of war, live geyser eruptions, per-rover planned routes
 
 <p align="center">
   <img src="images/03.MissionMap.png" alt="Mission map" width="950">
+</p>
+
+The **exploration overlay** (key `E`) shows how far each cell has been characterised: charted only, traversed, sampled, or with a sample analysed onboard. The Map tab reports the mission's **science coverage** beside it: the share of the science value in charted terrain that rovers have reached. The 3D view has the same layer (**Explore**).
+
+<p align="center">
+  <img src="images/37.MissionExplorationMap.png" alt="Exploration overlay on the mission map" width="470">
+  <img src="images/38.Mission3DExploration.png" alt="Exploration layer in the 3D view" width="470">
 </p>
 
 The shared hazard map (key `Z`) tints every cell where an anomaly added planning cost, and outlines the cells where one actually happened. Hovering shows the penalty, the anomaly types and which rovers reported them; the same layer is available in 3D.
@@ -272,6 +279,8 @@ Onboard detours taken while the plan ran are listed above the step table and inc
   <img src="images/light/34.MissionUplinkQueue.png" alt="Queued uplinks in light theme" width="470">
   <img src="images/light/35.MissionFpsSolLimit.png" alt="Anomaly-rate safe mode in light theme" width="470">
   <img src="images/light/36.MissionContactLost.png" alt="Contact watchdog in light theme" width="470">
+  <img src="images/light/37.MissionExplorationMap.png" alt="Exploration overlay in light theme" width="470">
+  <img src="images/light/38.Mission3DExploration.png" alt="3D exploration layer in light theme" width="470">
 </p>
 
 Every screenshot above also exists in the light theme in [`images/light/`](images/light/).
@@ -627,6 +636,7 @@ Engineering and science efficiency KPIs per mission, computed by `services/metri
 | Plan adherence | Share of executed commands that were steps of a ground-approved plan; the rest are onboard deviations (detours, hazard reroutes, FPS replans, recovery moves), counted separately |
 | Uptime | Share of each rover's operating span not spent stuck, comm-lost or in safe mode |
 | Terrain coverage | Share of grid cells a rover has visited at least once (the share revealed by sensors is reported too, as charted) |
+| Science coverage | Share of the science value in charted terrain that sits on cells a rover has traversed or sampled |
 
 Each mission also reports objectives done, samples, anomalies, mean time to resolve them, and a per-rover breakdown.
 
@@ -1060,7 +1070,7 @@ Everything is exposed through versioned FastAPI endpoints under `/api/v1`, group
 | `/comm` | Uplink-window status and queued commands |
 | `/samples` | Sample registry, onboard analysis, archiving |
 | `/hazards` | The shared hazard map |
-| `/metrics` | Operations KPIs |
+| `/metrics` | Operations KPIs and the per-cell exploration map |
 | `/fleet` | The multi-mission overview |
 | `/replay` | Checkpoints, what-if branches and comparisons |
 

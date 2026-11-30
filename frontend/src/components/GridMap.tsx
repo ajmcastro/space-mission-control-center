@@ -1,10 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Flame, Moon, Snowflake, Construction } from 'lucide-react';
 import type { Environment, HazardCell, Rover, TerrainType } from '@/types';
-import {
-  GEYSER_DORMANT_COLOR, TERRAIN_COLOR, TERRAIN_DESCRIPTION, TERRAIN_LABEL,
-  hazardOverlayColor, labelOn, scienceOverlayColor, shade,
-} from '@/theme/terrain';
+import { GEYSER_DORMANT_COLOR, TERRAIN_COLOR, TERRAIN_DESCRIPTION, TERRAIN_LABEL, hazardOverlayColor, labelOn, scienceOverlayColor, shade, EXPLORATION_LEVELS, explorationColor } from '@/theme/terrain';
 import { INSTRUMENT_STATUS_TONE, ROVER_STATE_TONE, batteryTone, humanize, toneVar } from '@/theme/semantic';
 import { useThemeColors } from '@/hooks/useThemeColors';
 import { Badge } from '@/components/ui/primitives';
@@ -30,6 +27,9 @@ interface GridMapProps {
   /** Shared hazard-map cells, drawn when showHazardOverlay is on. */
   hazards?: HazardCell[];
   showHazardOverlay?: boolean;
+  /** Exploration levels[y][x] (0 uncharted … 4 analysed), drawn when showExplorationOverlay is on. */
+  exploration?: number[][];
+  showExplorationOverlay?: boolean;
   showTerrainLabels?: boolean;
   showLegend?: boolean;
   /** Rover colours by rover id (falls back to the theme rover palette by index). */
@@ -52,6 +52,8 @@ export function GridMap({
   showScienceOverlay = false,
   hazards = [],
   showHazardOverlay = false,
+  exploration,
+  showExplorationOverlay = false,
   showTerrainLabels = false,
   showLegend = true,
   roverColors,
@@ -150,6 +152,9 @@ export function GridMap({
                 {frosty && <rect x={px} y={py} width={cell} height={cell} fill="rgba(170,210,255,0.22)" />}
                 {showScienceOverlay && cl.science_value > 0 && (
                   <rect x={px} y={py} width={cell} height={cell} fill={scienceOverlayColor(cl.science_value)} />
+                )}
+                {showExplorationOverlay && (exploration?.[y]?.[x] ?? 0) > 0 && (
+                  <rect x={px} y={py} width={cell} height={cell} fill={explorationColor(exploration![y][x])} />
                 )}
                 {cl.terrain === 'geyser' && cl.geyser_active && (
                   <circle cx={px + cell / 2} cy={py + cell / 2} r={cell * 0.36} fill="none" stroke="#e9d5ff" strokeOpacity={0.55} strokeWidth={1}>
@@ -271,7 +276,7 @@ export function GridMap({
         </div>
       )}
 
-      {showLegend && <MapLegend night={environment.is_night} science={showScienceOverlay} hazards={showHazardOverlay && hazards.length > 0} />}
+      {showLegend && <MapLegend night={environment.is_night} science={showScienceOverlay} hazards={showHazardOverlay && hazards.length > 0} exploration={showExplorationOverlay && !!exploration} />}
     </div>
   );
 }
@@ -339,7 +344,7 @@ export function CellDetails(p: {
   );
 }
 
-export function MapLegend({ night, science, hazards }: { night?: boolean; science?: boolean; hazards?: boolean }) {
+export function MapLegend({ night, science, hazards, exploration }: { night?: boolean; science?: boolean; hazards?: boolean; exploration?: boolean }) {
   return (
     <div className="legend" style={{ marginTop: 10 }}>
       {(Object.keys(TERRAIN_COLOR) as TerrainType[]).map(t => (
@@ -362,6 +367,9 @@ export function MapLegend({ night, science, hazards }: { night?: boolean; scienc
           <Construction size={12} style={{ color: 'var(--c-danger)' }} /> Hazard (shared map)
         </span>
       )}
+      {exploration && EXPLORATION_LEVELS.slice(1).map(l => (
+        <span key={l.key} className="legend-item"><span className="swatch" style={{ background: l.color, boxShadow: 'inset 0 0 0 1px var(--border)' }} />{l.label}</span>
+      ))}
       <span className="legend-item"><Flame size={12} style={{ color: TERRAIN_COLOR.geyser }} /> Rings = active eruption</span>
     </div>
   );

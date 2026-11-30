@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useParams, useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  Map as MapIcon, Box, Radio, LineChart, History, Sparkles, TriangleAlert, Play, Plus, Network, PanelRight, Rocket, FlaskConical, Eraser, Construction, Activity,
+  Map as MapIcon, Box, Radio, LineChart, History, Sparkles, TriangleAlert, Play, Plus, Network, PanelRight, Rocket, FlaskConical, Eraser, Construction, Activity, Compass,
   type LucideIcon,
 } from 'lucide-react';
 import {
@@ -32,6 +32,7 @@ import { SamplesTab } from './tabs/SamplesTab';
 import { InstrumentsTab } from './tabs/InstrumentsTab';
 import { useSamples } from '@/hooks/useSamples';
 import { useClearHazards, useHazardMap } from '@/hooks/useHazards';
+import { useExploration } from '@/hooks/useMetrics';
 import { useCheckpoints } from '@/hooks/useReplay';
 import { WhatIfPanel } from '@/components/WhatIfPanel';
 import { useContact } from '@/hooks/useContact';
@@ -119,6 +120,8 @@ function MissionWorkspace({ missionId }: { missionId: string }) {
   const [sideWidth, setSideWidth] = useStoredState('mc-side-width', SIDE_DEFAULT);
   const [scienceOverlay, setScienceOverlay] = useState(false);
   const [hazardOverlay, setHazardOverlay] = useStoredState('mc-hazard-overlay', true);
+  const [explorationOverlay, setExplorationOverlay] = useStoredState('mc-exploration-overlay', false);
+  const { data: exploration } = useExploration(missionId, tab === 'map' || tab === '3d');
   const [terrainLabels, setTerrainLabels] = useStoredState('mc-terrain-labels', false);
   const [optimizeScience, setOptimizeScience] = useState(false);
   const [selectedRoverId, setSelectedRoverId] = useState<string | null>(null);
@@ -176,6 +179,7 @@ function MissionWorkspace({ missionId }: { missionId: string }) {
     '\\': () => setSideOpen(!sideOpen),
     s: () => setScienceOverlay(v => !v),
     z: () => setHazardOverlay(!hazardOverlay),
+    e: () => setExplorationOverlay(!explorationOverlay),
   });
 
   const registerCommands = useUIStore(s => s.registerCommands);
@@ -189,6 +193,7 @@ function MissionWorkspace({ missionId }: { missionId: string }) {
       { id: 'side', group: 'Mission view', label: sideOpen ? 'Hide side panel' : 'Show side panel', icon: PanelRight, shortcut: ['\\'], run: () => setSideOpen(!sideOpen) },
       { id: 'science', group: 'Mission view', label: 'Toggle science overlay', icon: Sparkles, shortcut: ['S'], run: () => { setTab('map'); setScienceOverlay(v => !v); } },
       { id: 'hazards', group: 'Mission view', label: 'Toggle hazard overlay', icon: Construction, shortcut: ['Z'], run: () => { setTab('map'); setHazardOverlay(!hazardOverlay); } },
+      { id: 'exploration', group: 'Mission view', label: 'Toggle exploration overlay', icon: Compass, shortcut: ['E'], run: () => { setTab('map'); setExplorationOverlay(!explorationOverlay); } },
       { id: 'hazards-clear', group: 'Mission actions', label: 'Clear shared hazard map', icon: Eraser, disabled: !hazardMap?.marks.length, run: handleClearHazards },
       { id: 'start', group: 'Mission actions', label: 'Start mission', icon: Play, disabled: !canStart, run: handleStart },
       { id: 'spawn', group: 'Mission actions', label: `Deploy rover Enc-Rover-${rovers.length + 1}`, icon: Plus, disabled: !canSpawn, run: () => handleSpawn(`Enc-Rover-${rovers.length + 1}`) },
@@ -204,7 +209,7 @@ function MissionWorkspace({ missionId }: { missionId: string }) {
     registerCommands('mission', cmds);
     return () => unregisterCommands('mission');
     // Handlers close over the latest rovers/plans via the deps below.
-  }, [mission, rovers, plansByRover, sideOpen, canStart, canSpawn, optimizeScience, hazardOverlay, hazardMap?.marks.length]);
+  }, [mission, rovers, plansByRover, sideOpen, canStart, canSpawn, optimizeScience, hazardOverlay, explorationOverlay, hazardMap?.marks.length]);
 
   // ── Side panel resize ────────────────────────────────────────────────────
   useEffect(() => {
@@ -260,6 +265,7 @@ function MissionWorkspace({ missionId }: { missionId: string }) {
                 <MapTab env={env} rovers={rovers} paths={paths} allWaypoints={allWaypoints} targetCells={targetCells}
                   roverColors={roverColors} scienceOverlay={scienceOverlay} setScienceOverlay={setScienceOverlay}
                   hazards={hazardMap} hazardOverlay={hazardOverlay} setHazardOverlay={setHazardOverlay}
+                  exploration={exploration} explorationOverlay={explorationOverlay} setExplorationOverlay={setExplorationOverlay}
                   onClearHazards={handleClearHazards} clearingHazards={clearHazards.isPending}
                   terrainLabels={terrainLabels} setTerrainLabels={setTerrainLabels} />
               )}

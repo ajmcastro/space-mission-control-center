@@ -21,6 +21,7 @@ export const SHORTCUTS: { group: string; items: { keys: string[]; label: string 
       { keys: ['\\'], label: 'Show / hide the side panel' },
       { keys: ['S'], label: 'Toggle science overlay (2D map)' },
       { keys: ['Z'], label: 'Toggle shared hazard map (2D map)' },
+      { keys: ['E'], label: 'Toggle exploration overlay (2D map)' },
     ],
   },
   {
@@ -36,6 +37,7 @@ export const SHORTCUTS: { group: string; items: { keys: string[]; label: string 
       { keys: ['R'], label: 'Toggle routes and tracks' },
       { keys: ['H'], label: 'Toggle science heatmap' },
       { keys: ['Z'], label: 'Toggle shared hazard map' },
+      { keys: ['E'], label: 'Toggle exploration layer' },
       { keys: ['F'], label: 'Toggle fog of war' },
       { keys: ['Esc'], label: 'Leave chase / mast camera or cancel targeting' },
     ],

@@ -797,3 +797,11 @@ class TestSolAnomalyLimitApi:
         assert any("steep slope" in p["reason"] for p in by_type["replan.triggered"])
         final = (await client.get(f"/api/v1/missions/{m['id']}")).json()
         assert final["objectives"][0]["completed"] is True
+
+
+class TestExplorationApi:
+    async def test_exploration_map(self, client: AsyncClient):
+        mission_id, _ = await _mission_with_rover(client, "Exploration API")
+        data = (await client.get(f"/api/v1/metrics/missions/{mission_id}/exploration")).json()
+        assert data["mission_id"] == mission_id and data["levels"][0][0] == "2"
+        assert (await client.get("/api/v1/metrics/missions/nope/exploration")).status_code == 404
