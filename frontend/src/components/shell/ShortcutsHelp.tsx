@@ -22,6 +22,7 @@ export const SHORTCUTS: { group: string; items: { keys: string[]; label: string 
       { keys: ['S'], label: 'Toggle science overlay (2D map)' },
       { keys: ['Z'], label: 'Toggle shared hazard map (2D map)' },
       { keys: ['E'], label: 'Toggle exploration overlay (2D map)' },
+      { keys: ['⇧', 'T'], label: 'Open or close the terrain editor (Map tab); Esc closes it' },
     ],
   },
   {

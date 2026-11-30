@@ -1,8 +1,12 @@
 import { useEffect, useState } from 'react';
-import { Moon, Sun, Thermometer, Gauge, Eye, Sparkles, Type, Construction, Eraser, Compass } from 'lucide-react';
+import { Moon, Sun, Thermometer, Gauge, Eye, Sparkles, Type, Construction, Eraser, Compass, PencilRuler, TriangleAlert } from 'lucide-react';
+import { TerrainEditor } from '@/components/TerrainEditor';
+import { useEditEnvironment } from '@/hooks/useMissions';
+import { addEdit, mustStayPassable, previewEnvironment, type BrushId } from '@/lib/terrainEdit';
+import { toast } from '@/store/uiStore';
 import { GridMap, type MapPath } from '@/components/GridMap';
 import { Button, Checkbox, Skeleton, Stat } from '@/components/ui/primitives';
-import type { Environment, ExplorationMap, HazardMap, Rover } from '@/types';
+import type { CellEdit, Environment, ExplorationMap, HazardMap, Rover } from '@/types';
 import { decodeExploration } from '@/theme/terrain';
 import { KPI_HELP } from '@/lib/metrics';
 
@@ -25,10 +29,52 @@ interface Props {
   clearingHazards: boolean;
   terrainLabels: boolean;
   setTerrainLabels: (v: boolean) => void;
+  missionId: string;
+  /** Why the terrain cannot be edited (finished mission), or null. */
+  editLocked: string | null;
+  /** Rovers are executing plans right now. */
+  driving: boolean;
+  editing: boolean;
+  setEditing: (v: boolean) => void;
 }
 
 export function MapTab(p: Props) {
   const { env } = p;
+  const [brush, setBrush] = useState<BrushId>('crevasse');
+  const [pending, setPending] = useState<CellEdit[]>([]);
+  const editMut = useEditEnvironment(p.missionId);
+  const { editing, setEditing } = p;
+  useEffect(() => { if (!editing) setPending([]); }, [editing]);
+  useEffect(() => {
+    if (!editing) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setEditing(false); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [editing, setEditing]);
+
+  const paint = (x: number, y: number) => {
+    if (brush === 'crevasse') {
+      const why = mustStayPassable(x, y, p.rovers, p.targetCells);
+      if (why) {
+        toast({ tone: 'warn', icon: TriangleAlert, title: `(${x}, ${y}) must stay passable`, body: `It is ${why}.` });
+        return;
+      }
+    }
+    setPending(prev => addEdit(prev, x, y, brush));
+  };
+  const apply = () => editMut.mutate(pending, {
+    onSuccess: r => {
+      setPending([]);
+      toast({
+        tone: 'ok', icon: PencilRuler, title: `${r.applied} cell${r.applied === 1 ? '' : 's'} edited`,
+        body: r.live && r.blocking.length ? 'Rovers whose route crosses a new crevasse or active vent will replan.' : 'New plans use the edited terrain.',
+      });
+    },
+    onError: (e: unknown) => toast({
+      tone: 'danger', icon: TriangleAlert, title: 'Edit refused',
+      body: (e as { response?: { data?: { detail?: string } } }).response?.data?.detail ?? 'Check the backend connection.',
+    }),
+  });
   // Clearing discards what the fleet has learned, so it takes a second click to confirm.
   const [confirmClear, setConfirmClear] = useState(false);
   useEffect(() => {
@@ -69,6 +115,12 @@ export function MapTab(p: Props) {
           <Checkbox label={<><Sparkles size={12} /> Science overlay</>} checked={p.scienceOverlay} onChange={p.setScienceOverlay} tone="warn" />
           <Checkbox label={<><Construction size={12} /> Hazard overlay</>} checked={p.hazardOverlay} onChange={p.setHazardOverlay} tone="danger" />
           <Checkbox label={<><Compass size={12} /> Exploration</>} checked={p.explorationOverlay} onChange={p.setExplorationOverlay} tone="violet" />
+          <span title={p.editLocked ?? 'Change terrain cells (⇧T)'}>
+            <Button size="sm" variant={p.editing ? 'primary' : 'ghost'} icon={PencilRuler} disabled={!!p.editLocked}
+              onClick={() => p.setEditing(!p.editing)}>
+              Edit terrain
+            </Button>
+          </span>
           {marks > 0 && (
             <Button size="sm" variant={confirmClear ? 'secondary' : 'ghost'} tone={confirmClear ? 'danger' : undefined} icon={Eraser}
               disabled={p.clearingHazards}
@@ -78,9 +130,16 @@ export function MapTab(p: Props) {
           )}
         </div>
       </div>
+      {p.editing && (
+        <TerrainEditor brush={brush} setBrush={setBrush} pending={pending}
+          onUndo={() => setPending(prev => prev.slice(0, -1))} onDiscard={() => setPending([])}
+          onApply={apply} applying={editMut.isPending} live={p.driving} onClose={() => p.setEditing(false)} />
+      )}
       <div className="map-surface">
         <GridMap
-          environment={env}
+          environment={p.editing ? previewEnvironment(env, pending) : env}
+          editedCells={p.editing ? pending.map(e => [e.x, e.y] as [number, number]) : []}
+          onCellClick={p.editing ? paint : undefined}
           rovers={p.rovers}
           paths={p.paths}
           highlightPath={p.allWaypoints}

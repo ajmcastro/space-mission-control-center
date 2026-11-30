@@ -5,7 +5,7 @@ from core.models.mission import Mission
 from core.models.environment import Environment
 from api.deps import get_mission_service, get_session, get_simulation_service
 from .service import MissionService
-from .schemas import MissionCreate, MissionUpdate
+from .schemas import EditCellsRequest, EditCellsResult, MissionCreate, MissionUpdate
 
 router = APIRouter(prefix="/missions", tags=["missions"])
 
@@ -100,3 +100,22 @@ async def get_mission_environment(
     if not env:
         raise HTTPException(404, "Environment not found")
     return env
+
+
+@router.patch("/{mission_id}/environment/cells", response_model=EditCellsResult)
+async def edit_environment_cells(
+    mission_id: str,
+    req: EditCellsRequest,
+    sim_svc=Depends(get_simulation_service),
+    session: AsyncSession = Depends(get_session),
+) -> EditCellsResult:
+    """Terrain editor: change cells of a draft, planned, active or paused mission. Not
+    uplink-gated (it edits the simulated world, not a rover). All edits are validated first;
+    the base site, rover cells and objectives must stay passable."""
+    try:
+        result = await sim_svc.edit_environment(session, mission_id, req.edits)
+    except LookupError as exc:
+        raise HTTPException(404, str(exc))
+    except ValueError as exc:
+        raise HTTPException(409, str(exc))
+    return EditCellsResult(**result)

@@ -1,6 +1,6 @@
 import axios from 'axios';
 import type {
-  HazardMap, InstrumentKind, InstrumentReport, MissionMetrics, FleetOverview, ContactStatus, ExplorationMap,
+  HazardMap, InstrumentKind, InstrumentReport, MissionMetrics, FleetOverview, ContactStatus, ExplorationMap, CellEdit, EditCellsResult,
   CheckpointSummary, BranchRequest, BranchResult, BranchInfo, CompareResult,
   Mission, Rover, Environment, Plan, Anomaly, TelemetryEvent,
   AutonomyLevel, AegisProposal, CommStatus, UplinkCommand, UplinkResult, Sample, SampleSummary,
@@ -40,6 +40,8 @@ export const missionsApi = {
   complete: (id: string) => http.post<Mission>(`/missions/${id}/complete`).then(r => r.data),
   getEnvironment: (id: string) =>
     http.get<Environment>(`/missions/${id}/environment`).then(r => r.data),
+  editCells: (id: string, edits: CellEdit[]) =>
+    http.patch<EditCellsResult>(`/missions/${id}/environment/cells`, { edits }).then(r => r.data),
 };
 
 // ─── Planning ────────────────────────────────────────────────────────────────

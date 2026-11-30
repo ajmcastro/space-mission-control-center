@@ -20,6 +20,8 @@ interface GridMapProps {
   /** Per-rover planned routes drawn as lines. */
   paths?: MapPath[];
   targetCells?: [number, number][];
+  /** Cells with pending terrain-editor changes, outlined. */
+  editedCells?: [number, number][];
   /** Fixed cell size in px; omit to fit the container width. */
   cellSize?: number;
   maxCellSize?: number;
@@ -47,6 +49,7 @@ export function GridMap({
   highlightPath = [],
   paths = [],
   targetCells = [],
+  editedCells = [],
   cellSize: fixedCell,
   maxCellSize = 34,
   showScienceOverlay = false,
@@ -213,6 +216,12 @@ export function GridMap({
                 <animate attributeName="stroke-dashoffset" from="18" to="0" dur="1.2s" repeatCount="indefinite" />
               </polyline>
             </g>
+          ))}
+
+          {/* Pending terrain-editor changes */}
+          {editedCells.map(([x, y]) => (
+            <rect key={`ed-${x},${y}`} x={x * cell + 1} y={y * cell + 1} width={cell - 2} height={cell - 2} rx={2}
+              fill="none" style={{ stroke: 'var(--accent)' }} strokeWidth={2} strokeDasharray="4 2" pointerEvents="none" />
           ))}
 
           {/* Objectives: known from orbital survey, visible through fog */}

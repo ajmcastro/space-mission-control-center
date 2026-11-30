@@ -163,6 +163,18 @@ curl -s -X PATCH $BASE/telemetry/anomalies/$ANOMALY_ID/resolve \
 curl -s -X POST $BASE/telemetry/anomalies/$MISSION_ID/dismiss-all | python3 -m json.tool
 ```
 
+### Edit the terrain
+
+Not uplink-gated: it changes the simulated world. The whole batch is refused (`409` with the reason) if any edit would wall in the base site, a rover or an objective, put a sample in a crevasse, or set a geyser state on another terrain.
+
+```bash
+curl -s -X PATCH $BASE/missions/$MISSION_ID/environment/cells -H "Content-Type: application/json" -d '{"edits": [
+  {"x": 6, "y": 3, "terrain": "crevasse"},
+  {"x": 9, "y": 9, "terrain": "geyser", "geyser_active": false},
+  {"x": 4, "y": 7, "has_sample": true}
+]}' | python3 -c "import json,sys; d=json.load(sys.stdin); print(d['applied'], 'live' if d['live'] else 'stored', 'blocking', d['blocking'])"
+```
+
 ### Science-value heatmap
 
 ```bash
@@ -365,7 +377,7 @@ curl -s "$BASE/replay/compare?a=$MISSION_ID&b=$BRANCH" \
 
 | Method / group | Purpose |
 |---|---|
-| `/api/v1/missions` | Mission CRUD; `POST …/{id}/start` and `…/complete`; `GET …/{id}/environment` |
+| `/api/v1/missions` | Mission CRUD; `POST …/{id}/start` and `…/complete`; `GET …/{id}/environment`; `PATCH …/{id}/environment/cells` (terrain editor) |
 | `/api/v1/planning/auto` | A* or RL plan for one rover |
 | `/api/v1/planning/manual` | Plan through given waypoints |
 | `/api/v1/planning/multi-agent` | Distribute objectives across rovers and plan each (`optimize_science` for science ROI) |

@@ -26,7 +26,7 @@ It is designed as an educational and portfolio project exploring how software ar
 - 🤖 Autonomous rover planning using **A\*** and **reinforcement learning**
 - 🧠 **Multi-agent coordination** for distributing mission objectives across multiple rovers, by travel cost or by science return
 - 🌐 Physics-aware **digital twin** simulation
-- 🌋 Dynamic terrain with geysers, ice fractures, frost cycles and fog of war
+- 🌋 Dynamic terrain with geysers, ice fractures, frost cycles and fog of war, editable from the map even while rovers drive
 - 🛡️ Autonomous fault detection, protection and recovery, plus a ground-side contact watchdog that notices a silent rover and sends a recovery command
 - 🔭 **AEGIS-style science autonomy** for self-directed target selection
 - 🔀 **Opportunistic science**: rovers detour on their own, within a per-rover deviation budget, to grab a nearby sample or survey a feature, and every deviation is logged and explainable
@@ -55,7 +55,7 @@ The interface is designed as an operations console: realistic and data-dense, wi
 - **Global status bar** — live uplink-window countdown, DSN link health, UTC clock and the command palette are always visible.
 - **Mission workspace** — mission header with actions, a full-height tabbed view (Map, 3D, Telemetry, Charts, Timeline, Explain, Anomalies, Samples, Instruments) and a resizable, collapsible side panel with rover cards, active anomalies and objectives. The active tab is part of the URL (`?tab=3d`), so views can be bookmarked and shared.
 - **Command palette (⌘K)** — jump to any mission, switch tabs, deploy rovers, plan or execute routes, toggle the theme.
-- **Keyboard shortcuts** — press `?` for the full list (`1`–`9` switch tabs, `O` / `T` / `V` / `C` / `M` switch 3D cameras, `X` sends a rover to a clicked cell, `B` replays in 3D, `R` / `H` / `Z` / `E` / `F` toggle the 3D routes, heatmap, hazard, exploration and fog layers, `Esc` leaves a rover camera, `J` / `K` / `A` / `I` browse, analyse and brief in the Samples tab, `I` asks for a maintenance brief in the Instruments tab, `S` / `Z` / `E` toggle the science, hazard and exploration overlays on the 2D map, `\` toggles the side panel, `G D` / `G F` / `G P` navigate, `⇧L` toggles the theme, `Space` / `←` `→` drive timeline playback).
+- **Keyboard shortcuts** — press `?` for the full list (`1`–`9` switch tabs, `O` / `T` / `V` / `C` / `M` switch 3D cameras, `X` sends a rover to a clicked cell, `B` replays in 3D, `R` / `H` / `Z` / `E` / `F` toggle the 3D routes, heatmap, hazard, exploration and fog layers, `Esc` leaves a rover camera, `J` / `K` / `A` / `I` browse, analyse and brief in the Samples tab, `I` asks for a maintenance brief in the Instruments tab, `S` / `Z` / `E` toggle the science, hazard and exploration overlays on the 2D map, `⇧T` opens the terrain editor, `\` toggles the side panel, `G D` / `G F` / `G P` navigate, `⇧L` toggles the theme, `Space` / `←` `→` drive timeline playback).
 - **Notifications** — toasts for new anomalies, rovers entering safe mode, opportunistic detours, new hazards and reroutes, instrument status changes, refused activities, completed objectives, mission completion and commands queued behind a closed uplink window.
 
 ### Dashboard
@@ -102,6 +102,12 @@ Hill-shaded terrain, fog of war, live geyser eruptions, per-rover planned routes
 
 <p align="center">
   <img src="images/03.MissionMap.png" alt="Mission map" width="950">
+</p>
+
+The **terrain editor** (`⇧T`) paints cells with a brush (terrain types, active or dormant geysers, samples), previews the result over the true terrain and applies it in one step. It works on draft and running missions alike: rovers already driving replan when a new crevasse or active vent lands on their route, while the base site, rovers and objectives are always kept reachable. See [Digital Twin → Editing the terrain](docs/digital-twin.md#editing-the-terrain).
+
+<p align="center">
+  <img src="images/39.MissionTerrainEditor.png" alt="Terrain editor with pending changes on the map" width="950">
 </p>
 
 The **exploration overlay** (key `E`) shows how far each cell has been characterised: charted only, traversed, sampled, or with a sample analysed onboard. The Map tab reports the mission's **science coverage** beside it: the share of the science value in charted terrain that rovers have reached. The 3D view has the same layer (**Explore**).
@@ -281,6 +287,7 @@ Onboard detours taken while the plan ran are listed above the step table and inc
   <img src="images/light/36.MissionContactLost.png" alt="Contact watchdog in light theme" width="470">
   <img src="images/light/37.MissionExplorationMap.png" alt="Exploration overlay in light theme" width="470">
   <img src="images/light/38.Mission3DExploration.png" alt="3D exploration layer in light theme" width="470">
+  <img src="images/light/39.MissionTerrainEditor.png" alt="Terrain editor in light theme" width="470">
 </p>
 
 Every screenshot above also exists in the light theme in [`images/light/`](images/light/).
@@ -1062,7 +1069,7 @@ Everything is exposed through versioned FastAPI endpoints under `/api/v1`, group
 
 | Prefix | Covers |
 |---|---|
-| `/missions` | Mission CRUD, start and complete, environment |
+| `/missions` | Mission CRUD, start and complete, environment and the terrain editor |
 | `/planning` | A* / RL plans, manual waypoints, multi-agent coordination, science heatmap |
 | `/simulation` | Rovers, plan execution, autonomy and AEGIS proposals, ground targets, deviation and resource budgets, instruments |
 | `/telemetry` | Event history, the live WebSocket, anomalies and their resolution, contact status |

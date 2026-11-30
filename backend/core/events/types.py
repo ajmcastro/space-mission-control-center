@@ -87,6 +87,9 @@ class EventType(str, Enum):
     ROVER_CONTACT_LOST     = "rover.contact_lost"       # ground stopped hearing from a rover that should be transmitting
     ROVER_CONTACT_RESTORED = "rover.contact_restored"   # it transmitted again, or no longer needs to
 
+    # Environment editing (V7)
+    TERRAIN_EDITED = "terrain.edited"   # cells changed from the terrain editor (simulation authoring, not ground control)
+
 
 class MissionEvent(BaseModel):
     id: str = Field(default_factory=lambda: str(uuid4()))

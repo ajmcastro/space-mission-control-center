@@ -107,7 +107,7 @@ While Earth is out of contact, the rover can continue:
 - taking opportunistic science detours within its deviation budget;
 - rerouting around hazards other rovers add to the shared hazard map.
 
-Clearing the shared hazard map (`DELETE /api/v1/hazards/mission/{id}`) is a ground planning action and is not gated either.
+Clearing the shared hazard map (`DELETE /api/v1/hazards/mission/{id}`) is a ground planning action and is not gated either. Neither is the terrain editor (`PATCH /api/v1/missions/{id}/environment/cells`), which changes the simulated world rather than commanding a rover.
 
 This models the operational reason autonomy is important in deep-space systems.
 

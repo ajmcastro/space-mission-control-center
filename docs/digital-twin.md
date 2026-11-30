@@ -125,6 +125,19 @@ The simulation contains background terrain behavior.
 
 While rovers drive, they share one live copy of the mission's environment (`services/simulation_service/live_env.py`), so every rover sees the same fog of war and terrain state. Terrain events follow a single mission clock: one tick per `SIM_STEP_DELAY_SECONDS` of driving, however many rovers are active. The clock (`sim_tick`) and the day/night state are saved with the environment and carry over between plans. A terrain change on any rover's tick is checked against every rover's remaining route.
 
+### Editing the terrain
+
+The Map tab's **terrain editor** (`⇧T`) paints cells with a brush: flat, ice, rocky, crater, active or dormant geyser, crevasse, or add / remove a sample. Changes are previewed (uncharted terrain is shown while editing) and applied together with a two-step **Apply** through `PATCH /api/v1/missions/{id}/environment/cells`. It edits the simulated world rather than commanding a rover, so it is not uplink-gated.
+
+- **Allowed:** draft, planned, active and paused missions. Finished missions keep their terrain as part of the record.
+- **Kept passable:** the base site, every rover's cell and every objective cell cannot become a crevasse. The whole batch is refused (409, with the reason) if any edit breaks a rule.
+- **Effects:** science values and the active-geyser list are recomputed. While rovers are driving, the edit lands in the environment they share: a new crevasse or active vent on a rover's remaining route triggers the same path-blocked replan as a fracture or eruption.
+- **Record:** each request is stored as a `terrain.edited` mission event, and checkpoints capture the edited terrain.
+
+<p align="center">
+  <img src="../images/39.MissionTerrainEditor.png" alt="Terrain editor with pending changes on the map" width="900">
+</p>
+
 ### Geyser cycles
 
 Geysers can transition between active and dormant states.

@@ -665,3 +665,23 @@ export interface ExplorationMap {
   counts: Record<string, number>;
   science_coverage_pct: number | null;
 }
+
+// ─── Terrain editor (V7) ─────────────────────────────────────────────────────
+
+/** One cell change; unset fields keep their current value. */
+export interface CellEdit {
+  x: number;
+  y: number;
+  terrain?: TerrainType;
+  has_sample?: boolean;
+  geyser_active?: boolean;
+}
+
+export interface EditCellsResult {
+  applied: number;
+  /** Applied to the environment shared by rovers that are driving right now. */
+  live: boolean;
+  /** Cells that became a crevasse or an active geyser. */
+  blocking: [number, number][];
+  cells: Cell[];
+}

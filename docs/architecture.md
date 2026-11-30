@@ -60,7 +60,7 @@ Enceladus Mission Control Center is a full-stack autonomous mission-control simu
 |---|---|---|
 | Mission | `/api/v1/missions` | Mission CRUD, lifecycle, objectives, environment/elevation generation |
 | Planning | `/api/v1/planning` | A*, RL, multi-agent planning, science-value optimization |
-| Simulation | `/api/v1/simulation` | Rover spawn, plan execution, anomalies, FPS, AEGIS, opportunistic science, hazard reroutes, instrument health and recalibration, terrain events; owns the live environment that a mission's running rovers share |
+| Simulation | `/api/v1/simulation` | Rover spawn, plan execution, anomalies, FPS, AEGIS, opportunistic science, hazard reroutes, instrument health and recalibration, terrain events; owns the live environment that a mission's running rovers share, and applies terrain-editor changes to it (served under `/api/v1/missions/{id}/environment/cells`) |
 | Telemetry | `/api/v1/telemetry` | Event history, WebSocket streaming, anomaly resolution, the contact watchdog |
 | Explainability | `/api/v1/explain` | Structured decision context and Claude streaming explanations |
 | Communications | `/api/v1/comm` | Communication-window schedule and queued uplinks |
@@ -116,7 +116,8 @@ A background event-persistence listener subscribes to telemetry, anomaly, and mi
 - hazard-map marks, reroutes and clears (stored as `hazard_event` telemetry);
 - instrument status changes and recalibrations (stored as `instrument_event` telemetry);
 - sol ends and starts, deferred and refused activities (stored as `sol_event` telemetry);
-- contact lost and restored, from the contact watchdog (stored as `state_change` telemetry).
+- contact lost and restored, from the contact watchdog (stored as `state_change` telemetry);
+- terrain-editor changes (`terrain.edited`, stored as `mission_event` telemetry).
 
 The hazard service has its own subscriber on the anomaly stream: it turns each `anomaly.detected` into a hazard mark (deduplicated by anomaly id, since the executor and the plan loop both publish it).
 

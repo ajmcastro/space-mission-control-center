@@ -805,3 +805,110 @@ class TestExplorationApi:
         data = (await client.get(f"/api/v1/metrics/missions/{mission_id}/exploration")).json()
         assert data["mission_id"] == mission_id and data["levels"][0][0] == "2"
         assert (await client.get("/api/v1/metrics/missions/nope/exploration")).status_code == 404
+
+
+class TestEnvironmentEditing:
+    """Terrain editor (V7 stage 6): PATCH /missions/{id}/environment/cells."""
+
+    @staticmethod
+    async def _flat_mission(client: AsyncClient, objectives: list[dict], name: str = "Editing") -> dict:
+        from core.database import AsyncSessionLocal
+        from core.models.environment import TerrainType, compute_science_scores
+        from core.repositories import EnvironmentRepository
+        m = (await client.post("/api/v1/missions/", json={"name": name, "objectives": objectives})).json()
+        async with AsyncSessionLocal() as session:
+            envs = EnvironmentRepository()
+            env = await envs.get(session, m["environment_id"])
+            for row in env.grid.cells:
+                for c in row:
+                    c.terrain, c.elevation, c.has_sample, c.revealed = TerrainType.FLAT, 0.0, False, True
+            compute_science_scores(env.grid)   # a flat map has no science value (and so no detours)
+            env.active_geysers, env.hazard_zones = [], []
+            await envs.save(session, env)
+            await session.commit()
+        return m
+
+    async def test_draft_edit_updates_terrain_science_and_geysers(self, client: AsyncClient):
+        m = await self._flat_mission(client, [{"type": "reach_waypoint", "target_x": 9, "target_y": 9, "priority": 1}])
+        before = (await client.get(f"/api/v1/missions/{m['id']}/environment")).json()
+        assert before["grid"]["cells"][5][6]["science_value"] == 0
+        r = await client.patch(f"/api/v1/missions/{m['id']}/environment/cells", json={"edits": [
+            {"x": 5, "y": 5, "terrain": "geyser"},
+            {"x": 2, "y": 7, "terrain": "crevasse"},
+            {"x": 3, "y": 3, "has_sample": True},
+            {"x": 3, "y": 3, "terrain": "rocky"},      # a later edit of the same cell is merged with the first
+        ]})
+        assert r.status_code == 200, r.text
+        body = r.json()
+        assert body["applied"] == 3 and body["live"] is False
+        assert sorted(map(tuple, body["blocking"])) == [(2, 7), (5, 5)]
+        env = (await client.get(f"/api/v1/missions/{m['id']}/environment")).json()
+        cells = env["grid"]["cells"]
+        assert cells[5][5]["terrain"] == "geyser" and cells[5][5]["geyser_active"] is True
+        assert cells[7][2]["terrain"] == "crevasse"
+        assert cells[3][3]["terrain"] == "rocky" and cells[3][3]["has_sample"] is True
+        assert cells[5][6]["science_value"] > 0            # proximity to the new vent was recomputed
+        assert [5, 5] in env["active_geysers"]
+        await asyncio.sleep(0.1)
+        events = (await client.get(f"/api/v1/telemetry/events/{m['id']}", params={"types": "mission_event", "limit": 20})).json()
+        assert any(e["payload"].get("event_type") == "terrain.edited" and e["payload"]["count"] == 3 for e in events)
+
+    async def test_validation_keeps_key_cells_passable_and_applies_nothing_on_error(self, client: AsyncClient):
+        m = await self._flat_mission(client, [{"type": "reach_waypoint", "target_x": 4, "target_y": 4, "priority": 1}])
+        await client.post("/api/v1/simulation/rovers", json={"mission_id": m["id"], "name": "V", "start_x": 6, "start_y": 2})
+        url = f"/api/v1/missions/{m['id']}/environment/cells"
+        cases = [
+            ({"x": 0, "y": 0, "terrain": "crevasse"}, "base site"),
+            ({"x": 4, "y": 4, "terrain": "crevasse"}, "objective"),
+            ({"x": 6, "y": 2, "terrain": "crevasse"}, "position"),
+            ({"x": 8, "y": 8, "terrain": "crevasse", "has_sample": True}, "cannot hold a sample"),
+            ({"x": 8, "y": 8, "geyser_active": False}, "only geysers"),
+            ({"x": 99, "y": 0, "terrain": "ice"}, "outside"),
+        ]
+        for edit, reason in cases:
+            r = await client.patch(url, json={"edits": [{"x": 9, "y": 9, "terrain": "ice"}, edit]})
+            assert r.status_code == 409 and reason in r.json()["detail"], (edit, r.text)
+        cells = (await client.get(f"/api/v1/missions/{m['id']}/environment")).json()["grid"]["cells"]
+        assert cells[9][9]["terrain"] == "flat"           # the valid edit in each batch was not applied
+        assert (await client.patch(url, json={"edits": []})).status_code == 422
+
+    async def test_finished_or_unknown_missions_cannot_be_edited(self, client: AsyncClient):
+        m = await self._flat_mission(client, [])
+        await client.post(f"/api/v1/missions/{m['id']}/start")
+        await client.post(f"/api/v1/missions/{m['id']}/complete")
+        r = await client.patch(f"/api/v1/missions/{m['id']}/environment/cells", json={"edits": [{"x": 1, "y": 1, "terrain": "ice"}]})
+        assert r.status_code == 409 and "completed" in r.json()["detail"]
+        assert (await client.patch("/api/v1/missions/nope/environment/cells",
+                                   json={"edits": [{"x": 1, "y": 1, "terrain": "ice"}]})).status_code == 404
+
+    async def test_crevasse_on_a_driving_rovers_route_makes_it_replan(self, client: AsyncClient, monkeypatch):
+        from core.config import settings
+        monkeypatch.setattr(settings, "sim_step_delay_seconds", 0.05)
+        monkeypatch.setattr(settings, "aegis_max_auto_objectives", 0)
+        monkeypatch.setattr(settings, "terrain_fracture_prob_per_tick", 0.0)
+        monkeypatch.setattr(settings, "terrain_geyser_flip_prob", 0.0)
+        m = await self._flat_mission(client, [{"type": "reach_waypoint", "target_x": 12, "target_y": 0, "priority": 1}])
+        mid = m["id"]
+        engine = app.state.simulation_service._executor._anomaly_engine
+        monkeypatch.setattr(engine, "check", lambda *a: None)       # no random anomalies in this test
+        await client.post(f"/api/v1/missions/{mid}/start")
+        rover = (await client.post("/api/v1/simulation/rovers", json={"mission_id": mid, "name": "D"})).json()
+        plan = (await client.post("/api/v1/planning/auto", json={"mission_id": mid, "rover_id": rover["id"]})).json()
+        route = {(s["command"]["target_x"], s["command"]["target_y"]) for s in plan["steps"]}
+        assert (8, 0) in route
+        await client.post("/api/v1/simulation/run", json={"mission_id": mid, "plan_id": plan["id"]})
+        for _ in range(100):                                      # wait until it is driving, before (8, 0)
+            if (await client.get(f"/api/v1/simulation/rovers/{rover['id']}")).json()["x"] >= 2:
+                break
+            await asyncio.sleep(0.02)
+        r = await client.patch(f"/api/v1/missions/{mid}/environment/cells", json={"edits": [{"x": 8, "y": 0, "terrain": "crevasse"}]})
+        assert r.status_code == 200 and r.json()["live"] is True
+        for _ in range(300):
+            if not (await client.get(f"/api/v1/simulation/{mid}/status")).json()["running"]:
+                break
+            await asyncio.sleep(0.05)
+        final = (await client.get(f"/api/v1/simulation/rovers/{rover['id']}")).json()
+        assert [8, 0] not in final["path_history"] and (final["x"], final["y"]) == (12, 0)
+        assert (await client.get(f"/api/v1/missions/{mid}")).json()["objectives"][0]["completed"] is True
+        anomalies = (await client.get(f"/api/v1/telemetry/anomalies/{mid}")).json()
+        assert any(a["type"] == "path_blocked" and (a["x"], a["y"]) == (8, 0) for a in anomalies)

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useParams, useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  Map as MapIcon, Box, Radio, LineChart, History, Sparkles, TriangleAlert, Play, Plus, Network, PanelRight, Rocket, FlaskConical, Eraser, Construction, Activity, Compass,
+  Map as MapIcon, Box, Radio, LineChart, History, Sparkles, TriangleAlert, Play, Plus, Network, PanelRight, Rocket, FlaskConical, Eraser, Construction, Activity, Compass, PencilRuler,
   type LucideIcon,
 } from 'lucide-react';
 import {
@@ -36,6 +36,7 @@ import { useExploration } from '@/hooks/useMetrics';
 import { useCheckpoints } from '@/hooks/useReplay';
 import { WhatIfPanel } from '@/components/WhatIfPanel';
 import { useContact } from '@/hooks/useContact';
+import { simulationApi } from '@/services/api';
 
 type TabId = 'map' | '3d' | 'telemetry' | 'charts' | 'timeline' | 'explain' | 'anomalies' | 'samples' | 'instruments';
 const TABS: { id: TabId; label: string; icon: LucideIcon }[] = [
@@ -121,6 +122,13 @@ function MissionWorkspace({ missionId }: { missionId: string }) {
   const [scienceOverlay, setScienceOverlay] = useState(false);
   const [hazardOverlay, setHazardOverlay] = useStoredState('mc-hazard-overlay', true);
   const [explorationOverlay, setExplorationOverlay] = useStoredState('mc-exploration-overlay', false);
+  const [terrainEditor, setTerrainEditor] = useState(false);
+  const { data: simStatus } = useQuery({
+    queryKey: ['simulation-status', missionId],
+    queryFn: () => simulationApi.status(missionId),
+    enabled: !!missionId && terrainEditor,
+    refetchInterval: 2000,
+  });
   const { data: exploration } = useExploration(missionId, tab === 'map' || tab === '3d');
   const [terrainLabels, setTerrainLabels] = useStoredState('mc-terrain-labels', false);
   const [optimizeScience, setOptimizeScience] = useState(false);
@@ -180,11 +188,13 @@ function MissionWorkspace({ missionId }: { missionId: string }) {
     s: () => setScienceOverlay(v => !v),
     z: () => setHazardOverlay(!hazardOverlay),
     e: () => setExplorationOverlay(!explorationOverlay),
+    'shift+t': () => { if (!terrainLocked) { setTab('map'); setTerrainEditor(v => !v); } },
   });
 
   const registerCommands = useUIStore(s => s.registerCommands);
   const unregisterCommands = useUIStore(s => s.unregisterCommands);
   const canStart = mission?.status === 'draft' || mission?.status === 'planned';
+  const terrainLocked = ['completed', 'failed', 'aborted'].includes(mission?.status ?? '');
   const canSpawn = mission?.status === 'active' && rovers.length < MAX_ROVERS;
   useEffect(() => {
     if (!mission) return;
@@ -194,6 +204,7 @@ function MissionWorkspace({ missionId }: { missionId: string }) {
       { id: 'science', group: 'Mission view', label: 'Toggle science overlay', icon: Sparkles, shortcut: ['S'], run: () => { setTab('map'); setScienceOverlay(v => !v); } },
       { id: 'hazards', group: 'Mission view', label: 'Toggle hazard overlay', icon: Construction, shortcut: ['Z'], run: () => { setTab('map'); setHazardOverlay(!hazardOverlay); } },
       { id: 'exploration', group: 'Mission view', label: 'Toggle exploration overlay', icon: Compass, shortcut: ['E'], run: () => { setTab('map'); setExplorationOverlay(!explorationOverlay); } },
+      { id: 'terrain-editor', group: 'Mission view', label: 'Edit terrain', icon: PencilRuler, shortcut: ['⇧', 'T'], disabled: terrainLocked, run: () => { setTab('map'); setTerrainEditor(true); } },
       { id: 'hazards-clear', group: 'Mission actions', label: 'Clear shared hazard map', icon: Eraser, disabled: !hazardMap?.marks.length, run: handleClearHazards },
       { id: 'start', group: 'Mission actions', label: 'Start mission', icon: Play, disabled: !canStart, run: handleStart },
       { id: 'spawn', group: 'Mission actions', label: `Deploy rover Enc-Rover-${rovers.length + 1}`, icon: Plus, disabled: !canSpawn, run: () => handleSpawn(`Enc-Rover-${rovers.length + 1}`) },
@@ -267,7 +278,10 @@ function MissionWorkspace({ missionId }: { missionId: string }) {
                   hazards={hazardMap} hazardOverlay={hazardOverlay} setHazardOverlay={setHazardOverlay}
                   exploration={exploration} explorationOverlay={explorationOverlay} setExplorationOverlay={setExplorationOverlay}
                   onClearHazards={handleClearHazards} clearingHazards={clearHazards.isPending}
-                  terrainLabels={terrainLabels} setTerrainLabels={setTerrainLabels} />
+                  terrainLabels={terrainLabels} setTerrainLabels={setTerrainLabels}
+                  missionId={missionId} driving={!!simStatus?.running}
+                  editLocked={['completed', 'failed', 'aborted'].includes(mission.status) ? `The mission is ${mission.status}; its terrain is part of the record` : null}
+                  editing={terrainEditor} setEditing={setTerrainEditor} />
               )}
               {tab === '3d' && <ThreeDTab missionId={missionId} env={env} rovers={rovers} paths={paths} objectives={mission.objectives} branchOf={mission.branch_of ?? null}
                 anomalies={anomalies} onResolveAnomaly={id => resolve.mutate(id)} />}

@@ -14,7 +14,7 @@ from core.repositories import (
     MissionRepository, RoverRepository, PlanRepository,
     AnomalyRepository, EnvironmentRepository, SampleRepository,
 )
-from core.models.environment import Environment
+from core.models.environment import Environment, TerrainType, compute_science_scores
 from .executor import CommandExecutor
 from .fault_protection import FaultProtectionEngine, FPSAction
 from .terrain_events import TerrainChange, TerrainEventEngine
@@ -289,6 +289,97 @@ class SimulationService:
         await session.commit()
         log.info("rover_budget_updated", rover=rover.name, budget=rover.budget.model_dump())
         return rover
+
+    async def edit_environment(self, session: AsyncSession, mission_id: str, edits: list) -> dict:
+        """Apply terrain-editor changes to a mission's environment (V7).
+
+        This is simulation authoring, not ground control, so it is not uplink-gated. While
+        rovers are driving the edit goes into the live environment they share and into its
+        terrain-change log, so a cell that becomes a crevasse or an active geyser on a rover's
+        remaining route triggers the same path-blocked replan as a fracture or eruption.
+        Raises ValueError (mapped to 409) when an edit is not allowed; nothing is applied then."""
+        mission = await self._missions.get(session, mission_id)
+        if mission is None:
+            raise LookupError("Mission not found")
+        if mission.status in (MissionStatus.COMPLETED, MissionStatus.FAILED, MissionStatus.ABORTED):
+            raise ValueError(f"Mission is {mission.status.value}; its terrain is part of the record")
+        env = self._envs.get(mission_id)
+        live = env is not None
+        if env is None:
+            env = await EnvironmentRepository().get(session, mission.environment_id)
+        if env is None:
+            raise LookupError("Environment not found")
+
+        rovers = await self._rovers.list_for_mission(session, mission_id)
+        protected: dict[tuple[int, int], str] = {(0, 0): "the base site"}
+        for o in mission.objectives:
+            protected[(o.target_x, o.target_y)] = "an objective"
+        for r in rovers:
+            r = self._live.get(r.id, r)
+            protected[(r.x, r.y)] = f"{r.name}'s position"
+
+        # Several edits of one cell merge field by field; a later value wins.
+        merged: dict[tuple[int, int], object] = {}
+        for e in edits:
+            prev = merged.get((e.x, e.y))
+            merged[(e.x, e.y)] = e if prev is None else prev.model_copy(update=e.model_dump(exclude_unset=True, exclude_none=True))
+        for (x, y), e in merged.items():
+            cell = env.grid.get_cell(x, y)
+            if cell is None:
+                raise ValueError(f"({x}, {y}) is outside the {env.grid.width}×{env.grid.height} grid")
+            terrain = e.terrain or cell.terrain
+            if terrain == TerrainType.CREVASSE and (x, y) in protected:
+                raise ValueError(f"({x}, {y}) is {protected[(x, y)]} and must stay passable")
+            if terrain == TerrainType.CREVASSE and e.has_sample:
+                raise ValueError(f"({x}, {y}): a crevasse cannot hold a sample")
+            if e.geyser_active is not None and terrain != TerrainType.GEYSER:
+                raise ValueError(f"({x}, {y}): only geysers can be active or dormant")
+
+        blocking: list[tuple[int, int]] = []
+        changes: list[TerrainChange] = []
+        for (x, y), e in merged.items():
+            cell = env.grid.get_cell(x, y)
+            was_geyser = cell.terrain == TerrainType.GEYSER
+            if e.terrain is not None:
+                cell.terrain = e.terrain
+            if cell.terrain == TerrainType.GEYSER:
+                if e.geyser_active is not None:
+                    cell.geyser_active = e.geyser_active
+                elif not was_geyser:
+                    cell.geyser_active = True           # a new vent starts erupting
+            if cell.terrain == TerrainType.CREVASSE:
+                cell.has_sample = False
+            elif e.has_sample is not None:
+                cell.has_sample = e.has_sample
+            blocks = cell.terrain == TerrainType.CREVASSE or (cell.terrain == TerrainType.GEYSER and cell.geyser_active)
+            if blocks:
+                blocking.append((x, y))
+            changes.append(TerrainChange(
+                event_type=EventType.TERRAIN_EDITED, x=x, y=y,
+                description=f"Terrain at ({x},{y}) edited to {cell.terrain.value}",
+                payload={"terrain": cell.terrain.value, "has_sample": cell.has_sample,
+                         "geyser_active": cell.geyser_active, "blocks": blocks},
+            ))
+        compute_science_scores(env.grid)
+        geysers = [(c.x, c.y) for row in env.grid.cells for c in row if c.terrain == TerrainType.GEYSER and c.geyser_active]
+        env.active_geysers, env.hazard_zones = geysers, list(geysers)
+
+        if live:
+            self._envs.record(mission_id, changes)
+            await self._envs.save(session, mission_id, env)
+        else:
+            await EnvironmentRepository().save(session, env)
+            await session.commit()
+        await self._bus.publish(MissionEvent(
+            type=EventType.TERRAIN_EDITED,
+            stream=settings.mission_stream,
+            mission_id=mission_id,
+            payload={"cells": [[c.x, c.y, c.payload["terrain"]] for c in changes],
+                     "count": len(changes), "blocking": blocking, "live": live},
+        ))
+        log.info("terrain_edited", mission_id=mission_id, cells=len(changes), blocking=len(blocking), live=live)
+        return {"applied": len(changes), "live": live, "blocking": blocking,
+                "cells": [env.grid.get_cell(x, y) for x, y in merged]}
 
     async def recover_contact(self, session: AsyncSession, mission_id: str, rover_id: str) -> dict:
         """Delivery of the contact watchdog's recovery uplink.
@@ -979,9 +1070,10 @@ class SimulationService:
                         for s in pending[idx:]
                         if s.command.target_x is not None
                     }
-                    if affected in path_coords and change.event_type in (
-                        EventType.ICE_FRACTURE, EventType.GEYSER_ERUPTION
-                    ):
+                    blocking = change.event_type in (EventType.ICE_FRACTURE, EventType.GEYSER_ERUPTION) or (
+                        change.event_type == EventType.TERRAIN_EDITED and change.payload.get("blocks")
+                    )
+                    if affected in path_coords and blocking:
                         from core.models.anomaly import Anomaly, AnomalyType, AnomalySeverity
                         path_anomaly = Anomaly(
                             type=AnomalyType.PATH_BLOCKED,
