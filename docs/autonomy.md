@@ -273,6 +273,21 @@ Plan still valid?
 Continue    Replan
 ```
 
+## Contact Watchdog
+
+The onboard `comm_loss` anomaly is the rover noticing its own link problem. The contact watchdog is the other side: **ground** noticing that a rover has gone quiet (`services/telemetry_service/watchdog.py`).
+
+- **Who it watches:** rovers of active missions that should be transmitting: a plan loop is driving them, or they are left `moving` or `sampling`. Resting, analysing, safe-mode and idle rovers are not expected to talk.
+- **When it fires:** when nothing has arrived from such a rover for `WATCHDOG_TIMEOUT_SECONDS` (default 10, about 20 steps). The silence is counted from the later of its last onboard event and the moment it became expected to transmit, so a plan that has just started gets the full timeout.
+- **What it does:** publishes `rover.contact_lost` (stored as `state_change` telemetry) and sends a `contact_recovery` command through the uplink gate. On delivery, a rover whose plan loop is still running is left alone; one whose loop died (an unhandled error, or a server restart mid-plan that left it "moving") is reset to idle and resumes its remaining objectives from where it is.
+- **Restored:** the next onboard event, or the rover leaving the watched states, publishes `rover.contact_restored`. A recovery command that has not gone out yet is withdrawn.
+
+The rover card, mission header and Fleet view show who is out of contact and since when, and out-of-contact time counts as downtime in the operations metrics. `GET /api/v1/telemetry/contact/{mission_id}` returns the watchdog's view of each rover.
+
+<p align="center">
+  <img src="../images/36.MissionContactLost.png" alt="A rover flagged out of contact, with its recovery command queued" width="900">
+</p>
+
 ## Ground Control vs Onboard Autonomy
 
 Communication windows constrain **ground intervention**, not onboard rover execution.

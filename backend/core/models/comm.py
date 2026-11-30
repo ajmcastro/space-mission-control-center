@@ -15,6 +15,7 @@ class UplinkKind(str, Enum):
     SET_DEVIATION_BUDGET = "set_deviation_budget"
     INSTRUMENT_MAINTENANCE = "instrument_maintenance"
     SET_RESOURCE_BUDGET = "set_resource_budget"
+    CONTACT_RECOVERY = "contact_recovery"   # sent by the contact watchdog, not by an operator
 
 
 class UplinkCommand(BaseModel):

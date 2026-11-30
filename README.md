@@ -27,7 +27,7 @@ It is designed as an educational and portfolio project exploring how software ar
 - 🧠 **Multi-agent coordination** for distributing mission objectives across multiple rovers, by travel cost or by science return
 - 🌐 Physics-aware **digital twin** simulation
 - 🌋 Dynamic terrain with geysers, ice fractures, frost cycles and fog of war
-- 🛡️ Autonomous fault detection, protection and recovery
+- 🛡️ Autonomous fault detection, protection and recovery, plus a ground-side contact watchdog that notices a silent rover and sends a recovery command
 - 🔭 **AEGIS-style science autonomy** for self-directed target selection
 - 🔀 **Opportunistic science**: rovers detour on their own, within a per-rover deviation budget, to grab a nearby sample or survey a feature, and every deviation is logged and explainable
 - 🚧 **Shared hazard maps**: terrain that stuck or damaged one rover is avoided by every planner, and rovers already driving reroute around it
@@ -271,6 +271,7 @@ Onboard detours taken while the plan ran are listed above the step table and inc
   <img src="images/light/33.Mission3DOriginalTracks.png" alt="Original tracks in light theme" width="470">
   <img src="images/light/34.MissionUplinkQueue.png" alt="Queued uplinks in light theme" width="470">
   <img src="images/light/35.MissionFpsSolLimit.png" alt="Anomaly-rate safe mode in light theme" width="470">
+  <img src="images/light/36.MissionContactLost.png" alt="Contact watchdog in light theme" width="470">
 </p>
 
 Every screenshot above also exists in the light theme in [`images/light/`](images/light/).
@@ -607,6 +608,12 @@ Mission controllers can observe:
 - autonomous decisions.
 
 Event history is also retained so that live operations and post-mission analysis use the same underlying event stream.
+
+A ground-side **contact watchdog** notices when a rover that should be transmitting goes quiet for `WATCHDOG_TIMEOUT_SECONDS`: it marks the rover out of contact on its card, the mission header and the Fleet view, and sends a recovery command through the uplink that resumes a rover whose plan loop died. See [Autonomy → Contact Watchdog](docs/autonomy.md#contact-watchdog).
+
+<p align="center">
+  <img src="images/36.MissionContactLost.png" alt="A rover flagged out of contact, with its recovery command queued" width="950">
+</p>
 
 ---
 
@@ -1027,6 +1034,7 @@ The tests cover areas such as:
 - operations metrics (KPI maths and the metrics API);
 - resource-aware scheduling (sols, rests, deferral and refusal);
 - the multi-mission fleet overview;
+- the contact watchdog (silence detection, recovery, restore);
 - mission replay checkpoints, what-if branches and comparison;
 - API behavior (integration tests in `tests/test_mission_api.py`).
 
@@ -1047,7 +1055,7 @@ Everything is exposed through versioned FastAPI endpoints under `/api/v1`, group
 | `/missions` | Mission CRUD, start and complete, environment |
 | `/planning` | A* / RL plans, manual waypoints, multi-agent coordination, science heatmap |
 | `/simulation` | Rovers, plan execution, autonomy and AEGIS proposals, ground targets, deviation and resource budgets, instruments |
-| `/telemetry` | Event history, the live WebSocket, anomalies and their resolution |
+| `/telemetry` | Event history, the live WebSocket, anomalies and their resolution, contact status |
 | `/explain` | Structured explanations and Claude streaming |
 | `/comm` | Uplink-window status and queued commands |
 | `/samples` | Sample registry, onboard analysis, archiving |

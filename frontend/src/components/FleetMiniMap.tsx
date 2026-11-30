@@ -43,7 +43,7 @@ export function FleetMiniMap({ mission, roverColors }: { mission: FleetMission; 
         return (
           <g key={r.id}>
             {r.trail.length > 0 && <polyline points={pts} fill="none" stroke={color} strokeOpacity={0.55} strokeWidth={0.22} strokeLinecap="round" strokeLinejoin="round" />}
-            {DISABLED.has(r.state) && (
+            {(DISABLED.has(r.state) || r.out_of_contact) && (
               <circle cx={r.x + 0.5} cy={r.y + 0.5} r={0.7} fill="none" style={{ stroke: 'var(--c-danger)' }} strokeWidth={0.12}>
                 <animate attributeName="r" values="0.5;0.95;0.5" dur="1.6s" repeatCount="indefinite" />
               </circle>

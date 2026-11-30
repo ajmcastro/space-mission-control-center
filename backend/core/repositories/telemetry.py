@@ -1,4 +1,6 @@
-from sqlalchemy import delete, select
+from datetime import datetime
+
+from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.db_models.telemetry import TelemetryEventRow
@@ -78,6 +80,14 @@ class TelemetryRepository:
         await session.execute(
             delete(TelemetryEventRow).where(TelemetryEventRow.mission_id == mission_id)
         )
+
+    async def latest_at(self, session: AsyncSession, rover_id: str, types: list[str] | None = None) -> datetime | None:
+        """Timestamp of the newest stored telemetry event for a rover, optionally of the given types."""
+        query = select(func.max(TelemetryEventRow.timestamp)).where(TelemetryEventRow.rover_id == rover_id)
+        if types:
+            query = query.where(TelemetryEventRow.type.in_(types))
+        result = await session.execute(query)
+        return result.scalar()
 
     async def get_for_rover(
         self, session: AsyncSession, rover_id: str, limit: int = 200

@@ -10,6 +10,7 @@ export const UPLINK_KIND_LABEL: Record<UplinkKind, string> = {
   set_deviation_budget: 'Deviation budget',
   instrument_maintenance: 'Instrument recalibration',
   set_resource_budget: 'Resource budget',
+  contact_recovery: 'Contact recovery',
 };
 
 /** Milliseconds until the uplink is expected to be delivered (0 once due); null without an estimate. */
@@ -66,4 +67,10 @@ export function uplinkTicks(rawEvents: TelemetryEvent[], events: TelemetryEvent[
     }
   }
   return ticks;
+}
+
+/** "0:42 silent" style duration for the contact watchdog. */
+export function formatSilence(seconds: number | null | undefined): string {
+  if (seconds == null) return '—';
+  return formatCountdown(seconds * 1000);
 }

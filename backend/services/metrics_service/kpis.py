@@ -79,3 +79,14 @@ def downtime_intervals(
         exit_at = next((r for r in sorted(recoveries) if r >= entry), None)
         out.append(Interval(entry, exit_at or (now if still_down else entry)))
     return out
+
+
+def paired_intervals(starts: list[datetime], ends: list[datetime], now: datetime) -> list[Interval]:
+    """Intervals from start events closed by the next end event (for example contact lost →
+    restored). A start with no later end is still open and runs until `now`."""
+    out: list[Interval] = []
+    ends = sorted(ends)
+    for start in sorted(starts):
+        end = next((e for e in ends if e >= start), None)
+        out.append(Interval(start, end or now))
+    return out

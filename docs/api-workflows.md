@@ -204,6 +204,9 @@ The response is an `UplinkResult`: `delivered: true` when the route started now,
 
 ```bash
 curl -s $BASE/comm/status | python3 -m json.tool
+# Contact watchdog: last heard, seconds silent, out of contact, pending recovery command
+curl -s $BASE/telemetry/contact/$MISSION_ID | python3 -m json.tool
+
 # Each queued command has estimated_delivery_at, delivery_attempts and last_error
 curl -s $BASE/comm/$MISSION_ID/queue \
   | python3 -c "import json,sys; [print(u['kind'], 'due', u['estimated_delivery_at'], 'attempts', u['delivery_attempts']) for u in json.load(sys.stdin)]"
@@ -376,6 +379,7 @@ curl -s "$BASE/replay/compare?a=$MISSION_ID&b=$BRANCH" \
 | `/api/v1/simulation/rovers/{rover_id}/instruments/{kind}/maintain` | Recalibrate an instrument (uplink-gated) |
 | `/api/v1/telemetry/events/{mission_id}` | Telemetry history (`limit`, `types=` filter) |
 | `/api/v1/telemetry/ws/{mission_id}` | Live telemetry WebSocket |
+| `/api/v1/telemetry/contact/{mission_id}` | Contact watchdog: when ground last heard from each rover, and who is out of contact |
 | `/api/v1/telemetry/anomalies` | All anomalies; `/{mission_id}` for one mission |
 | `/api/v1/telemetry/anomalies/{anomaly_id}/resolve` | Resolve an anomaly (uplink-gated) |
 | `/api/v1/telemetry/anomalies/{mission_id}/dismiss-all` | Dismiss every pending anomaly of a mission (uplink-gated) |

@@ -60,7 +60,7 @@ Swagger:  http://localhost:8000/docs
 | `make restart` | `stop`, then `dev` |
 | `make test` | Run all backend tests |
 | `make test-verbose` | Run all tests with full output |
-| `make test-unit` | Unit tests (A\*, simulation, AEGIS, comm windows, samples, opportunistic science, hazard maps, instrument health, operations metrics, scheduling, fleet view, replay) |
+| `make test-unit` | Unit tests (A\*, simulation, AEGIS, comm windows, samples, opportunistic science, hazard maps, instrument health, operations metrics, scheduling, fleet view, replay, contact watchdog) |
 | `make test-api` | API integration tests (`tests/test_mission_api.py`) |
 | `make test-astar` | A\* pathfinding tests only |
 | `make test-sim` | Simulation and anomaly-engine tests only |
@@ -192,6 +192,7 @@ FPS_SAFE_MODE_BATTERY_PCT=15.0        # below this battery % a low_battery anoma
 FPS_SOL_ANOMALY_LIMIT=3                # medium-or-worse anomalies in one sol that force safe mode (0 = off)
 FPS_STEEP_SLOPE=0.6                    # |elevation| at which a stuck wheel reverses and replans instead of retrying
 AEGIS_MAX_AUTO_OBJECTIVES=10           # self-generated objectives per rover; 0 turns AEGIS off
+WATCHDOG_TIMEOUT_SECONDS=10            # silence from a rover that should be transmitting before ground flags it out of contact
 ```
 
 ### Dynamic terrain
@@ -459,11 +460,12 @@ The items that were left out of the earlier versions, plus one bug they depend o
   - **Tests:** FPS decision tests for both rules; an API test that the counter resets after a rest.
   - **Docs:** Autonomy → Anomaly Behavior and Configurable FPS Parameters.
   - **Delivered as:** `FaultProtectionEngine.handle` counts medium-or-worse anomalies into `SolState.anomalies_this_sol` (reset by `apply_rest` and by the ground safe-mode exit in `telemetry_service.resolve_anomaly`); `_decide` checks the sol limit first, then the steep-slope case, which returns `REVERSE` with `FPSResult.replan_after`. Both plan loops call `SimulationService._replan_after_reverse` (via the new public `FaultProtectionEngine.replan_commands`) after backing off, and keep the original step if no route exists. `SolState.anomaly_limit` is a computed field, so the rover card can show the count against the limit without a separate config endpoint; the chip appears only once a counted anomaly has happened this sol. Tests cover both rules, the resets and a plan-loop run that backs off a steep cell, replans and reaches its objective. Screenshot `35.MissionFpsSolLimit.png`.
-- [ ] **Stage 4: contact watchdog**
+- [x] **Stage 4: contact watchdog**
   - **Backend:** a ground-side watchdog (background task in `main.py`, polling every second, cancelled and awaited on shutdown) flags a rover as out of contact when its mission is active, it is not resting, idle or in safe mode, and its newest telemetry is older than `WATCHDOG_TIMEOUT_SECONDS` (default 10, about 20 steps). It publishes `rover.contact_lost` and queues a `contact_recovery` uplink (new `UplinkKind`). On delivery, a rover whose plan loop is still alive is left alone; one whose loop died (for example an unhandled exception) is reset to idle and resumes its plan from its position. New telemetry publishes `rover.contact_restored`. Both events are `state_change` telemetry. This is ground-detected silence, distinct from the onboard `comm_loss` anomaly.
   - **Frontend:** an "out of contact" badge and time since last telemetry on the rover card, fleet view and mission header; toasts on loss and restore.
   - **Metrics:** out-of-contact intervals count as downtime.
   - **Tests:** a seeded rover with stale telemetry is flagged and gets one recovery uplink (no duplicates); recovery resumes a dead loop; fresh telemetry clears the flag.
+  - **Delivered as:** `services/telemetry_service/watchdog.py` (`ContactWatchdog`, owned by the telemetry service, not a new service): bus listeners on the three streams record the last onboard event per rover (an allowlist, so ground-originated events do not count), and `check_once(now)` runs every second from its own task (started and cancelled+awaited in `main.py`, before the simulation shuts down). Silence is counted from the later of the last onboard event and the moment the rover became expected to transmit, so a plan that has just started gets the full timeout; a driving rover that reports `idle` between steps is still watched. The startup fallback reads the newest stored onboard telemetry (`TelemetryRepository.latest_at`). Restoring contact cancels a recovery uplink that has not gone out yet (`CommWindowService.cancel`); a mission that is no longer active clears its flags. `SimulationService.recover_contact` resumes a dead loop with an A* replan of the rover's remaining assigned objectives (`plan.metadata.recovery`). `GET /api/v1/telemetry/contact/{mission_id}`; fleet rovers carry `out_of_contact` / `seconds_silent` and the summary `rovers_out_of_contact`; `metrics_service.kpis.paired_intervals` adds lost → restored intervals to downtime. Frontend `hooks/useContact.ts`; rover-card "no contact" badge and callout (time since the last real transmission), mission-header badge, toasts on loss and restore, Fleet badge, mini-map ring and Need-ground tile. Found while verifying live: a rover created long before its plan started was flagged at once, which led to the expected-since baseline. Screenshot `36.MissionContactLost.png`.
 - [ ] **Stage 5: exploration map and science coverage**
   - **Backend:** each cell gets a characterisation level: uncharted → charted (revealed) → traversed (on a rover path) → sampled → analysed. Exposed by `GET /api/v1/metrics/missions/{id}/exploration` (levels as compact rows, like the fleet terrain encoding) with a new KPI, `science_coverage_pct`: the science value of traversed or sampled cells over the science value of all charted cells. The KPI joins `MissionMetrics`, the Dashboard panel and the Compare page.
   - **Frontend:** an Exploration overlay on the 2D map (key `E`) and a matching 3D layer, with a legend; the KPI on mission cards.

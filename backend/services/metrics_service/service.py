@@ -12,7 +12,7 @@ from core.repositories import (
     AnomalyRepository, EnvironmentRepository, MissionRepository, PlanRepository,
     RoverRepository, SampleRepository, TelemetryRepository,
 )
-from .kpis import Interval, battery_consumed, covered_seconds, downtime_intervals, pct, rate_per
+from .kpis import Interval, battery_consumed, covered_seconds, downtime_intervals, paired_intervals, pct, rate_per
 from .schemas import Deviations, MissionMetrics, RoverMetrics
 
 _DISABLING = {AnomalyType.WHEEL_STUCK, AnomalyType.GEYSER_PROXIMITY, AnomalyType.COMM_LOSS}
@@ -141,6 +141,12 @@ class MetricsService:
         ]
         still_down = rover.state in _DOWN_STATES
         intervals = downtime_intervals(disabling, entries, recoveries, min(now, window_end), still_down)
+        # Out of contact (contact watchdog): from rover.contact_lost to rover.contact_restored.
+        intervals += paired_intervals(
+            [_aware(e.timestamp) for e in events if kind(e) == "rover.contact_lost"],
+            [_aware(e.timestamp) for e in events if kind(e) == "rover.contact_restored"],
+            min(now, window_end),
+        )
         # Operating span: first to last telemetry, stretched to cover any downtime still open.
         stamps = [_aware(e.timestamp) for e in events]
         if stamps:

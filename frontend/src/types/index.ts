@@ -189,7 +189,7 @@ export interface TelemetryEvent {
 
 export type UplinkKind =
   | 'resolve_anomaly' | 'set_autonomy' | 'aegis_approve' | 'aegis_reject' | 'ground_target' | 'analyse_sample' | 'set_deviation_budget'
-  | 'instrument_maintenance' | 'set_resource_budget';
+  | 'instrument_maintenance' | 'set_resource_budget' | 'contact_recovery';
 
 export interface UplinkCommand {
   id: string;
@@ -499,6 +499,10 @@ export interface FleetRover {
   battery_pct: number;
   sol: number;
   trail: [number, number][];
+  /** Flagged by the contact watchdog. */
+  out_of_contact: boolean;
+  /** Seconds since ground last heard from it, while it should be transmitting. */
+  seconds_silent: number | null;
 }
 
 export interface FleetMission {
@@ -538,6 +542,7 @@ export interface FleetSummary {
   active_rovers: number;
   rovers_by_state: Partial<Record<RoverState, number>>;
   rovers_needing_attention: number;
+  rovers_out_of_contact: number;
   pending_anomalies: number;
   critical_anomalies: number;
   samples_collected: number;
@@ -629,4 +634,19 @@ export interface CompareResult {
   b: CompareSide;
   kpis: KpiDelta[];
   diverged_at: CheckpointSummary | null;
+}
+
+// ─── Contact watchdog (V7) ───────────────────────────────────────────────────
+
+/** Ground's view of whether it can hear a rover (GET /telemetry/contact/{mission_id}). */
+export interface ContactStatus {
+  rover_id: string;
+  mission_id: string;
+  last_heard_at: string | null;
+  seconds_silent: number | null;
+  /** Driving a plan, moving or sampling: it should be sending telemetry. */
+  expected_to_transmit: boolean;
+  out_of_contact: boolean;
+  lost_at: string | null;
+  recovery_uplink_id: string | null;
 }

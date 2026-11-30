@@ -52,9 +52,17 @@ class FleetService:
         self._anomalies = AnomalyRepository()
         self._samples = SampleRepository()
         self._comm: UplinkQueue | None = None
+        self._watchdog = None   # ContactWatchdog, for out-of-contact rovers
 
-    def wire(self, comm: UplinkQueue) -> None:
+    def wire(self, comm: UplinkQueue, watchdog=None) -> None:  # type: ignore[no-untyped-def]
         self._comm = comm
+        self._watchdog = watchdog
+
+    def _contact(self, rover_id: str) -> tuple[bool, float | None]:
+        status = self._watchdog.status_of(rover_id) if self._watchdog else None
+        if status is None:
+            return False, None
+        return status.out_of_contact, status.seconds_silent if status.expected_to_transmit else None
 
     async def overview(self, session: AsyncSession) -> FleetOverview:
         missions = [m for m in await self._missions.list(session) if m.status == MissionStatus.ACTIVE]
@@ -87,13 +95,14 @@ class FleetService:
                 rovers=[
                     FleetRover(id=r.id, name=r.name, x=r.x, y=r.y, state=r.state.value,
                                battery_pct=r.battery_pct, sol=r.sol_state.sol,
-                               trail=[tuple(p) for p in r.path_history[-TRAIL_CELLS:]])
+                               trail=[tuple(p) for p in r.path_history[-TRAIL_CELLS:]],
+                               out_of_contact=self._contact(r.id)[0], seconds_silent=self._contact(r.id)[1])
                     for r in rovers
                 ],
                 objectives=[FleetObjective(x=o.target_x, y=o.target_y, completed=o.completed) for o in m.objectives],
                 pending_anomalies=len(pending),
                 critical_anomalies=sum(1 for a in pending if a.severity in _URGENT),
-                rovers_needing_attention=sum(1 for r in rovers if r.state in _ATTENTION),
+                rovers_needing_attention=sum(1 for r in rovers if r.state in _ATTENTION or self._contact(r.id)[0]),
                 queued_uplinks=q,
             ))
             alerts += [
@@ -111,6 +120,7 @@ class FleetService:
             active_rovers=sum(len(c.rovers) for c in cards),
             rovers_by_state=dict(states),
             rovers_needing_attention=sum(c.rovers_needing_attention for c in cards),
+            rovers_out_of_contact=sum(1 for c in cards for r in c.rovers if r.out_of_contact),
             pending_anomalies=len(alerts),
             critical_anomalies=sum(1 for a in alerts if AnomalySeverity(a.severity) in _URGENT),
             samples_collected=samples, samples_analysed=analysed, opportunistic_detours=detours,

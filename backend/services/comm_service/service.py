@@ -62,6 +62,13 @@ class CommWindowService:
     def queue_for(self, mission_id: str) -> list[UplinkCommand]:
         return list(self._queue.get(mission_id, []))
 
+    def cancel(self, mission_id: str, uplink_id: str) -> bool:
+        """Drop a queued command that has not been delivered (used by the contact watchdog)."""
+        items = self._queue.get(mission_id, [])
+        kept = [i for i in items if i.id != uplink_id or i.delivered]
+        self._queue[mission_id] = kept
+        return len(kept) < len(items)
+
     async def enqueue(
         self, mission_id: str, rover_id: str, kind: UplinkKind, payload: dict
     ) -> UplinkCommand:
@@ -165,6 +172,8 @@ class CommWindowService:
                 session, rover_id, AutonomyLevel(payload["level"])
             )
             return rover.model_dump(mode="json") if rover else None
+        if kind == UplinkKind.CONTACT_RECOVERY:
+            return await self._simulation.recover_contact(session, mission_id, rover_id)
         if kind == UplinkKind.SET_RESOURCE_BUDGET:
             rover = await self._simulation.set_resource_budget(
                 session, rover_id, payload.get("max_steps_per_sol"), payload.get("battery_reserve_pct")

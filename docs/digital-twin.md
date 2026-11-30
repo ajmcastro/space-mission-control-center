@@ -255,7 +255,7 @@ The event persistence listener also records important non-command events, each s
 |---|---|
 | `anomaly_detected` | Anomalies |
 | `mission_event` | FPS decisions, replans, terrain changes, mission lifecycle, plan execution starts, checkpoints and branches |
-| `state_change` | Safe-mode entry and exit, and ground recoveries (`rover.state_changed`) |
+| `state_change` | Safe-mode entry and exit, ground recoveries (`rover.state_changed`), and contact lost / restored (`rover.contact_lost`, `rover.contact_restored`) |
 | `science_event` | Sample analysis start, results and archiving |
 | `opportunistic_science` | Onboard detours |
 | `hazard_event` | Hazard-map marks, reroutes and clears |

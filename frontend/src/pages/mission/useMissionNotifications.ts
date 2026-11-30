@@ -1,18 +1,37 @@
 import { useEffect, useRef } from 'react';
-import { Ban, CheckCircle2, GitBranch, Route, Shield, Target, Construction, Wrench } from 'lucide-react';
+import { Ban, CheckCircle2, GitBranch, Route, Shield, Target, Construction, Wrench, WifiOff, Wifi } from 'lucide-react';
 import { toast } from '@/store/uiStore';
 import { ANOMALY_ICON, SEVERITY_TONE, humanize } from '@/theme/semantic';
-import type { Anomaly, HazardMap, Mission, Rover } from '@/types';
+import type { Anomaly, ContactStatus, HazardMap, Mission, Rover } from '@/types';
+import { formatSilence } from '@/lib/uplink';
 
 /**
  * Raises toasts for events the operator should notice without watching every panel:
  * new anomalies, rovers entering safe mode, opportunistic detours, hazards added to the shared map,
- * hazard reroutes, instruments turning degraded or offline, completed objectives and mission completion.
+ * hazard reroutes, instruments turning degraded or offline, rovers going out of contact and back,
+ * completed objectives and mission completion.
  * The first loaded snapshot is the baseline, so opening a mission never replays old events as toasts.
  */
 export function useMissionNotifications(
   mission: Mission | undefined, rovers: Rover[], anomalies: Anomaly[], ready: boolean, hazards?: HazardMap,
+  contacts?: ContactStatus[],
 ) {
+  const lostContact = useRef<Set<string> | null>(null);
+  useEffect(() => {
+    if (!ready || !contacts) return;
+    const now = new Set(contacts.filter(c => c.out_of_contact).map(c => c.rover_id));
+    if (!lostContact.current) { lostContact.current = now; return; }
+    for (const c of contacts) {
+      const name = rovers.find(r => r.id === c.rover_id)?.name ?? 'Rover';
+      if (c.out_of_contact && !lostContact.current.has(c.rover_id)) {
+        toast({ tone: 'danger', icon: WifiOff, title: `Lost contact with ${name}`, body: `No telemetry for ${formatSilence(c.seconds_silent)}. A recovery command is going out through the uplink.`, durationMs: 9000 });
+      } else if (!c.out_of_contact && lostContact.current.has(c.rover_id)) {
+        toast({ tone: 'ok', icon: Wifi, title: `Contact restored with ${name}` });
+      }
+    }
+    lostContact.current = now;
+  }, [contacts, rovers, ready]);
+
   const seenAnomalies = useRef<Set<string> | null>(null);
   const roverStates = useRef<Map<string, string> | null>(null);
   const roverDetours = useRef<Map<string, number> | null>(null);

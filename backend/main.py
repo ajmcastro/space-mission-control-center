@@ -19,6 +19,7 @@ from services.planning_service.service import PlanningService
 from services.simulation_service.service import SimulationService
 from services.explainability_service.service import ExplainabilityService
 from services.comm_service.service import FLUSH_POLL_SECONDS, CommWindowService
+from services.telemetry_service.watchdog import ContactWatchdog
 from services.sample_service.service import SampleService
 from services.hazard_service.service import HazardMapService
 from services.metrics_service.service import MetricsService
@@ -118,6 +119,9 @@ async def _event_persist_listener(bus: EventBus, inflight: set[asyncio.Task]) ->
         # Mission Replay & What-If (PLAN_EXECUTION_STARTED stays a generic mission event)
         EventType.CHECKPOINT_SAVED:          TelemetryType.MISSION_EVENT,
         EventType.MISSION_BRANCHED:          TelemetryType.MISSION_EVENT,
+        # Contact watchdog
+        EventType.ROVER_CONTACT_LOST:        TelemetryType.STATE_CHANGE,
+        EventType.ROVER_CONTACT_RESTORED:    TelemetryType.STATE_CHANGE,
     }
 
     repo = TelemetryRepository()
@@ -211,7 +215,9 @@ async def lifespan(app: FastAPI):
 
     # Comm window service needs the simulation service (autonomy/AEGIS) and the
     # extracted anomaly-resolution logic to actually deliver a queued uplink.
-    app.state.fleet_service.wire(app.state.comm_service)
+    app.state.watchdog = ContactWatchdog(bus, AsyncSessionLocal)
+    app.state.watchdog.wire(app.state.simulation_service, app.state.comm_service)
+    app.state.fleet_service.wire(app.state.comm_service, app.state.watchdog)
     from services.telemetry_service.service import resolve_anomaly as _resolve_anomaly
     app.state.comm_service.wire(
         app.state.simulation_service, _resolve_anomaly, app.state.sample_service
@@ -230,6 +236,7 @@ async def lifespan(app: FastAPI):
     )
     app.state.hazard_service.start()
     app.state.replay_service.start()
+    app.state.watchdog.start()
 
     log.info("services_ready", bus=bus.__class__.__name__)
     yield
@@ -237,6 +244,8 @@ async def lifespan(app: FastAPI):
     # Cancel background work and wait for it to unwind while this event loop is still
     # running; leaving cancelled tasks pending lets them release DB sessions only at
     # loop teardown, which deadlocks the shared SQLite connection.
+    # The watchdog first: a recovery it delivers can start a plan on the simulation service.
+    await app.state.watchdog.shutdown()
     await app.state.sample_service.shutdown()
     await app.state.simulation_service.shutdown()
     await app.state.hazard_service.shutdown()

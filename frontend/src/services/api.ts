@@ -1,6 +1,6 @@
 import axios from 'axios';
 import type {
-  HazardMap, InstrumentKind, InstrumentReport, MissionMetrics, FleetOverview,
+  HazardMap, InstrumentKind, InstrumentReport, MissionMetrics, FleetOverview, ContactStatus,
   CheckpointSummary, BranchRequest, BranchResult, BranchInfo, CompareResult,
   Mission, Rover, Environment, Plan, Anomaly, TelemetryEvent,
   AutonomyLevel, AegisProposal, CommStatus, UplinkCommand, UplinkResult, Sample, SampleSummary,
@@ -103,6 +103,8 @@ export const telemetryApi = {
   /** The newest `limit` events of the given telemetry types, oldest first. */
   getLatestOfTypes: (missionId: string, types: string[], limit = 30) =>
     http.get<TelemetryEvent[]>(`/telemetry/events/${missionId}`, { params: { limit, types: types.join(',') } }).then(r => r.data),
+  contact: (missionId: string) =>
+    http.get<ContactStatus[]>(`/telemetry/contact/${missionId}`).then(r => r.data),
   getAnomalies: (missionId?: string) => {
     const url = missionId ? `/telemetry/anomalies/${missionId}` : '/telemetry/anomalies';
     return http.get<Anomaly[]>(url).then(r => r.data);

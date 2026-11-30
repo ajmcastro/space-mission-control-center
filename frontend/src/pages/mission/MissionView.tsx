@@ -34,6 +34,7 @@ import { useSamples } from '@/hooks/useSamples';
 import { useClearHazards, useHazardMap } from '@/hooks/useHazards';
 import { useCheckpoints } from '@/hooks/useReplay';
 import { WhatIfPanel } from '@/components/WhatIfPanel';
+import { useContact } from '@/hooks/useContact';
 
 type TabId = 'map' | '3d' | 'telemetry' | 'charts' | 'timeline' | 'explain' | 'anomalies' | 'samples' | 'instruments';
 const TABS: { id: TabId; label: string; icon: LucideIcon }[] = [
@@ -95,7 +96,8 @@ function MissionWorkspace({ missionId }: { missionId: string }) {
   const [cursorTime, setCursorTime] = useState<string | null>(null);
   const telemetryBuffer = useMissionStore(s => s.telemetryBuffer);
   useTelemetrySocket(missionId);
-  useMissionNotifications(mission, rovers, anomalies, roversLoaded && anomaliesLoaded, hazardMap);
+  const { data: contacts } = useContact(missionId);
+  useMissionNotifications(mission, rovers, anomalies, roversLoaded && anomaliesLoaded, hazardMap, contacts);
 
   const startMission = useStartMission();
   const spawnRover = useSpawnRover();

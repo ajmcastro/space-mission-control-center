@@ -1,9 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { formatDistanceToNowStrict } from 'date-fns';
-import {
-  Satellite, Bot, ShieldAlert, TriangleAlert, FlaskConical, SatelliteDish, BatteryMedium, Moon, ArrowUpRight, Globe2,
-} from 'lucide-react';
+import { Satellite, Bot, ShieldAlert, TriangleAlert, FlaskConical, SatelliteDish, BatteryMedium, Moon, ArrowUpRight, Globe2, WifiOff } from 'lucide-react';
 import { useFleetOverview } from '@/hooks/useFleet';
 import { useThemeColors } from '@/hooks/useThemeColors';
 import { Kpi } from '@/components/Kpi';
@@ -37,7 +35,9 @@ function MissionTile({ m, roverColors }: { m: FleetMission; roverColors: string[
           <span key={r.id} className="fleet-rover" title={`${r.name}: ${humanize(r.state)} · sol ${r.sol}`}>
             <span className="fleet-rover-dot" style={{ background: roverColors[i % roverColors.length] }} />
             <span className="truncate">{r.name}</span>
-            <Badge tone={ROVER_STATE_TONE[r.state] ?? 'neutral'}>{humanize(r.state)}</Badge>
+            {r.out_of_contact
+              ? <Badge tone="danger" icon={WifiOff}>no contact</Badge>
+              : <Badge tone={ROVER_STATE_TONE[r.state] ?? 'neutral'}>{humanize(r.state)}</Badge>}
             <span className="mono" style={{ color: toneVar(batteryTone(r.battery_pct)) }}>{r.battery_pct.toFixed(0)}%</span>
           </span>
         ))}
@@ -103,7 +103,7 @@ export function Fleet() {
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 12, marginBottom: 20 }}>
           <Kpi label="Active missions" value={s.active_missions} sub="running on the surface" icon={Satellite} t="accent" />
           <Kpi label="Active rovers" value={s.active_rovers} sub={states.map(([k, n]) => `${n} ${humanize(k)}`).join(' · ') || 'none deployed'} icon={Bot} t="info" />
-          <Kpi label="Need ground" value={s.rovers_needing_attention} sub="safe mode, stuck or comm lost" icon={ShieldAlert} t={s.rovers_needing_attention ? 'cyan' : 'neutral'} />
+          <Kpi label="Need ground" value={s.rovers_needing_attention} sub={s.rovers_out_of_contact ? `${s.rovers_out_of_contact} out of contact · safe mode, stuck or comm lost` : 'safe mode, stuck, comm lost or out of contact'} icon={ShieldAlert} t={s.rovers_needing_attention ? 'cyan' : 'neutral'} />
           <Kpi label="Open alerts" value={s.pending_anomalies} sub={`${s.critical_anomalies} critical or high`} icon={TriangleAlert} t={s.critical_anomalies ? 'danger' : s.pending_anomalies ? 'warn' : 'neutral'} />
           <Kpi label="Science events" value={s.science_events} sub={`${s.samples_collected} samples · ${s.samples_analysed} analysed · ${s.opportunistic_detours} detours`} icon={FlaskConical} t="violet" />
           <Kpi label="Queued uplinks" value={s.queued_uplinks} sub="waiting for a comm window" icon={SatelliteDish} t={s.queued_uplinks ? 'warn' : 'neutral'} />

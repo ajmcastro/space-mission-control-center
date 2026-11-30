@@ -17,6 +17,7 @@ from services.hazard_service.service import HazardMapService
 from services.metrics_service.service import MetricsService
 from services.fleet_service.service import FleetService
 from services.replay_service.service import ReplayService
+from services.telemetry_service.watchdog import ContactWatchdog
 
 
 async def get_session() -> AsyncGenerator[AsyncSession, None]:
@@ -62,3 +63,7 @@ def get_fleet_service(request: Request) -> FleetService:
 
 def get_replay_service(request: Request) -> ReplayService:
     return request.app.state.replay_service
+
+
+def get_watchdog(request: Request) -> ContactWatchdog:
+    return request.app.state.watchdog

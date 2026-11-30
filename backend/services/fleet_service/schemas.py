@@ -12,6 +12,8 @@ class FleetRover(BaseModel):
     battery_pct: float
     sol: int
     trail: list[tuple[int, int]]       # the last few cells driven, oldest first
+    out_of_contact: bool = False       # flagged by the contact watchdog
+    seconds_silent: float | None = None  # since ground last heard from it (while it should be transmitting)
 
 
 class FleetObjective(BaseModel):
@@ -56,6 +58,7 @@ class FleetSummary(BaseModel):
     active_rovers: int
     rovers_by_state: dict[str, int]
     rovers_needing_attention: int
+    rovers_out_of_contact: int
     pending_anomalies: int
     critical_anomalies: int
     samples_collected: int

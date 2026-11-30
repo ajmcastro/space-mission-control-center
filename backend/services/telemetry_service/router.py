@@ -8,7 +8,8 @@ from core.models.anomaly import Anomaly, AnomalyResolution
 from core.models.comm import UplinkKind
 from core.repositories import TelemetryRepository, AnomalyRepository
 from core.events import MissionEvent, EventType
-from api.deps import get_session, get_comm_service
+from api.deps import get_session, get_comm_service, get_watchdog
+from services.telemetry_service.watchdog import ContactStatus, ContactWatchdog
 from services.comm_service.service import CommWindowService
 from services.comm_service.schemas import UplinkResult
 
@@ -149,3 +150,10 @@ async def push_telemetry_event(event: MissionEvent) -> None:
             "type": "telemetry",
             "data": payload,
         })
+
+
+@router.get("/contact/{mission_id}", response_model=list[ContactStatus])
+async def contact_status(mission_id: str, watchdog: ContactWatchdog = Depends(get_watchdog)) -> list[ContactStatus]:
+    """Contact watchdog view of a mission's rovers: when ground last heard from each one and
+    whether it is out of contact. Rovers are listed once the watchdog has evaluated them (within a second)."""
+    return watchdog.status_for(mission_id)

@@ -1,8 +1,9 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Pencil, Play, Plus, Network, Trash2, Check, X, Sparkles, PanelRight, GitFork, Scale, SatelliteDish } from 'lucide-react';
+import { Pencil, Play, Plus, Network, Trash2, Check, X, Sparkles, PanelRight, GitFork, Scale, SatelliteDish, WifiOff } from 'lucide-react';
 import { useDeleteMission, useMission, useUpdateMission } from '@/hooks/useMissions';
 import { useUplinkQueue } from '@/hooks/useComm';
+import { useContact } from '@/hooks/useContact';
 import { UplinkEta } from '@/components/UplinkEta';
 import { UPLINK_KIND_LABEL, nextDelivery } from '@/lib/uplink';
 import { MISSION_STATUS_TONE } from '@/theme/semantic';
@@ -32,6 +33,8 @@ export function MissionHeader(p: Props) {
   const updateMission = useUpdateMission();
   const deleteMission = useDeleteMission();
   const { data: queue = [] } = useUplinkQueue(mission.id);
+  const { data: contacts = [] } = useContact(mission.id);
+  const lost = contacts.filter(c => c.out_of_contact);
   const { data: source } = useMission(mission.branch_of ?? '');
   const [editing, setEditing] = useState(false);
   const [name, setName] = useState('');
@@ -97,6 +100,12 @@ export function MissionHeader(p: Props) {
             </div>
             <Meter value={mission.progress_pct} tone={mission.progress_pct >= 100 ? 'violet' : 'ok'} />
           </div>
+          {lost.length > 0 && (
+            <Badge tone="danger" icon={WifiOff}
+              title={`Ground has not heard from: ${lost.map(c => rovers.find(r => r.id === c.rover_id)?.name ?? 'a rover').join(', ')}`}>
+              {lost.length} out of contact
+            </Badge>
+          )}
           {queue.length > 0 && (() => {
             const next = nextDelivery(queue) ?? queue[0];
             const lines = queue.map(u => `${UPLINK_KIND_LABEL[u.kind]} for ${rovers.find(r => r.id === u.rover_id)?.name ?? 'a rover'}`);

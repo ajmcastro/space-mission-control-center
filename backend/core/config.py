@@ -73,6 +73,9 @@ class Settings(BaseSettings):
     fps_sol_anomaly_limit: int = 3           # medium-or-worse anomalies in one sol that force safe mode (0 = off)
     fps_steep_slope: float = 0.6             # |elevation| at which a stuck wheel reverses and replans at once
 
+    # Contact watchdog (V7)
+    watchdog_timeout_seconds: float = 10.0   # silence from a rover that should be transmitting before it is out of contact
+
     # Dynamic Terrain Events (V4)
     terrain_geyser_cycle_ticks: int = 15         # steps between geyser eruption/dormancy evaluations
     terrain_geyser_flip_prob: float = 0.35       # probability each geyser changes state per cycle

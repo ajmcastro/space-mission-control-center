@@ -290,6 +290,44 @@ class SimulationService:
         log.info("rover_budget_updated", rover=rover.name, budget=rover.budget.model_dump())
         return rover
 
+    async def recover_contact(self, session: AsyncSession, mission_id: str, rover_id: str) -> dict:
+        """Delivery of the contact watchdog's recovery uplink.
+
+        A rover whose plan loop is still running is left alone (it will be heard again). One
+        left moving or sampling with no loop (the loop died, or the server restarted mid-plan)
+        is reset to idle and resumes its remaining objectives from where it is."""
+        if self.is_executing(rover_id):
+            return {"recovered": False, "reason": "plan loop still running; waiting for telemetry"}
+        rover = await self._rovers.get(session, rover_id)
+        mission = await self._missions.get(session, mission_id)
+        if not rover or not mission:
+            return {"recovered": False, "reason": "rover or mission not found"}
+        if rover.state not in (RoverState.MOVING, RoverState.SAMPLING):
+            return {"recovered": False, "reason": f"rover is {rover.state.value}; nothing to resume"}
+        rover.state = RoverState.IDLE
+        await self._rovers.save(session, rover)
+        await session.commit()
+
+        env = await self._envs.current(session, mission)
+        if env is None:
+            return {"recovered": True, "resumed_steps": 0, "reason": "environment not found"}
+        await self._attach_hazards(session, env, mission_id)
+        previous = [p for p in await self._plans.list_for_mission(session, mission_id) if p.rover_id == rover_id]
+        assigned = (previous[-1].metadata.get("assigned_objectives") if previous else None) or []
+        scope = set(assigned) or None
+        cmds = self._fps.replan_commands(rover, self._replan_scope(mission, scope), env.grid)
+        if not cmds:
+            return {"recovered": True, "resumed_steps": 0, "reason": "nothing left to do"}
+        plan = Plan(mission_id=mission_id, rover_id=rover_id, planner=PlannerType.ASTAR,
+                    metadata={"recovery": "contact_watchdog", **({"assigned_objectives": assigned} if assigned else {})})
+        plan.steps = [PlanStep(sequence=i, command=c, rationale="Contact recovery: resume") for i, c in enumerate(cmds)]
+        plan.estimated_steps = len(plan.steps)
+        await self._plans.save(session, plan)
+        await session.commit()
+        await self.run_plan(mission_id, plan.id)
+        log.info("contact_recovery_resumed", rover_id=rover_id, steps=len(plan.steps))
+        return {"recovered": True, "resumed_steps": len(plan.steps), "plan_id": plan.id}
+
     def get_aegis_proposal(self, rover_id: str) -> AegisTarget | None:
         return self._aegis_proposals.get(rover_id)
 

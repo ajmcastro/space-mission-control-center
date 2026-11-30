@@ -1,11 +1,13 @@
 import type { ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Bot, Check, Construction, GitBranch, Shield, X, Battery, BatteryWarning, Moon, Package, SatelliteDish, TriangleAlert } from 'lucide-react';
-import type { Rover, AutonomyLevel, AegisProposal, UplinkResult } from '@/types';
+import { Bot, Check, Construction, GitBranch, Shield, X, Battery, BatteryWarning, Moon, Package, SatelliteDish, TriangleAlert, WifiOff } from 'lucide-react';
+import type { Rover, AutonomyLevel, AegisProposal, UplinkResult, ContactStatus } from '@/types';
 import { simulationApi } from '@/services/api';
 import { useUplinkQueue } from '@/hooks/useComm';
+import { useContact } from '@/hooks/useContact';
+import { useNow } from '@/hooks/useNow';
 import { UplinkEta } from '@/components/UplinkEta';
-import { UPLINK_KIND_LABEL, queuedToastBody } from '@/lib/uplink';
+import { UPLINK_KIND_LABEL, formatSilence, queuedToastBody } from '@/lib/uplink';
 import { toast } from '@/store/uiStore';
 import {
   INSTRUMENT_ICON, INSTRUMENT_LABEL, INSTRUMENT_STATUS_TONE,
@@ -27,6 +29,14 @@ interface Props {
 const DEVIATION_OPTIONS = [0, 1, 2, 3, 4, 5];
 const STEPS_PER_SOL = [10, 15, 20, 30, 40];
 const RESERVES = [10, 15, 20, 30];
+
+/** "no telemetry since 7:44:02 PM (0:44 ago)", ticking every second. */
+function SilenceSince({ contact }: { contact: ContactStatus }) {
+  const now = useNow();
+  if (!contact.last_heard_at) return <>no telemetry received yet</>;
+  const at = new Date(contact.last_heard_at);
+  return <>no telemetry since {at.toLocaleTimeString()} (<span className="mono">{formatSilence((now - at.getTime()) / 1000)}</span> ago)</>;
+}
 
 function notifyQueued(result: UplinkResult, action: string) {
   if (!result.delivered) {
@@ -101,6 +111,8 @@ export function RoverStatus({ rover, index = 0, missionId, selected, onSelect, c
 
   const { data: queue = [] } = useUplinkQueue(missionId ?? '');
   const myQueue = queue.filter(u => u.rover_id === rover.id);
+  const { data: contacts = [] } = useContact(missionId ?? '');
+  const contact = contacts.find(c => c.rover_id === rover.id);
 
   const color = roverColorVar(index);
 
@@ -124,9 +136,19 @@ export function RoverStatus({ rover, index = 0, missionId, selected, onSelect, c
               <Badge tone="orange" icon={Construction}>{rover.hazard_reroutes}</Badge>
             </span>
           )}
+          {contact?.out_of_contact && <Badge tone="danger" icon={WifiOff}>no contact</Badge>}
           <Badge tone={stateTone}>{humanize(rover.state)}</Badge>
         </span>
       </div>
+
+      {contact?.out_of_contact && (
+        <Callout tone="danger" icon={WifiOff}>
+          <b>Out of contact:</b> <SilenceSince contact={contact} />.
+          <div style={{ opacity: 0.8, marginTop: 2 }}>
+            {contact.recovery_uplink_id ? 'A recovery command is queued for the next uplink window.' : 'A recovery command was sent; waiting to hear from the rover.'}
+          </div>
+        </Callout>
+      )}
 
       {myQueue.length > 0 && (
         <div className="uplink-list" onClick={e => e.stopPropagation()}>

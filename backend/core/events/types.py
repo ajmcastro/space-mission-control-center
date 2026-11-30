@@ -83,6 +83,10 @@ class EventType(str, Enum):
     CHECKPOINT_SAVED       = "replay.checkpoint_saved"
     MISSION_BRANCHED       = "replay.mission_branched"  # a what-if branch was created from this mission
 
+    # Contact watchdog (V7)
+    ROVER_CONTACT_LOST     = "rover.contact_lost"       # ground stopped hearing from a rover that should be transmitting
+    ROVER_CONTACT_RESTORED = "rover.contact_restored"   # it transmitted again, or no longer needs to
+
 
 class MissionEvent(BaseModel):
     id: str = Field(default_factory=lambda: str(uuid4()))
