@@ -32,7 +32,7 @@ It is designed as an educational and portfolio project exploring how software ar
 - 🔀 **Opportunistic science**: rovers detour on their own, within a per-rover deviation budget, to grab a nearby sample or survey a feature, and every deviation is logged and explainable
 - 🚧 **Shared hazard maps**: terrain that stuck or damaged one rover is avoided by every planner, and rovers already driving reroute around it
 - 🌗 **Resource-aware scheduling**: per-rover budgets (sample cache, drive steps per sol, battery reserve); rovers rest and recharge between sols or refuse activities rather than fail mid-drive, plans forecast their sols, and the Timeline shows sol lanes
-- 📡 Communication windows with queued command uplink
+- 📡 Communication windows with queued command uplink and live delivery countdowns
 - 🧪 **Sample chain of custody**: every sample registered at collection, analysed onboard via uplink-gated commands and archived by the science team, with a Claude science brief
 - 🔧 **Instrument health**: each rover's camera, drill and spectrometer wear with use and anomalies, raise sensor faults when degraded, go offline when worn out, and are recalibrated by uplinked ground commands, with rule-based and Claude maintenance advice
 - 📈 **Operations metrics**: science return per battery charge, plan adherence, rover uptime and terrain coverage for every mission
@@ -269,6 +269,7 @@ Onboard detours taken while the plan ran are listed above the step table and inc
   <img src="images/light/31.Mission3DReplayDecisions.png" alt="3D replay decisions in light theme" width="470">
   <img src="images/light/32.Mission3DMastcamDegraded.png" alt="Degraded mast camera in light theme" width="470">
   <img src="images/light/33.Mission3DOriginalTracks.png" alt="Original tracks in light theme" width="470">
+  <img src="images/light/34.MissionUplinkQueue.png" alt="Queued uplinks in light theme" width="470">
 </p>
 
 Every screenshot above also exists in the light theme in [`images/light/`](images/light/).
@@ -554,7 +555,13 @@ Command    Command
        Next Uplink Window
 ```
 
-Only ground intervention is gated: anomaly resolution, autonomy changes, AEGIS approvals, ground targets, sample analyses, budget changes and instrument recalibrations. The rover keeps executing its onboard plan, so it must be capable of continuing without assuming permanent connectivity to Earth. See [Communications](docs/communications.md).
+Only ground intervention is gated: anomaly resolution, autonomy changes, AEGIS approvals, ground targets, sample analyses, budget changes and instrument recalibrations. The rover keeps executing its onboard plan, so it must be capable of continuing without assuming permanent connectivity to Earth.
+
+Every queued command shows when it will be delivered: a live countdown on the mission header, the rover card, the Samples and Instruments tabs, the 3D target markers and the toasts, and expected and delivered marks on the Timeline. See [Communications](docs/communications.md).
+
+<p align="center">
+  <img src="images/34.MissionUplinkQueue.png" alt="Queued ground commands with their delivery countdown" width="950">
+</p>
 
 ---
 

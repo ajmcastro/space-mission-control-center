@@ -5,6 +5,8 @@ import {
 } from 'lucide-react';
 import { useLLMExplain } from '@/hooks/useExplain';
 import { useUplinkQueue } from '@/hooks/useComm';
+import { UplinkEta } from '@/components/UplinkEta';
+import { queuedToastBody } from '@/lib/uplink';
 import { useHotkeys } from '@/hooks/useHotkeys';
 import { useInstrumentReport, useMaintainInstrument } from '@/hooks/useInstruments';
 import { useUIStore, toast, type Command } from '@/store/uiStore';
@@ -12,7 +14,7 @@ import { Badge, Button, Callout, EmptyState, Kbd, Meter, Select, Stat } from '@/
 import {
   INSTRUMENT_ICON, INSTRUMENT_LABEL, INSTRUMENT_STATUS_TONE, toneVar, type Tone,
 } from '@/theme/semantic';
-import type { Anomaly, Instrument, InstrumentKind, InstrumentReport, Rover } from '@/types';
+import type { Anomaly, Instrument, InstrumentKind, InstrumentReport, Rover, UplinkCommand } from '@/types';
 
 const PRIORITY_TONE: Record<string, Tone> = { high: 'danger', medium: 'warn', low: 'info' };
 const BUSY = new Set(['moving', 'sampling', 'analysing']);
@@ -34,9 +36,9 @@ export function InstrumentsTab({ missionId, rovers, roverColors, anomalies }: {
   const brief = useLLMExplain('instruments', rover?.id ?? null);
   useEffect(() => { brief.reset(); }, [rover?.id]);  // a brief belongs to one rover
 
-  const queued = useMemo(() => new Set(queue
+  const queued = useMemo(() => new Map(queue
     .filter(q => q.kind === 'instrument_maintenance' && !q.delivered && q.rover_id === rover?.id)
-    .map(q => String(q.payload.instrument))), [queue, rover?.id]);
+    .map(q => [String(q.payload.instrument), q] as const)), [queue, rover?.id]);
   const faults = useMemo(
     () => anomalies.filter(a => a.type === 'sensor_fault' && a.rover_id === rover?.id).slice().reverse(),
     [anomalies, rover?.id],
@@ -58,7 +60,7 @@ export function InstrumentsTab({ missionId, rovers, roverColors, anomalies }: {
       onSuccess: r => {
         const res = r.result as { maintained?: boolean; reason?: string; health_after?: number } | null;
         if (!r.delivered) {
-          toast({ tone: 'warn', icon: SatelliteDish, title: `${INSTRUMENT_LABEL[kind]} recalibration queued`, body: 'Uplink window is closed. It will be sent at the next window.' });
+          toast({ tone: 'warn', icon: SatelliteDish, title: `${INSTRUMENT_LABEL[kind]} recalibration queued`, body: queuedToastBody(r.uplink) });
         } else if (res?.maintained) {
           toast({ tone: 'ok', icon: Wrench, title: `${INSTRUMENT_LABEL[kind]} recalibrated`, body: `${rover.name}: health now ${res.health_after?.toFixed(0)} %.` });
         } else {
@@ -111,7 +113,7 @@ export function InstrumentsTab({ missionId, rovers, roverColors, anomalies }: {
           <div className="instrument-grid">
             {(report?.instruments ?? rover.instruments).map(inst => (
               <InstrumentCard key={inst.kind} inst={inst} report={report} blocker={blocker(inst)}
-                queued={queued.has(inst.kind)} busy={maintainMut.isPending} onRecalibrate={() => recalibrate(inst.kind)} />
+                queued={queued.get(inst.kind)} busy={maintainMut.isPending} onRecalibrate={() => recalibrate(inst.kind)} />
             ))}
           </div>
 
@@ -217,7 +219,7 @@ export function InstrumentsTab({ missionId, rovers, roverColors, anomalies }: {
 }
 
 function InstrumentCard({ inst, report, blocker, queued, busy, onRecalibrate }: {
-  inst: Instrument; report: InstrumentReport | undefined; blocker: string | null; queued: boolean; busy: boolean;
+  inst: Instrument; report: InstrumentReport | undefined; blocker: string | null; queued: UplinkCommand | undefined; busy: boolean;
   onRecalibrate: () => void;
 }) {
   const Icon = INSTRUMENT_ICON[inst.kind];
@@ -253,7 +255,7 @@ function InstrumentCard({ inst, report, blocker, queued, busy, onRecalibrate }: 
         {inst.status === 'nominal' && left != null ? `~${left} uses to degraded · ` : ''}last used {clock(inst.last_used_at)}
       </div>
       {queued
-        ? <Badge tone="warn" icon={SatelliteDish}>recalibration queued</Badge>
+        ? <Badge tone="warn" icon={SatelliteDish}>recalibration queued · <UplinkEta uplink={queued} /></Badge>
         : (
           <span title={blocker ?? 'Restore health up to the recoverable ceiling'}>
             <Button size="sm" block icon={Wrench} tone={inst.status === 'nominal' ? undefined : t}

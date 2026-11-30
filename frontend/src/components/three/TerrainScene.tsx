@@ -15,6 +15,7 @@ import { CellDetails } from '@/components/GridMap';
 import { Kbd, Select } from '@/components/ui/primitives';
 import { useHotkeys } from '@/hooks/useHotkeys';
 import { useCommStatus, useUplinkQueue } from '@/hooks/useComm';
+import { queuedToastBody } from '@/lib/uplink';
 import { useHazardMap } from '@/hooks/useHazards';
 import { useSamples } from '@/hooks/useSamples';
 import { useCheckpoints } from '@/hooks/useReplay';
@@ -425,7 +426,7 @@ export function TerrainScene({
       const res = await simulationApi.sendToTarget(selected.id, pick[0], pick[1]);
       toast(res.delivered
         ? { tone: 'ok', icon: Send, title: `${selected.name} is heading to (${pick[0]}, ${pick[1]})`, body: 'Route planned with A* and executing.' }
-        : { tone: 'warn', icon: Send, title: 'Target queued for uplink', body: `${selected.name} will receive it when the next comm window opens.` });
+        : { tone: 'warn', icon: Send, title: 'Target queued for uplink', body: `${selected.name}: ${queuedToastBody(res.uplink)}` });
       setPick(null);
       setTargeting(false);
     } catch (err) {
@@ -446,6 +447,7 @@ export function TerrainScene({
       id: u.id, x: Number(u.payload.x), y: Number(u.payload.y),
       roverName: rovers.find(r => r.id === u.rover_id)?.name ?? 'Rover',
       color: roverColors[u.rover_id] ?? '#f5b544',
+      uplink: u,
     }));
 
   const onHoverCell = (cell: [number, number] | null, x: number, y: number) => setHover(h => (h?.rover ? h : { cell, rover: null, x, y }));

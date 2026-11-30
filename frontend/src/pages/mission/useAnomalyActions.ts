@@ -3,6 +3,7 @@ import { SatelliteDish, TriangleAlert } from 'lucide-react';
 import { telemetryApi } from '@/services/api';
 import { toast } from '@/store/uiStore';
 import type { Anomaly } from '@/types';
+import { queuedToastBody } from '@/lib/uplink';
 
 /** Anomaly resolution through the uplink gate, with optimistic updates and toast feedback. */
 export function useAnomalyActions(missionId: string) {
@@ -21,7 +22,7 @@ export function useAnomalyActions(missionId: string) {
       if (!result.delivered) {
         // Not resolved yet: revert the optimistic flip until the uplink is delivered.
         if (ctx?.prev) qc.setQueryData(key, ctx.prev);
-        toast({ tone: 'warn', icon: SatelliteDish, title: 'Command queued', body: 'Uplink window is closed. It will be sent at the next window.' });
+        toast({ tone: 'warn', icon: SatelliteDish, title: 'Anomaly resolution queued', body: queuedToastBody(result.uplink) });
       }
       qc.invalidateQueries({ queryKey: ['comm-queue', missionId] });
     },
@@ -39,7 +40,7 @@ export function useAnomalyActions(missionId: string) {
     mutationFn: () => telemetryApi.dismissAll(missionId),
     onSuccess: (data) => {
       if (data.queued.length > 0) {
-        toast({ tone: 'warn', icon: SatelliteDish, title: `${data.queued.length} dismissal(s) queued`, body: 'Uplink window is closed. They will be sent at the next window.' });
+        toast({ tone: 'warn', icon: SatelliteDish, title: `${data.queued.length} dismissal(s) queued`, body: queuedToastBody(data.queued[0]).replace('It will', 'They will') });
       }
       qc.invalidateQueries({ queryKey: key });
       qc.invalidateQueries({ queryKey: ['rovers', missionId] });

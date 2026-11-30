@@ -61,7 +61,17 @@ Pending commands can be inspected through:
 GET /api/v1/comm/{mission_id}/queue
 ```
 
-A background flusher delivers queued actions when a communication window opens.
+A background flusher (`_comm_uplink_flusher` in `main.py`) polls every `FLUSH_POLL_SECONDS` (1 s) and delivers queued actions while a window is open.
+
+### Delivery estimates
+
+Every queued command carries `estimated_delivery_at`: the next window opening, worked out from the same schedule (`windows.next_delivery_at`). If a delivery fails, the command stays queued, `delivery_attempts` and `last_error` record the failure, and the estimate moves to the flusher's next poll (or the next window, if this one has closed).
+
+The UI shows a live "delivers in m:ss" wherever a command waits: the mission-header uplink badge, a list on the rover card, the Samples and Instruments tabs, the 3D queued-target markers and the "queued" toasts. The Timeline marks, on its window band, when each queued command was expected and when it was delivered (`comm.uplink_queued` / `comm.uplink_delivered`, stored as `mission_event` telemetry).
+
+<p align="center">
+  <img src="../images/34.MissionUplinkQueue.png" alt="Queued ground commands with their delivery countdown" width="900">
+</p>
 
 ## Gated Ground-Control Actions
 

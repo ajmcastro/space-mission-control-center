@@ -3,7 +3,8 @@ import * as THREE from 'three';
 import { useFrame } from '@react-three/fiber';
 import { Html } from '@react-three/drei';
 import { SatelliteDish } from 'lucide-react';
-import type { Anomaly, Rover } from '@/types';
+import type { Anomaly, Rover, UplinkCommand } from '@/types';
+import { UplinkEta } from '@/components/UplinkEta';
 import { ANOMALY_ICON, SEVERITY_TONE, humanize, resolveActionLabel, tone } from '@/theme/semantic';
 import type { TerrainField } from './heightfield';
 
@@ -84,7 +85,7 @@ export function AnomalyMarkers({ field, anomalies, rovers, onResolve }: {
 
 /** Ground targets waiting in the uplink queue, drawn as pulsing rings with a label. */
 export function QueuedTargets({ field, targets }: {
-  field: TerrainField; targets: { id: string; x: number; y: number; roverName: string; color: string }[];
+  field: TerrainField; targets: { id: string; x: number; y: number; roverName: string; color: string; uplink: UplinkCommand }[];
 }) {
   return (
     <group>
@@ -93,8 +94,8 @@ export function QueuedTargets({ field, targets }: {
   );
 }
 
-function QueuedTarget({ field, x, y, roverName, color, index }: {
-  field: TerrainField; x: number; y: number; roverName: string; color: string; index: number;
+function QueuedTarget({ field, x, y, roverName, color, index, uplink }: {
+  field: TerrainField; x: number; y: number; roverName: string; color: string; index: number; uplink: UplinkCommand;
 }) {
   const ring = useRef<THREE.Mesh>(null);
   const p = field.cellToWorld(x, y);
@@ -113,7 +114,7 @@ function QueuedTarget({ field, x, y, roverName, color, index }: {
       <Html position={[0, 0.9, 0]} center zIndexRange={[20, 0]}>
         <div className="anomaly-pin" style={{ ['--tone' as string]: 'var(--c-warn)' }}>
           <span className="anomaly-pin-head" style={{ cursor: 'default' }}>
-            <SatelliteDish size={12} /> {roverName} · queued
+            <SatelliteDish size={12} /> {roverName} · <UplinkEta uplink={uplink} />
           </span>
         </div>
       </Html>

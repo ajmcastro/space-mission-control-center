@@ -204,7 +204,9 @@ The response is an `UplinkResult`: `delivered: true` when the route started now,
 
 ```bash
 curl -s $BASE/comm/status | python3 -m json.tool
-curl -s $BASE/comm/$MISSION_ID/queue | python3 -m json.tool
+# Each queued command has estimated_delivery_at, delivery_attempts and last_error
+curl -s $BASE/comm/$MISSION_ID/queue \
+  | python3 -c "import json,sys; [print(u['kind'], 'due', u['estimated_delivery_at'], 'attempts', u['delivery_attempts']) for u in json.load(sys.stdin)]"
 ```
 
 ## V5 — Sample Chain of Custody

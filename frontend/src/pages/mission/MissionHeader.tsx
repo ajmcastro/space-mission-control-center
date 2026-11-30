@@ -1,8 +1,10 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Pencil, Play, Plus, Network, Trash2, Check, X, Sparkles, PanelRight, GitFork, Scale } from 'lucide-react';
+import { Pencil, Play, Plus, Network, Trash2, Check, X, Sparkles, PanelRight, GitFork, Scale, SatelliteDish } from 'lucide-react';
 import { useDeleteMission, useMission, useUpdateMission } from '@/hooks/useMissions';
 import { useUplinkQueue } from '@/hooks/useComm';
+import { UplinkEta } from '@/components/UplinkEta';
+import { UPLINK_KIND_LABEL, nextDelivery } from '@/lib/uplink';
 import { MISSION_STATUS_TONE } from '@/theme/semantic';
 import { Badge, Button, Checkbox, Input, Meter, Textarea } from '@/components/ui/primitives';
 import type { Mission, Rover } from '@/types';
@@ -95,7 +97,15 @@ export function MissionHeader(p: Props) {
             </div>
             <Meter value={mission.progress_pct} tone={mission.progress_pct >= 100 ? 'violet' : 'ok'} />
           </div>
-          {queue.length > 0 && <Badge tone="warn" title="Ground commands waiting for the next uplink window">{queue.length} queued uplink</Badge>}
+          {queue.length > 0 && (() => {
+            const next = nextDelivery(queue) ?? queue[0];
+            const lines = queue.map(u => `${UPLINK_KIND_LABEL[u.kind]} for ${rovers.find(r => r.id === u.rover_id)?.name ?? 'a rover'}`);
+            return (
+              <Badge tone="warn" icon={SatelliteDish} title={`Ground commands waiting for the uplink window:\n${lines.join('\n')}`}>
+                {queue.length} queued · <UplinkEta uplink={next} prefix="next " />
+              </Badge>
+            );
+          })()}
           <Button variant="ghost" iconOnly icon={PanelRight} onClick={p.toggleSide}
             aria-label={p.sideOpen ? 'Hide side panel' : 'Show side panel'} title="Toggle side panel  \" />
         </div>

@@ -28,3 +28,8 @@ class UplinkCommand(BaseModel):
     queued_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
     delivered: bool = False
     delivered_at: datetime | None = None
+    # When the uplink flusher is expected to deliver it: the next window opening, or the
+    # next flusher poll after a failed attempt while the window is still open.
+    estimated_delivery_at: datetime | None = None
+    delivery_attempts: int = 0
+    last_error: str | None = None

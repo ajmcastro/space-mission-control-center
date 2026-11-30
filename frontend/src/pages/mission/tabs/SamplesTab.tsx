@@ -6,12 +6,14 @@ import {
 } from 'lucide-react';
 import { useLLMExplain } from '@/hooks/useExplain';
 import { useUplinkQueue } from '@/hooks/useComm';
+import { UplinkEta } from '@/components/UplinkEta';
+import { queuedToastBody } from '@/lib/uplink';
 import { useHotkeys } from '@/hooks/useHotkeys';
 import { useAnalyseSample, useArchiveSample, useSampleSummary } from '@/hooks/useSamples';
 import { useUIStore, toast, type Command } from '@/store/uiStore';
 import { Badge, Button, Callout, Dot, EmptyState, Input, Meter, Segmented, Select, Stat } from '@/components/ui/primitives';
 import { SAMPLE_STATE_TONE, humanize, significanceTone, toneVar, type Tone } from '@/theme/semantic';
-import type { Rover, Sample, SampleState } from '@/types';
+import type { Rover, Sample, SampleState, UplinkCommand } from '@/types';
 
 type Sort = 'newest' | 'oldest' | 'significance' | 'code';
 type Pane = 'sample' | 'brief';
@@ -61,9 +63,9 @@ export function SamplesTab({ missionId, samples, rovers, roverColors }: {
   const selected = samples.find(s => s.id === selectedId) ?? rows[0] ?? null;
   useEffect(() => { setNote(''); }, [selected?.id]);
 
-  const queuedIds = useMemo(() => new Set(queue
+  const queuedIds = useMemo(() => new Map(queue
     .filter(q => q.kind === 'analyse_sample' && !q.delivered)
-    .map(q => String(q.payload.sample_id))), [queue]);
+    .map(q => [String(q.payload.sample_id), q] as const)), [queue]);
   const cost = summary?.analysis_cost ?? 0;
 
   const blocker = (s: Sample): string | null => {
@@ -81,7 +83,7 @@ export function SamplesTab({ missionId, samples, rovers, roverColors }: {
   const runAnalyse = (s: Sample) => analyse.mutate(s.id, {
     onSuccess: r => r.delivered
       ? toast({ tone: 'violet', icon: Microscope, title: `${s.code} analysis commanded`, body: `Runs once ${s.rover_name} is parked.` })
-      : toast({ tone: 'warn', icon: SatelliteDish, title: `${s.code} analysis queued`, body: 'Uplink window is closed. It will be sent at the next window.' }),
+      : toast({ tone: 'warn', icon: SatelliteDish, title: `${s.code} analysis queued`, body: queuedToastBody(r.uplink) }),
     onError: (e: unknown) => toast({ tone: 'danger', icon: TriangleAlert, title: 'Analysis refused', body: (e as { response?: { data?: { detail?: string } } }).response?.data?.detail ?? 'Check the backend connection.' }),
   });
   const runArchive = (s: Sample) => archive.mutate({ sampleId: s.id, note }, {
@@ -182,7 +184,7 @@ export function SamplesTab({ missionId, samples, rovers, roverColors }: {
                     <td><span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>{s.night ? <Moon size={11} className="faint" /> : <Sun size={11} className="faint" />}{time(s.collected_at)}</span></td>
                     <td>
                       {queuedIds.has(s.id)
-                        ? <Badge tone="warn" icon={SatelliteDish}>queued</Badge>
+                        ? <Badge tone="warn" icon={SatelliteDish}>queued · <UplinkEta uplink={queuedIds.get(s.id)!} prefix="" /></Badge>
                         : awaitingPark(s)
                           ? <Badge tone="violet" icon={Hourglass}>commanded</Badge>
                           : <Badge tone={SAMPLE_STATE_TONE[s.state]}>{s.state}</Badge>}
@@ -220,7 +222,7 @@ export function SamplesTab({ missionId, samples, rovers, roverColors }: {
             : selected && (
               <SampleDetail
                 s={selected} cost={cost}
-                blocker={blocker(selected)} queued={queuedIds.has(selected.id)} awaitingPark={awaitingPark(selected)}
+                blocker={blocker(selected)} queued={queuedIds.get(selected.id)} awaitingPark={awaitingPark(selected)}
                 note={note} setNote={setNote}
                 onAnalyse={() => runAnalyse(selected)} analysing={analyse.isPending}
                 onArchive={() => runArchive(selected)} archiving={archive.isPending}
@@ -233,7 +235,7 @@ export function SamplesTab({ missionId, samples, rovers, roverColors }: {
 }
 
 function SampleDetail({ s, cost, blocker, queued, awaitingPark, note, setNote, onAnalyse, analysing, onArchive, archiving }: {
-  s: Sample; cost: number; blocker: string | null; queued: boolean; awaitingPark: boolean;
+  s: Sample; cost: number; blocker: string | null; queued: UplinkCommand | undefined; awaitingPark: boolean;
   note: string; setNote: (v: string) => void;
   onAnalyse: () => void; analysing: boolean; onArchive: () => void; archiving: boolean;
 }) {
@@ -266,7 +268,7 @@ function SampleDetail({ s, cost, blocker, queued, awaitingPark, note, setNote, o
       {s.state === 'collected' && (
         <div className="sample-actions">
           {queued
-            ? <Callout tone="warn" icon={SatelliteDish}>Analysis is queued and will be sent at the next uplink window.</Callout>
+            ? <Callout tone="warn" icon={SatelliteDish}>Analysis is queued for the next uplink window: <UplinkEta uplink={queued} />.</Callout>
             : awaitingPark
               ? <Callout tone="violet" icon={Hourglass}>Analysis commanded. It starts as soon as {s.rover_name} is parked.</Callout>
               : (

@@ -39,6 +39,13 @@ class TestWindowSchedule:
         assert windows.is_window_open(now=23.5) is True
         assert windows.is_window_open(now=24.0) is False
 
+    def test_next_delivery_at(self, monkeypatch):
+        monkeypatch.setattr(settings, "comm_slot_seconds", 10.0)
+        monkeypatch.setattr(settings, "comm_window_duration_seconds", 4.0)
+        assert windows.next_delivery_at(now=5.0, poll_seconds=1.0) == 10.0    # closed: next opening
+        assert windows.next_delivery_at(now=12.0, poll_seconds=1.0) == 13.0   # open: next flusher poll
+        assert windows.next_delivery_at(now=29.5) == 30.0
+
     def test_seconds_until_next_open_when_closed(self, monkeypatch):
         monkeypatch.setattr(settings, "comm_slot_seconds", 10.0)
         monkeypatch.setattr(settings, "comm_window_duration_seconds", 4.0)
@@ -133,6 +140,42 @@ class TestCommGate:
 
         r = await client.get(f"/api/v1/comm/{mission_id}/queue")
         assert r.json() == []
+
+
+    async def test_queued_uplink_carries_its_delivery_estimate(self, client: AsyncClient, monkeypatch):
+        import time
+        from datetime import datetime
+        monkeypatch.setattr(settings, "comm_window_duration_seconds", 0.0)
+        mission_id, _, anomaly_id = await self._make_mission_rover_anomaly(client)
+        expected = time.time() + windows.seconds_until_next_open()
+        uplink = (await client.patch(f"/api/v1/telemetry/anomalies/{anomaly_id}/resolve", json={})).json()["uplink"]
+        assert abs(datetime.fromisoformat(uplink["estimated_delivery_at"]).timestamp() - expected) < 1.0
+        assert uplink["delivery_attempts"] == 0 and uplink["last_error"] is None
+        queued = (await client.get(f"/api/v1/comm/{mission_id}/queue")).json()[0]
+        assert queued["estimated_delivery_at"] == uplink["estimated_delivery_at"]
+
+    async def test_failed_delivery_is_retried_and_reestimated(self, client: AsyncClient, monkeypatch):
+        import time
+        from datetime import datetime
+        from services.comm_service.service import FLUSH_POLL_SECONDS
+        monkeypatch.setattr(settings, "comm_window_duration_seconds", 0.0)
+        mission_id, _, anomaly_id = await self._make_mission_rover_anomaly(client)
+        await client.patch(f"/api/v1/telemetry/anomalies/{anomaly_id}/resolve", json={})
+
+        comm = app.state.comm_service
+
+        async def boom(*args, **kwargs):
+            raise RuntimeError("rover not responding")
+        monkeypatch.setattr(comm, "_deliver_one", boom)
+        monkeypatch.setattr(settings, "comm_window_duration_seconds", settings.comm_slot_seconds)
+        await comm.flush_ready()
+
+        item = (await client.get(f"/api/v1/comm/{mission_id}/queue")).json()[0]
+        assert item["delivered"] is False and item["delivery_attempts"] == 1
+        assert item["last_error"] == "rover not responding"
+        # Window still open: the next attempt is the flusher's next poll.
+        eta = datetime.fromisoformat(item["estimated_delivery_at"]).timestamp()
+        assert abs(eta - (time.time() + FLUSH_POLL_SECONDS)) < 1.0
 
 
 # ─── Ground-selected targets (V6) ─────────────────────────────────────────────

@@ -25,6 +25,12 @@ from .schemas import CommStatusResponse, UplinkResult
 
 log = structlog.get_logger(__name__)
 
+FLUSH_POLL_SECONDS = 1.0   # how often main.py's uplink flusher calls flush_ready()
+
+
+def _delivery_estimate() -> datetime:
+    return datetime.fromtimestamp(windows.next_delivery_at(poll_seconds=FLUSH_POLL_SECONDS), timezone.utc)
+
 ResolveAnomalyFn = Callable[..., Awaitable[Anomaly | None]]
 
 
@@ -59,7 +65,8 @@ class CommWindowService:
     async def enqueue(
         self, mission_id: str, rover_id: str, kind: UplinkKind, payload: dict
     ) -> UplinkCommand:
-        item = UplinkCommand(mission_id=mission_id, rover_id=rover_id, kind=kind, payload=payload)
+        item = UplinkCommand(mission_id=mission_id, rover_id=rover_id, kind=kind, payload=payload,
+                             estimated_delivery_at=_delivery_estimate())
         self._queue.setdefault(mission_id, []).append(item)
         await self._bus.publish(MissionEvent(
             type=EventType.UPLINK_QUEUED,
@@ -70,6 +77,7 @@ class CommWindowService:
                 "uplink_id": item.id,
                 "kind": kind.value,
                 "eta_seconds": round(windows.seconds_until_next_open(), 1),
+                "estimated_delivery_at": item.estimated_delivery_at.isoformat(),
             },
         ))
         log.info("uplink_queued", mission_id=mission_id, rover_id=rover_id, kind=kind.value)
@@ -102,14 +110,18 @@ class CommWindowService:
                         result = await self._deliver_one(
                             session, item.kind, item.rover_id, item.mission_id, item.payload
                         )
-                    except Exception:
+                    except Exception as exc:
                         log.exception(
                             "uplink_delivery_failed", uplink_id=item.id, kind=item.kind.value
                         )
                         await session.rollback()
+                        item.delivery_attempts += 1
+                        item.last_error = str(exc)[:200] or type(exc).__name__
+                        item.estimated_delivery_at = _delivery_estimate()
                         continue
                     item.delivered = True
                     item.delivered_at = datetime.now(timezone.utc)
+                    item.delivery_attempts += 1
                     delivered_ids.add(item.id)
                     await self._bus.publish(MissionEvent(
                         type=EventType.UPLINK_DELIVERED,

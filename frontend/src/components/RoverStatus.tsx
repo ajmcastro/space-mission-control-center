@@ -1,8 +1,11 @@
 import type { ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Bot, Check, Construction, GitBranch, Shield, X, Battery, BatteryWarning, Moon, Package } from 'lucide-react';
+import { Bot, Check, Construction, GitBranch, Shield, X, Battery, BatteryWarning, Moon, Package, SatelliteDish } from 'lucide-react';
 import type { Rover, AutonomyLevel, AegisProposal, UplinkResult } from '@/types';
 import { simulationApi } from '@/services/api';
+import { useUplinkQueue } from '@/hooks/useComm';
+import { UplinkEta } from '@/components/UplinkEta';
+import { UPLINK_KIND_LABEL, queuedToastBody } from '@/lib/uplink';
 import { toast } from '@/store/uiStore';
 import {
   INSTRUMENT_ICON, INSTRUMENT_LABEL, INSTRUMENT_STATUS_TONE,
@@ -27,7 +30,7 @@ const RESERVES = [10, 15, 20, 30];
 
 function notifyQueued(result: UplinkResult, action: string) {
   if (!result.delivered) {
-    toast({ tone: 'warn', title: `${action} queued`, body: 'Uplink window is closed. The command will be sent at the next window.' });
+    toast({ tone: 'warn', icon: SatelliteDish, title: `${action} queued`, body: queuedToastBody(result.uplink) });
   }
 }
 
@@ -96,6 +99,9 @@ export function RoverStatus({ rover, index = 0, missionId, selected, onSelect, c
     },
   });
 
+  const { data: queue = [] } = useUplinkQueue(missionId ?? '');
+  const myQueue = queue.filter(u => u.rover_id === rover.id);
+
   const color = roverColorVar(index);
 
   return (
@@ -121,6 +127,18 @@ export function RoverStatus({ rover, index = 0, missionId, selected, onSelect, c
           <Badge tone={stateTone}>{humanize(rover.state)}</Badge>
         </span>
       </div>
+
+      {myQueue.length > 0 && (
+        <div className="uplink-list" onClick={e => e.stopPropagation()}>
+          {myQueue.map(u => (
+            <div key={u.id} className="uplink-row">
+              <SatelliteDish size={12} />
+              <span className="truncate">{UPLINK_KIND_LABEL[u.kind]}</span>
+              <span className="uplink-eta"><UplinkEta uplink={u} /></span>
+            </div>
+          ))}
+        </div>
+      )}
 
       {rover.state === 'safe_mode' && rover.safe_mode_reason && (
         <Callout tone="cyan" icon={Shield}>

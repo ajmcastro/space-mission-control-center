@@ -41,3 +41,16 @@ def seconds_until_close(now: float | None = None) -> float:
     if phase < settings.comm_window_duration_seconds:
         return settings.comm_window_duration_seconds - phase
     return 0.0
+
+
+def next_delivery_at(now: float | None = None, poll_seconds: float = 0.0) -> float:
+    """Epoch time at which a queued command is expected to be delivered.
+
+    A command is delivered by the uplink flusher, which polls every `poll_seconds`
+    while a window is open: so during an open window it is the next poll, and
+    otherwise the next window opening.
+    """
+    now = time.time() if now is None else now
+    if is_window_open(now):
+        return now + poll_seconds
+    return now + seconds_until_next_open(now)

@@ -10,6 +10,7 @@ import { Button, Callout, EmptyState, Kbd, Segmented, Skeleton, Stat } from '@/c
 import { GridMap } from './GridMap';
 import { positionalEvents, replayRovers } from '@/lib/replay';
 import type { Rover, Environment, TelemetryEvent, CheckpointSummary } from '@/types';
+import { uplinkTicks, type UplinkTick } from '@/lib/uplink';
 
 const BAND_SEGMENTS = 160;
 
@@ -19,8 +20,8 @@ function isWindowOpenAt(timestampMs: number, slotSeconds: number, windowDuration
   return (timestampMs / 1000) % slotSeconds < windowDurationSeconds;
 }
 
-function CommWindowBands({ events, slotSeconds, windowDurationSeconds, cursor }: {
-  events: TelemetryEvent[]; slotSeconds: number; windowDurationSeconds: number; cursor: number;
+function CommWindowBands({ events, slotSeconds, windowDurationSeconds, cursor, uplinks }: {
+  events: TelemetryEvent[]; slotSeconds: number; windowDurationSeconds: number; cursor: number; uplinks: UplinkTick[];
 }) {
   const buckets = useMemo(() => {
     if (events.length === 0) return [];
@@ -34,9 +35,13 @@ function CommWindowBands({ events, slotSeconds, windowDurationSeconds, cursor }:
   if (buckets.length === 0) return null;
   const pos = events.length > 1 ? (cursor / (events.length - 1)) * 100 : 0;
   return (
-    <div title="Uplink window state across the replay (green = window open)" style={{ position: 'relative', display: 'flex', height: 8, borderRadius: 4, overflow: 'hidden', gap: 1 }}>
+    <div title="Uplink window state across the replay (green = window open; ticks: ground commands expected and delivered)" style={{ position: 'relative', display: 'flex', height: 8, borderRadius: 4, overflow: 'hidden', gap: 1 }}>
       {buckets.map((open, i) => (
         <div key={i} style={{ flex: 1, background: open ? 'var(--c-ok)' : 'color-mix(in srgb, var(--c-warn) 30%, transparent)' }} />
+      ))}
+      {uplinks.map((u, i) => (
+        <div key={i} className={`uplink-tick${u.delivered ? ' delivered' : ''}`} title={u.title}
+          style={{ left: `calc(${events.length > 1 ? (u.step / (events.length - 1)) * 100 : 0}% - 1.5px)` }} />
       ))}
       <div style={{ position: 'absolute', top: 0, bottom: 0, left: `calc(${pos}% - 1px)`, width: 2, background: 'var(--text)' }} />
     </div>
@@ -183,6 +188,7 @@ export function TimelinePlayer({
 
   const events = useMemo(() => positionalEvents(rawEvents), [rawEvents]);
   const solEvents = useMemo(() => rawEvents.filter(e => e.type === 'sol_event'), [rawEvents]);
+  const uplinks = useMemo(() => uplinkTicks(rawEvents, events), [rawEvents, events]);
   const detours = useMemo<Detour[]>(() => {
     const times = events.map(e => e.timestamp);
     return rawEvents
@@ -290,7 +296,7 @@ export function TimelinePlayer({
           aria-label="Timeline position"
         />
         {commStatus && (
-          <CommWindowBands events={events} cursor={cIdx}
+          <CommWindowBands events={events} cursor={cIdx} uplinks={uplinks}
             slotSeconds={commStatus.slot_seconds} windowDurationSeconds={commStatus.window_duration_seconds} />
         )}
         {onSelectCheckpoint && (

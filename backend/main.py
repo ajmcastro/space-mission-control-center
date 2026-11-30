@@ -18,7 +18,7 @@ from services.mission_service.service import MissionService
 from services.planning_service.service import PlanningService
 from services.simulation_service.service import SimulationService
 from services.explainability_service.service import ExplainabilityService
-from services.comm_service.service import CommWindowService
+from services.comm_service.service import FLUSH_POLL_SECONDS, CommWindowService
 from services.sample_service.service import SampleService
 from services.hazard_service.service import HazardMapService
 from services.metrics_service.service import MetricsService
@@ -162,7 +162,7 @@ async def _comm_uplink_flusher(comm_service: CommWindowService) -> None:
             await comm_service.flush_ready()
         except Exception:
             log.exception("comm_uplink_flush_failed")
-        await asyncio.sleep(1.0)
+        await asyncio.sleep(FLUSH_POLL_SECONDS)
 
 
 @contextlib.asynccontextmanager

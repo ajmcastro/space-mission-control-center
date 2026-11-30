@@ -44,7 +44,7 @@ Enceladus Mission Control Center is a full-stack autonomous mission-control simu
 | `Anomaly` | Detected failure with type, severity, and recovery information |
 | `Environment` | Grid world with terrain, geysers, temperature and pressure, plus the simulation tick and day/night state |
 | `Grid` / `Cell` | Terrain representation with movement cost, elevation, geyser state, reveal state and science value; the mission's hazard penalties are attached to the grid at planning time |
-| `UplinkCommand` | Ground command queued until an uplink window opens |
+| `UplinkCommand` | Ground command queued until an uplink window opens, with its estimated delivery time and failed delivery attempts |
 | `Sample` | Registered sample: catalogue code, rover, site, terrain, vent distance, sim tick, lifecycle state, analysis and chain of custody |
 | `SampleAnalysis` | Onboard instrument results (water ice, salinity, silica, organics, phosphate, H₂, pH), significance 0–10 and habitability flags |
 | `CustodyEntry` | One custody-log entry: time, state, actor and note |

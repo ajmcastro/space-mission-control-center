@@ -995,3 +995,15 @@ h1, h2, h3, h4 { margin: 0; letter-spacing: -0.01em; }
   background: #05070b; color: #ff8a8a; letter-spacing: 0.1em; font-size: 13px; text-align: center;
 }
 .mastcam-offline span { color: #bfe8ff; letter-spacing: 0.02em; font-size: 11.5px; opacity: 0.8; }
+
+/* Queued uplinks with their delivery countdown (rover card) */
+.uplink-list { display: flex; flex-direction: column; gap: 4px; padding: 6px 8px; border-radius: 6px;
+  border: 1px solid color-mix(in srgb, var(--c-warn) 35%, transparent);
+  background: color-mix(in srgb, var(--c-warn) 8%, transparent); }
+.uplink-row { display: flex; align-items: center; gap: 6px; font-size: 11.5px; min-width: 0; color: var(--c-warn); }
+.uplink-row .truncate { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 1; color: var(--text); }
+.uplink-eta { flex-shrink: 0; font-size: 11px; color: var(--text-muted); }
+/* Ground-command ticks on the Timeline's uplink-window band */
+.uplink-tick { position: absolute; top: 0; bottom: 0; width: 3px; border-radius: 1px; cursor: help;
+  background: var(--text-sec); box-shadow: 0 0 0 1px var(--surface); }
+.uplink-tick.delivered { background: var(--accent); }

@@ -200,6 +200,10 @@ export interface UplinkCommand {
   queued_at: string;
   delivered: boolean;
   delivered_at: string | null;
+  /** When the uplink flusher is expected to deliver it (next window opening, or next poll after a failed attempt). */
+  estimated_delivery_at: string | null;
+  delivery_attempts: number;
+  last_error: string | null;
 }
 
 export interface CommStatus {
