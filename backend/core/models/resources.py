@@ -1,5 +1,5 @@
 """Resource-Aware Scheduling (V5) — what a rover may spend per sol, and where it is in its sol."""
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, computed_field
 
 from core.config import settings
 
@@ -28,3 +28,10 @@ class SolState(BaseModel):
     rests: int = 0               # rest/charge phases taken
     deferrals: int = 0           # activities pushed to a later sol (step budget or battery reserve)
     refusals: int = 0            # activities refused outright (e.g. sample cache full)
+    anomalies_this_sol: int = 0  # medium-or-worse anomalies since the last rest (Fault Protection rate limit)
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def anomaly_limit(self) -> int:
+        """FPS_SOL_ANOMALY_LIMIT, sent with the state so the UI can show the count against it (0 = off)."""
+        return settings.fps_sol_anomaly_limit

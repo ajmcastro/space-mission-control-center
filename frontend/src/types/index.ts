@@ -461,6 +461,10 @@ export interface SolState {
   rests: number;
   deferrals: number;
   refusals: number;
+  /** Medium-or-worse anomalies since the last rest; reaching `anomaly_limit` puts the rover in safe mode. */
+  anomalies_this_sol: number;
+  /** FPS_SOL_ANOMALY_LIMIT (0 = no limit). */
+  anomaly_limit: number;
 }
 
 export interface SolForecastEntry {

@@ -40,6 +40,9 @@ async def resolve_anomaly(
             rover.state = RoverState.IDLE
             rover.anomaly_streak = 0
             rover.safe_mode_reason = None
+            # Ground has reviewed the faults: restart the per-sol count, or the next one
+            # would put the rover straight back into safe mode.
+            rover.sol_state.anomalies_this_sol = 0
             await _rover_repo.save(session, rover)
 
         # Ground-control override: dismiss any anomaly when rover is stuck.

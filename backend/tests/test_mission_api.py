@@ -723,3 +723,77 @@ class TestSharedEnvironment:
                     for dx in range(-r, r + 1) for dy in range(-r, r + 1)
                     if 0 <= x + dx < 20 and 0 <= y + dy < 20}
             assert seen <= revealed, f"{rover['name']} lost {len(seen - revealed)} revealed cells"
+
+
+class TestSolAnomalyLimitApi:
+    async def test_ground_recovery_restarts_the_sol_count(self, client: AsyncClient, monkeypatch):
+        from core.database import AsyncSessionLocal
+        from core.repositories import RoverRepository
+        _window(monkeypatch, open_=True)
+        mission_id, rover = await _mission_with_rover(client, "Sol anomaly limit")
+        anomaly_id = await _seed_anomaly(mission_id, rover["id"], kind="sensor_fault", state="safe_mode")
+        async with AsyncSessionLocal() as session:
+            repo = RoverRepository()
+            r = await repo.get(session, rover["id"])
+            r.sol_state.anomalies_this_sol = 3
+            r.safe_mode_reason = "3 anomalies this sol (limit 3)"
+            await repo.save(session, r)
+            await session.commit()
+        before = (await client.get(f"/api/v1/simulation/rovers/{rover['id']}")).json()["sol_state"]
+        assert before["anomalies_this_sol"] == 3 and before["anomaly_limit"] == 3
+        assert (await client.patch(f"/api/v1/telemetry/anomalies/{anomaly_id}/resolve", json={})).json()["delivered"]
+        after = (await client.get(f"/api/v1/simulation/rovers/{rover['id']}")).json()
+        assert after["state"] == "idle" and after["sol_state"]["anomalies_this_sol"] == 0
+
+    async def test_steep_wheel_stuck_backs_off_and_replans_in_the_loop(self, client: AsyncClient, monkeypatch):
+        """The plan loop carries out REVERSE + replan: back to the previous cell, new route, objective reached."""
+        from core.config import settings
+        from core.database import AsyncSessionLocal
+        from core.models.anomaly import AnomalyType, AnomalySeverity
+        from core.models.environment import TerrainType
+        from core.repositories import EnvironmentRepository
+        monkeypatch.setattr(settings, "sim_step_delay_seconds", 0.01)
+        monkeypatch.setattr(settings, "aegis_max_auto_objectives", 0)
+        m = (await client.post("/api/v1/missions/", json={
+            "name": "Steep slope", "objectives": [{"type": "reach_waypoint", "target_x": 4, "target_y": 0, "priority": 1}],
+        })).json()
+        async with AsyncSessionLocal() as session:
+            envs = EnvironmentRepository()
+            env = await envs.get(session, m["environment_id"])
+            for row in env.grid.cells:
+                for c in row:
+                    c.terrain, c.elevation, c.has_sample = TerrainType.FLAT, 0.0, False
+            for c in env.grid.cells[1]:
+                c.terrain = TerrainType.CREVASSE          # row 1 is a wall: the only route runs along row 0
+            env.grid.cells[0][1].terrain, env.grid.cells[0][1].elevation = TerrainType.ROCKY, -0.8
+            await envs.save(session, env)
+            await session.commit()
+        await client.post(f"/api/v1/missions/{m['id']}/start")
+        rover = (await client.post("/api/v1/simulation/rovers", json={"mission_id": m["id"], "name": "S"})).json()
+
+        engine = app.state.simulation_service._executor._anomaly_engine
+        fired = []
+
+        def check(r, command, env):
+            if (r.x, r.y) == (1, 0) and not fired:
+                fired.append(True)
+                return engine._make(r, AnomalyType.WHEEL_STUCK, AnomalySeverity.MEDIUM, "test: stuck on a steep slope")
+            return None
+        monkeypatch.setattr(engine, "check", check)
+
+        plan = (await client.post("/api/v1/planning/auto", json={"mission_id": m["id"], "rover_id": rover["id"]})).json()
+        await client.post("/api/v1/simulation/run", json={"mission_id": m["id"], "plan_id": plan["id"]})
+        for _ in range(200):
+            if not (await client.get(f"/api/v1/simulation/{m['id']}/status")).json()["running"]:
+                break
+            await asyncio.sleep(0.05)
+
+        assert fired
+        events = (await client.get(f"/api/v1/telemetry/events/{m['id']}", params={"types": "mission_event", "limit": 200})).json()
+        by_type = {}
+        for e in events:
+            by_type.setdefault(e["payload"].get("event_type"), []).append(e["payload"])
+        assert by_type["fps.rule_triggered"][0]["action"] == "reverse"
+        assert any("steep slope" in p["reason"] for p in by_type["replan.triggered"])
+        final = (await client.get(f"/api/v1/missions/{m['id']}")).json()
+        assert final["objectives"][0]["completed"] is True

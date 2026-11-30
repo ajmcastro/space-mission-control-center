@@ -76,7 +76,7 @@ Each rover carries a **resource budget** (`Rover.budget`, persisted as JSON):
 - **Drive steps per sol:** `SOL_MAX_STEPS` by default.
 - **Battery reserve:** a percentage no activity may dip below, `RESOURCE_BATTERY_RESERVE_PCT` by default.
 
-It also tracks where it is in its working day (`Rover.sol_state`): the current sol, drive steps taken this sol, rests, deferrals and refusals.
+It also tracks where it is in its working day (`Rover.sol_state`): the current sol, drive steps taken this sol, rests, deferrals and refusals, and the anomalies counted towards the Fault Protection rate limit (see [Autonomy](autonomy.md#anomaly-behavior)).
 
 Before every activity the plan loop checks the budget (`services/simulation_service/scheduling.py`):
 

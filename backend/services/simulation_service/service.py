@@ -593,6 +593,24 @@ class SimulationService:
         ))
         log.info("sol_rest", rover=rover.name, sol=ended, reason=reason, recharged=gained)
 
+    async def _replan_after_reverse(
+        self, mission_id: str, mission: Mission, scope: set[str] | None, rover: Rover, env: Environment, reason: str
+    ) -> list[PlanStep] | None:
+        """After backing off a steep cell, plan the rest of the rover's objectives from where it is
+        now, so it does not drive straight back onto the slope. None keeps the original step."""
+        cmds = self._fps.replan_commands(rover, self._replan_scope(mission, scope), env.grid)
+        if not cmds:
+            return None
+        steps = [PlanStep(sequence=i, command=c, rationale="FPS steep-slope replan") for i, c in enumerate(cmds)]
+        await self._bus.publish(MissionEvent(
+            type=EventType.REPLAN_TRIGGERED,
+            stream=settings.mission_stream,
+            mission_id=mission_id,
+            rover_id=rover.id,
+            payload={"reason": reason, "new_steps": len(steps)},
+        ))
+        return steps
+
     async def _terrain_step(
         self, session: AsyncSession, env: Environment, mission_id: str, rover_id: str
     ) -> list[TerrainChange]:
@@ -867,7 +885,11 @@ class SimulationService:
                     rover.state = RoverState.IDLE
                     await self._rovers.save(session, rover)
                     await session.commit()
-                    # Retry the original step (do NOT advance idx).
+                    if fps_result.replan_after:
+                        new_steps = await self._replan_after_reverse(mission_id, mission, scope, rover, env, fps_result.reason)
+                        if new_steps:
+                            pending, idx = new_steps, 0
+                    # Retry the original step (do NOT advance idx), or start the replan.
                     continue
 
                 elif fps_result.action == FPSAction.REPLAN:
@@ -1082,6 +1104,10 @@ class SimulationService:
                             rover.state = RoverState.IDLE
                             await self._rovers.save(session, rover)
                             await session.commit()
+                            if fps_result.replan_after:
+                                new_steps = await self._replan_after_reverse(mission_id, mission, scope, rover, env, fps_result.reason)
+                                if new_steps:
+                                    pending, idx = new_steps, 0
                             continue
                         elif fps_result.action == FPSAction.REPLAN:
                             new_steps = [

@@ -4,7 +4,7 @@ from dataclasses import dataclass, field
 from enum import Enum
 
 from core.models.rover import Rover, RoverState
-from core.models.anomaly import Anomaly, AnomalyType, AnomalyResolution
+from core.models.anomaly import Anomaly, AnomalySeverity, AnomalyType, AnomalyResolution
 from core.models.command import Command, CommandType
 from core.models.environment import Grid
 from core.models.mission import ObjectiveType
@@ -28,6 +28,12 @@ class FPSResult:
     resolution: AnomalyResolution = AnomalyResolution.PENDING
     # Filled only for REPLAN — list of replacement MOVE commands.
     new_commands: list[Command] = field(default_factory=list)
+    # REVERSE only: after backing off, replan from the new cell instead of retrying the step.
+    replan_after: bool = False
+
+
+# Anomalies that count towards FPS_SOL_ANOMALY_LIMIT (low-severity energy spikes do not).
+_COUNTED = {AnomalySeverity.MEDIUM, AnomalySeverity.HIGH, AnomalySeverity.CRITICAL}
 
 
 class FaultProtectionEngine:
@@ -37,7 +43,9 @@ class FaultProtectionEngine:
 
     Decision table
     ──────────────
-    WHEEL_STUCK      streak ≤ retry_limit          → RETRY
+    (any)            Nth medium-or-worse anomaly this sol, N ≥ FPS_SOL_ANOMALY_LIMIT → SAFE_MODE
+    WHEEL_STUCK      first in a streak, |elevation| ≥ FPS_STEEP_SLOPE → REVERSE, then replan
+                     streak ≤ retry_limit          → RETRY
                      streak == retry_limit + 1      → REVERSE (back one cell)
                      streak > retry_limit + 1       → SAFE_MODE
     COMM_LOSS        streak ≤ comm_limit            → RETRY (with brief wait)
@@ -59,6 +67,8 @@ class FaultProtectionEngine:
         grid: Grid,
     ) -> FPSResult:
         rover.anomaly_streak += 1
+        if anomaly.severity in _COUNTED:
+            rover.sol_state.anomalies_this_sol += 1
         result = self._decide(rover, anomaly, remaining_objectives, grid)
         log.info(
             "fps_rule_triggered",
@@ -87,7 +97,24 @@ class FaultProtectionEngine:
         t      = anomaly.type
         streak = rover.anomaly_streak
 
+        sol_limit = settings.fps_sol_anomaly_limit
+        count = rover.sol_state.anomalies_this_sol
+        if sol_limit > 0 and anomaly.severity in _COUNTED and count >= sol_limit:
+            return FPSResult(
+                FPSAction.SAFE_MODE,
+                reason=f"{count} anomalies this sol (limit {sol_limit}) — halting until ground reviews them",
+            )
+
         if t == AnomalyType.WHEEL_STUCK:
+            cell = grid.get_cell(rover.x, rover.y)
+            slope = abs(cell.elevation) if cell else 0.0
+            if streak == 1 and slope >= settings.fps_steep_slope:
+                return FPSResult(
+                    FPSAction.REVERSE,
+                    reason=f"Wheel stuck on a steep slope ({slope:.2f}) — reversing and replanning instead of retrying",
+                    resolution=AnomalyResolution.REPLANNED,
+                    replan_after=True,
+                )
             limit = settings.fps_wheel_stuck_retry_limit
             if streak <= limit:
                 return FPSResult(
@@ -165,6 +192,10 @@ class FaultProtectionEngine:
             FPSAction.SAFE_MODE,
             reason=f"Repeated unknown anomaly ({streak} times) — safe mode",
         )
+
+    def replan_commands(self, rover: Rover, remaining_objectives: list, grid: Grid) -> list[Command] | None:
+        """A* replan from the rover's current cell (see `_replan_commands`)."""
+        return self._replan_commands(rover, remaining_objectives, grid)
 
     def _replan_commands(
         self,

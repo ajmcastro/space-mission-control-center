@@ -55,6 +55,7 @@ def apply_rest(rover: Rover) -> float:
     rover.battery = min(rover.spec.max_battery, rover.battery + settings.sol_recharge)
     rover.sol_state.sol += 1
     rover.sol_state.steps_this_sol = 0
+    rover.sol_state.anomalies_this_sol = 0
     rover.sol_state.rests += 1
     return round(rover.battery - before, 1)
 

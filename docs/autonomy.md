@@ -41,7 +41,7 @@ Recovery state is tracked per rover so repeated failures can escalate rather tha
 
 | Anomaly | Trigger / source | Immediate effect | FPS response |
 |---|---|---|---|
-| `wheel_stuck` | Rocky/crater terrain; probability influenced by elevation/slope stress | Rover becomes `STUCK` | Retry, then reverse, then safe mode |
+| `wheel_stuck` | Rocky/crater terrain; probability influenced by elevation/slope stress | Rover becomes `STUCK` | Retry, then reverse, then safe mode. On a steep slope (\|elevation\| ≥ `FPS_STEEP_SLOPE`) the first one reverses at once and replans from the previous cell |
 | `comm_loss` | Probabilistic | Rover becomes `COMM_LOST` | Wait/retry, then safe mode |
 | `energy_spike` | Probabilistic; more likely below 60 K | Battery drain | Continue after drain |
 | `geyser_proximity` | Probabilistic on an active geyser cell | Rover becomes `STUCK` | Replan around the hazard, or safe mode if no route exists |
@@ -55,6 +55,14 @@ An FPS replan runs A* from the rover's position through its incomplete objective
 **Scope:** when the plan came from the multi-agent coordinator, the replan covers only the objectives assigned to that rover (`plan.metadata.assigned_objectives`), plus any objective AEGIS created for it during the run. So a rover recovering from an anomaly never drives to another rover's work. Single-rover plans (A*, RL, ground targets) have no assignment and replan through all incomplete objectives.
 
 **Nothing left:** when none of the rover's objectives is left to do, the replan is empty and the rover simply stops, instead of entering safe mode.
+
+**Anomaly-rate limit:** before any per-type rule, the rover counts anomalies of medium severity or worse in the current sol (`SolState.anomalies_this_sol`). Reaching `FPS_SOL_ANOMALY_LIMIT` (default 3) puts it in safe mode with the reason "N anomalies this sol (limit L)", even if each fault on its own would only have been retried. The count restarts at every rest and when ground brings the rover out of safe mode. Low-severity energy spikes are not counted, and `0` turns the limit off. The rover card shows the count against the limit once there is one.
+
+<p align="center">
+  <img src="../images/35.MissionFpsSolLimit.png" alt="Anomaly-rate safe mode: one rover at 2 of 3 anomalies this sol, another in safe mode at 3 of 3" width="900">
+</p>
+
+**Steep slopes:** retrying a stuck wheel on a steep slope mostly digs it in, so the first `wheel_stuck` on a cell with |elevation| ≥ `FPS_STEEP_SLOPE` (default 0.6) skips the retries. The rover backs off to its previous cell, then replans the rest of its objectives from there; the shared hazard map already penalises the cell, so the new route tends to avoid it. If no route exists, it retries the original step. Later anomalies in the same streak follow the normal retry ladder.
 
 Anomalies have severity levels:
 
@@ -73,6 +81,7 @@ Examples include:
 
 - critically low battery;
 - repeated unrecoverable anomalies;
+- too many anomalies in one sol (`FPS_SOL_ANOMALY_LIMIT`);
 - no feasible path around a hazard.
 
 The rover can remain protected until a suitable recovery or ground-control action occurs.
@@ -85,6 +94,8 @@ When ground resolves the anomaly and the rover returns to service, the backend p
 FPS_WHEEL_STUCK_RETRY_LIMIT=2     # retries before reversing to the previous cell
 FPS_COMM_LOSS_RETRY_LIMIT=2       # wait cycles before safe mode on comm loss
 FPS_SAFE_MODE_BATTERY_PCT=15.0    # battery % below which low_battery puts the rover in safe mode
+FPS_SOL_ANOMALY_LIMIT=3           # medium-or-worse anomalies in one sol that force safe mode (0 = off)
+FPS_STEEP_SLOPE=0.6               # |elevation| at which a stuck wheel reverses and replans at once
 ```
 
 These allow experiments with different fault-tolerance policies without changing code.

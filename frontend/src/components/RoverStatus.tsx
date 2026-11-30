@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Bot, Check, Construction, GitBranch, Shield, X, Battery, BatteryWarning, Moon, Package, SatelliteDish } from 'lucide-react';
+import { Bot, Check, Construction, GitBranch, Shield, X, Battery, BatteryWarning, Moon, Package, SatelliteDish, TriangleAlert } from 'lucide-react';
 import type { Rover, AutonomyLevel, AegisProposal, UplinkResult } from '@/types';
 import { simulationApi } from '@/services/api';
 import { useUplinkQueue } from '@/hooks/useComm';
@@ -177,6 +177,13 @@ export function RoverStatus({ rover, index = 0, missionId, selected, onSelect, c
           title={cacheFull ? 'Sample cache full: sampling is refused until a sample is archived' : `Sample cache: ${samplesHeld} of ${budget.sample_slots} slots used`}>
           <Package size={11} /> {samplesHeld}/{budget.sample_slots}
         </span>
+        {sol.anomaly_limit > 0 && sol.anomalies_this_sol > 0 && (
+          <span className="resource-chip"
+            style={{ color: sol.anomalies_this_sol >= sol.anomaly_limit ? 'var(--c-danger)' : sol.anomalies_this_sol === sol.anomaly_limit - 1 ? 'var(--c-warn)' : undefined }}
+            title={`Anomalies this sol (medium severity or worse): ${sol.anomalies_this_sol} of ${sol.anomaly_limit}. Reaching ${sol.anomaly_limit} puts the rover in safe mode until ground reviews them; the count restarts every sol.`}>
+            <TriangleAlert size={11} /> {sol.anomalies_this_sol}/{sol.anomaly_limit}
+          </span>
+        )}
       </div>
       <div className="resource-edit" onClick={e => e.stopPropagation()}>
         <label>

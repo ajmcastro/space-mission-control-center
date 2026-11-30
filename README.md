@@ -270,6 +270,7 @@ Onboard detours taken while the plan ran are listed above the step table and inc
   <img src="images/light/32.Mission3DMastcamDegraded.png" alt="Degraded mast camera in light theme" width="470">
   <img src="images/light/33.Mission3DOriginalTracks.png" alt="Original tracks in light theme" width="470">
   <img src="images/light/34.MissionUplinkQueue.png" alt="Queued uplinks in light theme" width="470">
+  <img src="images/light/35.MissionFpsSolLimit.png" alt="Anomaly-rate safe mode in light theme" width="470">
 </p>
 
 Every screenshot above also exists in the light theme in [`images/light/`](images/light/).
@@ -469,9 +470,9 @@ A distant rover cannot wait for a human operator every time something goes wrong
 The fault-protection subsystem detects anomalies and can trigger autonomous responses such as:
 
 - retrying an operation;
-- reversing to the previous cell;
+- reversing to the previous cell, and on a steep slope replanning from there at once instead of retrying;
 - replanning around a hazard;
-- entering safe mode until ground resolves the anomaly.
+- entering safe mode until ground resolves the anomaly, including when too many anomalies pile up in one sol.
 
 Fault handling is recorded in the telemetry/event history so that controllers can later reconstruct why the system responded in a particular way. See [Autonomy](docs/autonomy.md#fault-protection-system).
 

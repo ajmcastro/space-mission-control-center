@@ -70,6 +70,8 @@ class Settings(BaseSettings):
     fps_wheel_stuck_retry_limit: int = 2   # retries before attempting reverse
     fps_comm_loss_retry_limit: int = 2     # wait cycles before safe mode on comm loss
     fps_safe_mode_battery_pct: float = 15.0  # below this battery % a low_battery anomaly forces safe mode
+    fps_sol_anomaly_limit: int = 3           # medium-or-worse anomalies in one sol that force safe mode (0 = off)
+    fps_steep_slope: float = 0.6             # |elevation| at which a stuck wheel reverses and replans at once
 
     # Dynamic Terrain Events (V4)
     terrain_geyser_cycle_ticks: int = 15         # steps between geyser eruption/dormancy evaluations

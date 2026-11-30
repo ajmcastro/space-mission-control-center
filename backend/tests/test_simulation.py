@@ -370,3 +370,71 @@ class TestLiveEnvironments:
         async with AsyncSessionLocal() as session:
             again = await EnvironmentRepository().get(session, mission.environment_id)
         assert (again.sim_tick, again.is_night) == (37, True)
+
+
+class TestFaultProtectionV7:
+    """Anomaly-rate safe mode and slope-aware wheel-stuck rules (V7 stage 3)."""
+
+    @staticmethod
+    def _anomaly(rover, kind="sensor_fault", severity="medium"):
+        from core.models.anomaly import Anomaly, AnomalySeverity, AnomalyType
+        return Anomaly(type=AnomalyType(kind), severity=AnomalySeverity(severity),
+                       mission_id="m", rover_id=rover.id, x=rover.x, y=rover.y)
+
+    def test_safe_mode_at_the_sol_anomaly_limit(self, monkeypatch):
+        from core.config import settings
+        from services.simulation_service.fault_protection import FaultProtectionEngine, FPSAction
+        monkeypatch.setattr(settings, "fps_sol_anomaly_limit", 3)
+        fps, rover, grid = FaultProtectionEngine(), make_rover(), flat_env().grid
+        results = []
+        for _ in range(3):
+            results.append(fps.handle(rover, self._anomaly(rover), [], grid))
+            fps.reset_streak(rover)   # a clean step between faults: only the sol count builds up
+        assert [r.action for r in results] == [FPSAction.CONTINUE, FPSAction.CONTINUE, FPSAction.SAFE_MODE]
+        assert rover.sol_state.anomalies_this_sol == 3
+        assert results[-1].reason.startswith("3 anomalies this sol (limit 3)")
+
+    def test_low_severity_does_not_count_and_zero_disables(self, monkeypatch):
+        from core.config import settings
+        from services.simulation_service.fault_protection import FaultProtectionEngine, FPSAction
+        fps, rover, grid = FaultProtectionEngine(), make_rover(), flat_env().grid
+        monkeypatch.setattr(settings, "fps_sol_anomaly_limit", 1)
+        assert fps.handle(rover, self._anomaly(rover, "energy_spike", "low"), [], grid).action == FPSAction.CONTINUE
+        assert rover.sol_state.anomalies_this_sol == 0
+        monkeypatch.setattr(settings, "fps_sol_anomaly_limit", 0)
+        for _ in range(5):
+            assert fps.handle(rover, self._anomaly(rover), [], grid).action == FPSAction.CONTINUE
+
+    def test_rest_resets_the_sol_count(self):
+        from services.simulation_service.scheduling import apply_rest
+        rover = make_rover()
+        rover.sol_state.anomalies_this_sol = 2
+        apply_rest(rover)
+        assert rover.sol_state.anomalies_this_sol == 0 and rover.sol_state.sol == 2
+
+    def test_steep_wheel_stuck_reverses_and_replans(self, monkeypatch):
+        from core.config import settings
+        from services.simulation_service.fault_protection import FaultProtectionEngine, FPSAction
+        monkeypatch.setattr(settings, "fps_steep_slope", 0.6)
+        fps, grid = FaultProtectionEngine(), flat_env().grid
+        rover = make_rover()
+        rover.x, rover.y = 2, 2
+        grid.cells[2][2].elevation = -0.7
+        first = fps.handle(rover, self._anomaly(rover, "wheel_stuck"), [], grid)
+        assert first.action == FPSAction.REVERSE and first.replan_after and "steep slope" in first.reason
+        # A second stuck wheel in the same streak goes back to the normal retry ladder.
+        assert fps.handle(rover, self._anomaly(rover, "wheel_stuck"), [], grid).action == FPSAction.RETRY
+
+    def test_gentle_wheel_stuck_still_retries(self):
+        from services.simulation_service.fault_protection import FaultProtectionEngine, FPSAction
+        fps, grid, rover = FaultProtectionEngine(), flat_env().grid, make_rover()
+        grid.cells[0][0].elevation = 0.3
+        result = fps.handle(rover, self._anomaly(rover, "wheel_stuck"), [], grid)
+        assert result.action == FPSAction.RETRY and not result.replan_after
+
+    def test_sol_state_reports_the_limit(self, monkeypatch):
+        from core.config import settings
+        monkeypatch.setattr(settings, "fps_sol_anomaly_limit", 4)
+        dumped = make_rover().model_dump(mode="json")["sol_state"]
+        assert dumped["anomalies_this_sol"] == 0 and dumped["anomaly_limit"] == 4
+        assert Rover.model_validate(make_rover().model_dump(mode="json")).sol_state.anomaly_limit == 4
