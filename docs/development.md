@@ -136,7 +136,7 @@ Lint and type-check (Ruff and mypy are optional dev tools, see the table above):
 ```bash
 make lint
 make typecheck
-cd frontend && npm run lint    # ESLint: typescript-eslint, React hooks, React refresh (eslint.config.js)
+cd frontend && npm run lint    # ESLint: typescript-eslint, React hooks, React refresh (eslint.config.js); any warning fails
 cd frontend && npm run build   # TypeScript strict-mode check + production build
 ```
 
@@ -663,7 +663,6 @@ All eight items are implemented. They were ordered by a mix of implementation co
 
 Everything previously listed here was delivered in V7 above. Other candidates:
 
-- **React hooks dependency review:** the 19 `react-hooks/exhaustive-deps` lint warnings, some deliberate and some possibly stale closures (command-palette registrations in `MissionView`, `SamplesTab` and `InstrumentsTab`).
 - Larger directions (CI, richer communication models, ROS 2 integration and others) are in the README's [Potential Future Work](../README.md#potential-future-work).
 
 ## Contributor / Agent Instructions

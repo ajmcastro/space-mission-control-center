@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useParams, useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -14,7 +14,8 @@ import { useTelemetrySocket } from '@/hooks/useTelemetry';
 import { useHotkeys } from '@/hooks/useHotkeys';
 import { useThemeColors } from '@/hooks/useThemeColors';
 import { useMissionStore } from '@/store/missionStore';
-import { useUIStore, toast, type Command } from '@/store/uiStore';
+import { toast } from '@/store/uiStore';
+import { useCommandSet } from '@/hooks/useCommandSet';
 import { Count, EmptyState, Kbd, Panel, Skeleton } from '@/components/ui/primitives';
 import { TimelinePlayer } from '@/components/TimelinePlayer';
 import type { MapPath } from '@/components/GridMap';
@@ -57,10 +58,10 @@ function useStoredState<T>(key: string, initial: T): [T, (v: T) => void] {
   const [v, setV] = useState<T>(() => {
     try { const s = localStorage.getItem(key); return s === null ? initial : JSON.parse(s) as T; } catch { return initial; }
   });
-  const set = (next: T) => {
+  const set = useCallback((next: T) => {
     setV(next);
     try { localStorage.setItem(key, JSON.stringify(next)); } catch { /* storage unavailable */ }
-  };
+  }, [key]);
   return [v, set];
 }
 
@@ -192,36 +193,28 @@ function MissionWorkspace({ missionId }: { missionId: string }) {
     'shift+t': () => { if (!terrainLocked) { setTab('map'); setTerrainEditor(v => !v); } },
   });
 
-  const registerCommands = useUIStore(s => s.registerCommands);
-  const unregisterCommands = useUIStore(s => s.unregisterCommands);
   const canStart = mission?.status === 'draft' || mission?.status === 'planned';
   const terrainLocked = ['completed', 'failed', 'aborted'].includes(mission?.status ?? '');
   const canSpawn = mission?.status === 'active' && rovers.length < MAX_ROVERS;
-  useEffect(() => {
-    if (!mission) return;
-    const cmds: Command[] = [
-      ...TABS.map((t, i) => ({ id: `tab-${t.id}`, group: 'Mission view', label: `Show ${t.label}`, icon: t.icon, shortcut: [String(i + 1)], run: () => setTab(t.id) })),
-      { id: 'side', group: 'Mission view', label: sideOpen ? 'Hide side panel' : 'Show side panel', icon: PanelRight, shortcut: ['\\'], run: () => setSideOpen(!sideOpen) },
-      { id: 'science', group: 'Mission view', label: 'Toggle science overlay', icon: Sparkles, shortcut: ['S'], run: () => { setTab('map'); setScienceOverlay(v => !v); } },
-      { id: 'hazards', group: 'Mission view', label: 'Toggle hazard overlay', icon: Construction, shortcut: ['Z'], run: () => { setTab('map'); setHazardOverlay(!hazardOverlay); } },
-      { id: 'exploration', group: 'Mission view', label: 'Toggle exploration overlay', icon: Compass, shortcut: ['E'], run: () => { setTab('map'); setExplorationOverlay(!explorationOverlay); } },
-      { id: 'terrain-editor', group: 'Mission view', label: 'Edit terrain', icon: PencilRuler, shortcut: ['⇧', 'T'], disabled: terrainLocked, run: () => { setTab('map'); setTerrainEditor(true); } },
-      { id: 'hazards-clear', group: 'Mission actions', label: 'Clear shared hazard map', icon: Eraser, disabled: !hazardMap?.marks.length, run: handleClearHazards },
-      { id: 'start', group: 'Mission actions', label: 'Start mission', icon: Play, disabled: !canStart, run: handleStart },
-      { id: 'spawn', group: 'Mission actions', label: `Deploy rover Enc-Rover-${rovers.length + 1}`, icon: Plus, disabled: !canSpawn, run: () => handleSpawn(`Enc-Rover-${rovers.length + 1}`) },
-      { id: 'coord', group: 'Mission actions', label: 'Coordinate all rovers', icon: Network, disabled: mission.status !== 'active' || rovers.length < 2, run: handleCoordinate },
-      ...rovers.flatMap(r => {
-        const plan = plansByRover[r.id];
-        return [
-          { id: `plan-${r.id}`, group: 'Rovers', label: `Plan route for ${r.name}`, icon: MapIcon, disabled: mission.status !== 'active', run: () => handlePlan(r.id, 'astar') },
-          { id: `run-${r.id}`, group: 'Rovers', label: `Execute plan: ${r.name}`, icon: Play, disabled: !plan || mission.status !== 'active', run: () => plan && handleRun(plan.id) },
-        ];
-      }),
-    ];
-    registerCommands('mission', cmds);
-    return () => unregisterCommands('mission');
-    // Handlers close over the latest rovers/plans via the deps below.
-  }, [mission, rovers, plansByRover, sideOpen, canStart, canSpawn, optimizeScience, hazardOverlay, explorationOverlay, hazardMap?.marks.length]);
+  useCommandSet('mission', !mission ? null : [
+    ...TABS.map((t, i) => ({ id: `tab-${t.id}`, group: 'Mission view', label: `Show ${t.label}`, icon: t.icon, shortcut: [String(i + 1)], run: () => setTab(t.id) })),
+    { id: 'side', group: 'Mission view', label: sideOpen ? 'Hide side panel' : 'Show side panel', icon: PanelRight, shortcut: ['\\'], run: () => setSideOpen(!sideOpen) },
+    { id: 'science', group: 'Mission view', label: 'Toggle science overlay', icon: Sparkles, shortcut: ['S'], run: () => { setTab('map'); setScienceOverlay(v => !v); } },
+    { id: 'hazards', group: 'Mission view', label: 'Toggle hazard overlay', icon: Construction, shortcut: ['Z'], run: () => { setTab('map'); setHazardOverlay(!hazardOverlay); } },
+    { id: 'exploration', group: 'Mission view', label: 'Toggle exploration overlay', icon: Compass, shortcut: ['E'], run: () => { setTab('map'); setExplorationOverlay(!explorationOverlay); } },
+    { id: 'terrain-editor', group: 'Mission view', label: 'Edit terrain', icon: PencilRuler, shortcut: ['⇧', 'T'], disabled: terrainLocked, run: () => { setTab('map'); setTerrainEditor(true); } },
+    { id: 'hazards-clear', group: 'Mission actions', label: 'Clear shared hazard map', icon: Eraser, disabled: !hazardMap?.marks.length, run: handleClearHazards },
+    { id: 'start', group: 'Mission actions', label: 'Start mission', icon: Play, disabled: !canStart, run: handleStart },
+    { id: 'spawn', group: 'Mission actions', label: `Deploy rover Enc-Rover-${rovers.length + 1}`, icon: Plus, disabled: !canSpawn, run: () => handleSpawn(`Enc-Rover-${rovers.length + 1}`) },
+    { id: 'coord', group: 'Mission actions', label: 'Coordinate all rovers', icon: Network, disabled: mission.status !== 'active' || rovers.length < 2, run: handleCoordinate },
+    ...rovers.flatMap(r => {
+      const plan = plansByRover[r.id];
+      return [
+        { id: `plan-${r.id}`, group: 'Rovers', label: `Plan route for ${r.name}`, icon: MapIcon, disabled: mission.status !== 'active', run: () => handlePlan(r.id, 'astar') },
+        { id: `run-${r.id}`, group: 'Rovers', label: `Execute plan: ${r.name}`, icon: Play, disabled: !plan || mission.status !== 'active', run: () => plan && handleRun(plan.id) },
+      ];
+    }),
+  ]);
 
   // ── Side panel resize ────────────────────────────────────────────────────
   useEffect(() => {
@@ -236,7 +229,7 @@ function MissionWorkspace({ missionId }: { missionId: string }) {
     window.addEventListener('mouseup', up);
     document.body.style.cursor = 'col-resize';
     return () => { window.removeEventListener('mousemove', move); window.removeEventListener('mouseup', up); document.body.style.cursor = ''; };
-  }, [dragging]);
+  }, [dragging, setSideWidth]);
 
   if (isLoading) {
     return <div className="page"><Skeleton height={60} /><Skeleton height={480} style={{ marginTop: 16 }} /></div>;

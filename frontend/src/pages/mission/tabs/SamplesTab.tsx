@@ -10,7 +10,8 @@ import { UplinkEta } from '@/components/UplinkEta';
 import { queuedToastBody } from '@/lib/uplink';
 import { useHotkeys } from '@/hooks/useHotkeys';
 import { useAnalyseSample, useArchiveSample, useSampleSummary } from '@/hooks/useSamples';
-import { useUIStore, toast, type Command } from '@/store/uiStore';
+import { toast } from '@/store/uiStore';
+import { useCommandSet } from '@/hooks/useCommandSet';
 import { Badge, Button, Callout, Dot, EmptyState, Input, Meter, Segmented, Select, Stat } from '@/components/ui/primitives';
 import { SAMPLE_STATE_TONE, humanize, significanceTone, toneVar, type Tone } from '@/theme/semantic';
 import type { Rover, Sample, SampleState, UplinkCommand } from '@/types';
@@ -104,18 +105,13 @@ export function SamplesTab({ missionId, samples, rovers, roverColors }: {
     i: () => setPane('brief'),
   });
 
-  const registerCommands = useUIStore(s => s.registerCommands);
-  const unregisterCommands = useUIStore(s => s.unregisterCommands);
-  useEffect(() => {
-    const collected = samples.filter(s => s.state === 'collected' && !blocker(s) && !awaitingPark(s));
-    const cmds: Command[] = [
-      { id: 'samples-analyse', group: 'Samples', label: selected ? `Analyse ${selected.code}` : 'Analyse selected sample', icon: Microscope, shortcut: ['A'], disabled: !canAnalyse, run: () => selected && runAnalyse(selected) },
-      { id: 'samples-analyse-all', group: 'Samples', label: `Analyse all collected samples (${collected.length})`, icon: TestTubes, disabled: collected.length === 0, run: () => collected.forEach(runAnalyse) },
-      { id: 'samples-brief', group: 'Samples', label: 'Science brief from Claude', icon: Sparkles, shortcut: ['I'], disabled: samples.length === 0, run: () => { setPane('brief'); if (!brief.text) brief.trigger(); } },
-    ];
-    registerCommands('samples', cmds);
-    return () => unregisterCommands('samples');
-  }, [samples, selected, canAnalyse, queue, rovers, brief.text]);
+  // Recomputed every render, so the count and the analysis cost check are never stale.
+  const analysable = samples.filter(s => s.state === 'collected' && !blocker(s) && !awaitingPark(s));
+  useCommandSet('samples', [
+    { id: 'samples-analyse', group: 'Samples', label: selected ? `Analyse ${selected.code}` : 'Analyse selected sample', icon: Microscope, shortcut: ['A'], disabled: !canAnalyse, run: () => selected && runAnalyse(selected) },
+    { id: 'samples-analyse-all', group: 'Samples', label: `Analyse all collected samples (${analysable.length})`, icon: TestTubes, disabled: analysable.length === 0, run: () => analysable.forEach(runAnalyse) },
+    { id: 'samples-brief', group: 'Samples', label: 'Science brief from Claude', icon: Sparkles, shortcut: ['I'], disabled: samples.length === 0, run: () => { setPane('brief'); if (!brief.text) brief.trigger(); } },
+  ]);
 
   if (samples.length === 0) {
     return (

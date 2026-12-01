@@ -1,4 +1,5 @@
 import { useEffect, useMemo } from 'react';
+import { useKeyed } from '@/hooks/useKeyed';
 import * as THREE from 'three';
 import { useFrame } from '@react-three/fiber';
 import type { Grid } from '@/types';
@@ -62,18 +63,19 @@ export function FogOfWar({ field, grid }: { field: TerrainField; grid: Grid }) {
   }, [W, H]);
   useEffect(() => () => mask.dispose(), [mask]);
 
-  const revealKey = grid.cells.map(r => r.map(c => (c.revealed ? 1 : 0)).join('')).join('');
+  // Repaint the mask only when the charted area changes, not on every poll.
+  const cells = useKeyed(grid.cells, grid.cells.map(r => r.map(c => (c.revealed ? 1 : 0)).join('')).join(''));
   useEffect(() => {
     const data = mask.image.data as Uint8Array;
     for (let y = 0; y < H; y++) {
       for (let x = 0; x < W; x++) {
-        const v = grid.cells[y][x].revealed ? 0 : 255;
+        const v = cells[y][x].revealed ? 0 : 255;
         const i = (y * W + x) * 4;
         data[i] = data[i + 1] = data[i + 2] = v; data[i + 3] = 255;
       }
     }
     mask.needsUpdate = true;
-  }, [revealKey, mask, W, H]);
+  }, [cells, mask, W, H]);
 
   const layers = useMemo(() => [
     { geo: buildSurface(field, -W / 2, W / 2, -H / 2, H / 2, 0.25, 2), density: 0.72, low: '#3c4a5a', high: '#8494a6' },

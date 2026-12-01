@@ -9,7 +9,8 @@ import { UplinkEta } from '@/components/UplinkEta';
 import { queuedToastBody } from '@/lib/uplink';
 import { useHotkeys } from '@/hooks/useHotkeys';
 import { useInstrumentReport, useMaintainInstrument } from '@/hooks/useInstruments';
-import { useUIStore, toast, type Command } from '@/store/uiStore';
+import { toast } from '@/store/uiStore';
+import { useCommandSet } from '@/hooks/useCommandSet';
 import { Badge, Button, Callout, EmptyState, Kbd, Meter, Select, Stat } from '@/components/ui/primitives';
 import {
   INSTRUMENT_ICON, INSTRUMENT_LABEL, INSTRUMENT_STATUS_TONE, toneVar, type Tone,
@@ -34,7 +35,8 @@ export function InstrumentsTab({ missionId, rovers, roverColors, anomalies }: {
   const { data: queue = [] } = useUplinkQueue(missionId);
   const maintainMut = useMaintainInstrument(missionId);
   const brief = useLLMExplain('instruments', rover?.id ?? null);
-  useEffect(() => { brief.reset(); }, [rover?.id]);  // a brief belongs to one rover
+  const resetBrief = brief.reset;
+  useEffect(() => { resetBrief(); }, [rover?.id, resetBrief]);  // a brief belongs to one rover
 
   const queued = useMemo(() => new Map(queue
     .filter(q => q.kind === 'instrument_maintenance' && !q.delivered && q.rover_id === rover?.id)
@@ -76,20 +78,13 @@ export function InstrumentsTab({ missionId, rovers, roverColors, anomalies }: {
 
   // Keyboard + palette
   useHotkeys({ i: () => { if (rover && !brief.loading) brief.trigger(); } });
-  const registerCommands = useUIStore(s => s.registerCommands);
-  const unregisterCommands = useUIStore(s => s.unregisterCommands);
-  useEffect(() => {
-    if (!rover || !report) return;
-    const cmds: Command[] = [
-      ...report.instruments.map(inst => ({
-        id: `maintain-${inst.kind}`, group: 'Instruments', label: `Recalibrate ${rover.name} ${INSTRUMENT_LABEL[inst.kind].toLowerCase()}`,
-        icon: Wrench, disabled: !!blocker(inst), run: () => recalibrate(inst.kind),
-      })),
-      { id: 'instruments-brief', group: 'Instruments', label: `Maintenance brief for ${rover.name} from Claude`, icon: Sparkles, shortcut: ['I'], run: () => brief.trigger() },
-    ];
-    registerCommands('instruments', cmds);
-    return () => unregisterCommands('instruments');
-  }, [rover, report, queued]);
+  useCommandSet('instruments', !rover || !report ? null : [
+    ...report.instruments.map(inst => ({
+      id: `maintain-${inst.kind}`, group: 'Instruments', label: `Recalibrate ${rover.name} ${INSTRUMENT_LABEL[inst.kind].toLowerCase()}`,
+      icon: Wrench, disabled: !!blocker(inst), run: () => recalibrate(inst.kind),
+    })),
+    { id: 'instruments-brief', group: 'Instruments', label: `Maintenance brief for ${rover.name} from Claude`, icon: Sparkles, shortcut: ['I'], run: () => brief.trigger() },
+  ]);
 
   if (!rover) {
     return <EmptyState icon={Activity} title="No rovers deployed">Deploy a rover to track its instrument health.</EmptyState>;

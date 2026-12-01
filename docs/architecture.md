@@ -172,7 +172,7 @@ All colour comes from CSS custom properties defined per theme in `src/styles/glo
 ### Application shell and UI state
 
 - `components/shell/AppShell.tsx` — navigation rail, top status bar (uplink window countdown, DSN link, UTC clock), global hotkeys and global commands.
-- `components/shell/CommandPalette.tsx` — ⌘K palette. Pages contribute context commands through `useUIStore().registerCommands(owner, commands)` and remove them on unmount.
+- `components/shell/CommandPalette.tsx` — ⌘K palette. Pages contribute context commands with `useCommandSet(owner, commands)` (`hooks/useCommandSet.ts`), which registers them through `useUIStore().registerCommands`, removes them on unmount, always runs the latest handler and re-registers only when what the palette shows changes.
 - `components/shell/Toaster.tsx` — toast stack; call `toast({...})` from `store/uiStore.ts` anywhere, including mutation callbacks.
 - `hooks/useHotkeys.ts` — global shortcuts; plain keys are ignored while typing in form fields.
 

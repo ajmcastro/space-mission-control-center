@@ -19,6 +19,8 @@ export function useThemeColors(): ThemeColors {
     TOKENS.forEach(t => { out[t] = cs.getPropertyValue(`--${t}`).trim(); });
     out.rovers = [out['rover-1'], out['rover-2'], out['rover-3'], out['rover-4']];
     return out;
-    // theme is the cache key: tokens change only when data-theme changes.
+    // theme is the cache key: the tokens are read from the DOM, and they change only when
+    // data-theme does, which lint cannot see.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [theme]);
 }

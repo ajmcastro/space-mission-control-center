@@ -37,7 +37,7 @@ export function ExplainTab({ rovers, plansByRover, roverId, setRoverId }: {
   const [typeFilter, setTypeFilter] = useState('all');
   const [page, setPage] = useState(0);
 
-  const steps = plan?.steps ?? [];
+  const steps = useMemo(() => plan?.steps ?? [], [plan]);
   const types = useMemo(() => Array.from(new Set(steps.map(s => s.command.type))).sort(), [steps]);
   const filtered = typeFilter === 'all' ? steps : steps.filter(s => s.command.type === typeFilter);
   const pageCount = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useKeyed } from '@/hooks/useKeyed';
 import * as THREE from 'three';
 import { Canvas, useFrame, useThree, type ThreeEvent } from '@react-three/fiber';
 import { OrbitControls } from '@react-three/drei';
@@ -153,10 +154,13 @@ function CameraRig({ field, mode, nonce, registry, roverId }: {
   const tmp = useMemo(() => ({ p: new THREE.Vector3(), d: new THREE.Vector3(), look: new THREE.Vector3(), q: new THREE.Quaternion() }), []);
 
   useEffect(() => { if (!follow) goal.current = presetPose(mode, field); }, [mode, nonce, field, follow]);
+  // Initial pose on mount only: re-running it when the terrain reshapes (a fracture or an
+  // edit rebuilds `field`) would yank the camera away from where the operator put it.
   useEffect(() => {
     const p = presetPose('overview', field);
     camera.position.copy(p.pos);
     controls.current?.target.copy(p.target);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   useEffect(() => {
     camera.fov = mode === 'mast' ? 62 : 42;
@@ -280,9 +284,9 @@ export function TerrainScene({
 }: TerrainSceneProps) {
   const navigate = useNavigate();
   const { grid } = environment;
-  const shapeKey = shapeSignature(grid);
   // The field is rebuilt only when the terrain shape changes, not on every 2s poll.
-  const field = useMemo(() => createTerrainField(grid), [shapeKey]);
+  const shaped = useKeyed(grid, shapeSignature(grid));
+  const field = useMemo(() => createTerrainField(shaped), [shaped]);
 
   const [layers, setLayers] = useState<Layers>(loadLayers);
   const [mode, setMode] = useState<CameraMode>('overview');
@@ -304,7 +308,7 @@ export function TerrainScene({
   const { data: hazardMap } = useHazardMap(missionId);
   const { data: exploration } = useExploration(missionId, layers.exploration);
   const explorationLevels = useMemo(() => exploration ? decodeExploration(exploration.levels) : null, [exploration]);
-  const hazardCells = hazardMap?.cells ?? [];
+  const hazardCells = useMemo(() => hazardMap?.cells ?? [], [hazardMap]);
   const hazardAt = useMemo(() => new Map(hazardCells.map(c => [`${c.x},${c.y}`, c])), [hazardCells]);
   const { data: queue = [] } = useUplinkQueue(missionId);
   const { data: rawEvents = [] } = useQuery({
@@ -476,7 +480,7 @@ export function TerrainScene({
           <Sky isNight={environment.is_night} shadowExtent={shadowExtent} fogNear={span * 0.55} fogFar={span * 1.6} />
           <CameraRig field={field} mode={mode} nonce={nonce} registry={registry} roverId={selected?.id ?? null} />
           <Terrain
-            field={field} grid={grid} isNight={environment.is_night} shapeKey={shapeKey}
+            field={field} grid={grid} isNight={environment.is_night}
             onHoverCell={onHoverCell} onLeave={() => setHover(h => (h?.rover ? h : null))}
             onPick={targeting ? cell => setPick(cell) : undefined}
           />

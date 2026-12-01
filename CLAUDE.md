@@ -70,7 +70,7 @@ cd frontend && npm install <package>
 cd frontend && npm run dev | build | lint   # build runs the strict TypeScript check
 ```
 
-`npm run lint` uses the flat config in `frontend/eslint.config.js` (typescript-eslint recommended, React hooks, React refresh). Keep it free of errors; `react-hooks/exhaustive-deps` warnings are reviewed case by case, since some effects deliberately depend on less than they read (for example 3D geometry rebuilt only when the terrain shape changes).
+`npm run lint` uses the flat config in `frontend/eslint.config.js` (typescript-eslint recommended, React hooks, React refresh). Keep it free of errors **and warnings**. Don't silence `react-hooks/exhaustive-deps`: to rebuild something only when content changes (3D geometry, textures, the 2 s polls hand back new objects every time), pass the value through `useKeyed(value, key)` (`hooks/useKeyed.ts`; the key must cover everything you read) and depend on the result. A suppression is only for a genuinely one-off effect, with a comment saying why (the camera's mount-only pose in `TerrainScene`, the theme cache key in `useThemeColors`).
 
 ---
 
@@ -115,7 +115,7 @@ Never run backend commands outside the `backend/` directory — `uv` resolves th
 - **Design system, not ad-hoc styles** — colours come only from CSS tokens in `src/styles/globals.css` (both `[data-theme="dark"]` and `[data-theme="light"]` must be defined for any new token). Never hard-code a hex value for UI chrome; map domain states to tones in `src/theme/semantic.ts`. Terrain colours live in `src/theme/terrain.ts` and are shared by 2D and 3D.
 - Build UI from `src/components/ui/primitives.tsx` (`Button`, `Badge`, `Panel`, `Section`, `Field`, `Segmented`, `Meter`, `Stat`, `EmptyState`, …) and the CSS classes beside them. Libraries that need literal colours (Recharts, WebGL) read them via `useThemeColors()`.
 - Icons come from `lucide-react`; no emoji in the UI.
-- User feedback goes through `toast()` from `src/store/uiStore.ts`; new page actions should also be registered as command-palette commands (`registerCommands`) and, where useful, given a shortcut listed in `components/shell/ShortcutsHelp.tsx`.
+- User feedback goes through `toast()` from `src/store/uiStore.ts`; new page actions should also be registered as command-palette commands with `useCommandSet(owner, commands)` (`hooks/useCommandSet.ts`: `run` always calls the latest handler, and the palette re-registers only when labels or disabled flags change) and, where useful, given a shortcut listed in `components/shell/ShortcutsHelp.tsx`.
 - 3D code lives in `src/components/three/`; terrain shape and placement must go through `TerrainField` (`heightAt`, `cellToWorld`) so everything stays on the surface. Avoid GLSL reserved words (`active`, `input`, `output`, …) as identifiers.
 - Mission workspace code lives in `src/pages/mission/` — one file per tab in `tabs/`; keep `MissionView.tsx` for data and actions only.
 - Verify every UI change in **both** themes before considering it done.

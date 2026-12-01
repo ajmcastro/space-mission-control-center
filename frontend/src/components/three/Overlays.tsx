@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef } from 'react';
+import { useKeyed } from '@/hooks/useKeyed';
 import * as THREE from 'three';
 import { useFrame } from '@react-three/fiber';
 import { Line } from '@react-three/drei';
@@ -15,10 +16,10 @@ export function ScienceOverlay({ field, grid }: { field: TerrainField; grid: Gri
   const geo = useMemo(() => buildSurface(field, -W / 2, W / 2, -H / 2, H / 2, 0.05, 3), [field, W, H]);
   useEffect(() => () => geo.dispose(), [geo]);
 
-  const key = grid.cells.map(r => r.map(c => `${c.revealed ? 1 : 0}${c.science_value.toFixed(1)}`).join(',')).join(';');
+  const scored = useKeyed(grid.cells, grid.cells.map(r => r.map(c => `${c.revealed ? 1 : 0}${c.science_value.toFixed(1)}`).join(',')).join(';'));
   const texture = useMemo(() => {
     const data = new Uint8Array(W * H * 4);
-    grid.cells.forEach((row, y) => row.forEach((c, x) => {
+    scored.forEach((row, y) => row.forEach((c, x) => {
       const i = (y * W + x) * 4;
       if (!c.revealed || c.science_value <= 0) return;
       const m = scienceOverlayColor(c.science_value).match(/[\d.]+/g)!.map(Number);
@@ -29,7 +30,7 @@ export function ScienceOverlay({ field, grid }: { field: TerrainField; grid: Gri
     t.colorSpace = THREE.SRGBColorSpace;
     t.needsUpdate = true;
     return t;
-  }, [key, W, H]);
+  }, [scored, W, H]);
   useEffect(() => () => texture.dispose(), [texture]);
 
   // Planar UVs over the operating area.
@@ -101,10 +102,10 @@ export function HazardOverlay({ field, grid, cells }: { field: TerrainField; gri
   }, [field, W, H]);
   useEffect(() => () => geo.dispose(), [geo]);
 
-  const key = cells.map(c => `${c.x},${c.y},${c.penalty},${c.marks}`).join(';');
+  const marks = useKeyed(cells, cells.map(c => `${c.x},${c.y},${c.penalty},${c.marks}`).join(';'));
   const texture = useMemo(() => {
     const data = new Uint8Array(W * H * 4);
-    for (const c of cells) {
+    for (const c of marks) {
       if (c.x < 0 || c.y < 0 || c.x >= W || c.y >= H) continue;
       const m = hazardOverlayColor(c.penalty).match(/[\d.]+/g)!.map(Number);
       data.set([m[0], m[1], m[2], Math.round(Math.min(1, m[3] * 1.3) * 255)], (c.y * W + c.x) * 4);
@@ -114,10 +115,10 @@ export function HazardOverlay({ field, grid, cells }: { field: TerrainField; gri
     t.colorSpace = THREE.SRGBColorSpace;
     t.needsUpdate = true;
     return t;
-  }, [key, W, H]);
+  }, [marks, W, H]);
   useEffect(() => () => texture.dispose(), [texture]);
 
-  const marked = useMemo(() => cells.filter(c => c.marks > 0), [key]);
+  const marked = useMemo(() => marks.filter(c => c.marks > 0), [marks]);
   const pylons = useRef<THREE.InstancedMesh>(null);
   useEffect(() => {
     const m = pylons.current;
@@ -221,10 +222,11 @@ function trackGeometry(field: TerrainField, cells: [number, number][]): THREE.Bu
 }
 
 export function WheelTracks({ field, rovers }: { field: TerrainField; rovers: Rover[] }) {
-  const key = rovers.map(r => `${r.id}:${r.path_history.length}`).join('|');
+  // Tracks only grow, so the path lengths say when a rut needs extending.
+  const tracked = useKeyed(rovers, rovers.map(r => `${r.id}:${r.path_history.length}`).join('|'));
   const geos = useMemo(
-    () => rovers.map(r => ({ id: r.id, geo: trackGeometry(field, r.path_history) })).filter(t => t.geo),
-    [key, field],
+    () => tracked.map(r => ({ id: r.id, geo: trackGeometry(field, r.path_history) })).filter(t => t.geo),
+    [tracked, field],
   );
   useEffect(() => () => geos.forEach(t => t.geo!.dispose()), [geos]);
   return (

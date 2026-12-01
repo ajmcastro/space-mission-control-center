@@ -1,4 +1,5 @@
 import { useEffect, useMemo } from 'react';
+import { useKeyed } from '@/hooks/useKeyed';
 import * as THREE from 'three';
 import { useFrame } from '@react-three/fiber';
 import type { Grid, Wind } from '@/types';
@@ -55,14 +56,15 @@ const fragment = /* glsl */ `
 /** Cryovolcanic plumes: tall icy jets over erupting vents, faint wisps over dormant ones. */
 export function Geysers({ field, grid, wind }: { field: TerrainField; grid: Grid; wind?: Wind }) {
   const { particles } = useQuality();
-  const vents = useMemo(() => {
+  const found = useMemo(() => {
     const out: { x: number; y: number; active: boolean }[] = [];
     grid.cells.forEach((row, y) => row.forEach((c, x) => {
       if (c.terrain === 'geyser' && c.revealed) out.push({ x, y, active: c.geyser_active });
     }));
     return out;
   }, [grid]);
-  const key = vents.map(v => `${v.x},${v.y},${v.active ? 1 : 0}`).join('|');
+  // Rebuild the particle buffers only when a charted vent appears or changes state.
+  const vents = useKeyed(found, found.map(v => `${v.x},${v.y},${v.active ? 1 : 0}`).join('|'));
 
   const geometry = useMemo(() => {
     const perVent = (active: boolean) => Math.round((active ? ACTIVE_PARTICLES : DORMANT_PARTICLES) * particles);
@@ -86,7 +88,7 @@ export function Geysers({ field, grid, wind }: { field: TerrainField; grid: Grid
     // Particles are placed in the shader; give the culler a generous box.
     g.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 4, 0), Math.max(field.spanX, field.spanZ));
     return g;
-  }, [key, field, particles]);
+  }, [vents, field, particles]);
   useEffect(() => () => geometry.dispose(), [geometry]);
 
   const material = useMemo(() => new THREE.ShaderMaterial({

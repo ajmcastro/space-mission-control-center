@@ -1,4 +1,5 @@
 import { useEffect, useMemo } from 'react';
+import { useKeyed } from '@/hooks/useKeyed';
 import * as THREE from 'three';
 import type { ThreeEvent } from '@react-three/fiber';
 import { Line } from '@react-three/drei';
@@ -47,22 +48,23 @@ function makeGrainTexture(): THREE.Texture {
 
 let grain: THREE.Texture | null = null;
 
-export function Terrain({ field, grid, isNight, shapeKey, onHoverCell, onLeave, onPick }: {
+export function Terrain({ field, grid, isNight, onHoverCell, onLeave, onPick }: {
   field: TerrainField;
   grid: Grid;
   isNight: boolean;
-  shapeKey: string;
   onHoverCell: (cell: [number, number] | null, clientX: number, clientY: number) => void;
   onLeave: () => void;
   onPick?: (cell: [number, number]) => void;
 }) {
-  // Geometry depends only on terrain shape; it is rebuilt when fractures or vents change it.
+  // Geometry depends only on terrain shape: `field` is rebuilt (by TerrainScene) only when
+  // fractures, vents or edits change it.
   const { terrainSegments } = useQuality();
-  const geometry = useMemo(() => buildTerrainGeometry(field, terrainSegments), [shapeKey, terrainSegments]);
+  const geometry = useMemo(() => buildTerrainGeometry(field, terrainSegments), [field, terrainSegments]);
   useEffect(() => () => geometry.dispose(), [geometry]);
 
-  const paintKey = paintSignature(grid, isNight);
-  useEffect(() => { paintTerrain(geometry, grid, isNight); }, [geometry, paintKey]);
+  // Vertex colours are repainted only when reveals, frost or terrain types change.
+  const painted = useKeyed(grid, paintSignature(grid, isNight));
+  useEffect(() => { paintTerrain(geometry, painted, isNight); }, [geometry, painted, isNight]);
 
   const material = useMemo(() => {
     grain ??= makeGrainTexture();

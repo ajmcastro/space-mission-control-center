@@ -2,7 +2,7 @@ import { Keyboard, X } from 'lucide-react';
 import { useUIStore } from '@/store/uiStore';
 import { Kbd } from '@/components/ui/primitives';
 
-export const SHORTCUTS: { group: string; items: { keys: string[]; label: string }[] }[] = [
+const SHORTCUTS: { group: string; items: { keys: string[]; label: string }[] }[] = [
   {
     group: 'Global',
     items: [
