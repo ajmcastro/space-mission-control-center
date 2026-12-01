@@ -378,18 +378,25 @@ CLAUDE_MODEL=claude-sonnet-4-6   # default
 | `mission` | mission id | — | Mission analyst |
 | `anomaly` | anomaly id | — | Mission analyst |
 | `samples` | mission id | **Science brief** in the Samples tab | Planetary scientist |
-| `instruments` | rover id | **Maintenance brief** in the Instruments tab | Instrument engineer |
+| `instruments` | rover id | **Maintenance brief** in the Instruments tab | Instrument engineer (the context labels every figure with its unit, lists the rover's pending anomalies and what a recalibration requires) |
 
-Every subject's system prompt ends with the same **operating facts** (`with_operating_facts`): the rovers are RTG-powered and recharge only by resting between sols, the exact list of ground actions (ground cannot uplink `MOVE`, `CHARGE` or `WAIT`), the coordinate convention (x east, y south) and that battery figures are units, with a plan's figure being an estimate rather than the rover's charge. Keep it in step with the system when you add a ground action, so Claude never recommends one that does not exist.
+Every subject's system prompt ends with the same **operating facts** (`with_operating_facts`):
+- the rovers are RTG-powered; battery returns only through an automatic rest phase or a `low_battery` resolution, which recharges to full;
+- safe mode ends when ground resolves the anomaly behind it (there is no "safe mode anomaly");
+- rest phases are inserted by the rover while it executes, never plan steps, and an idle or safe-mode rover does not rest;
+- fallout is recomputed automatically, so terrain edits and hazard-map clears do not change it;
+- battery changes only when the rover acts or recharges (no drain while idle or in safe mode), and instrument health % is unrelated to battery %;
+- the exact list of ground actions (ground cannot uplink `MOVE`, `CHARGE` or `WAIT`; AEGIS approvals only when a proposal is listed);
+- the coordinate convention (x east, y south), and that battery figures are units, with a plan's figure an estimate rather than the rover's charge. Keep it in step with the system when you add a ground action, so Claude never recommends one that does not exist.
 
 The response is rendered as GitHub-flavoured Markdown (`components/ClaudeMarkdown.tsx`: `react-markdown` with `remark-gfm`, so tables, task lists and strikethrough work), styled by the `.prose` class in `styles/globals.css`; wide tables scroll inside their own box.
 
 For plans, `_build_llm_context()` and `explain_plan()` assemble the user message:
 
-- the mission, planner (and RL policy), command count and the plan's estimated battery use (flagged as unknown when its steps carry no estimates);
-- the rover: state, position, battery against capacity, sol and drive steps against the budget, reserve, autonomy level, deviation budget, safe-mode reason and any instrument that is not nominal;
+- the mission, planner (and RL policy), command count and the plan's estimated battery use (recomputed from the route for older plans saved without step estimates);
+- the rover: state, position, battery against capacity, sol and drive steps against the budget, reserve, autonomy level, deviation budget, safe-mode reason, instruments that are not nominal and its pending anomalies;
 - the objectives with type, target, priority and completion;
-- the environment (grid size, vents and how many are erupting, temperature, night cycle, the wind as a map direction and how many cells are under fallout, and each vent's forecast);
+- the environment (grid size, vents and how many are erupting, temperature, night cycle, the wind as a map direction only, since a raw angle reads as a compass bearing, how many cells are under fallout, and each vent's forecast);
 - a command-type breakdown (for example `move×47, collect_sample×3`);
 - the step sequence, capped at 120 entries, with `MOVE` runs compressed and other steps shown with target, battery cost and rationale;
 - the planner metadata (coordinator, assigned objectives, hazard avoidance, sol forecast, route physics: turns, climb, descent, fallout steps, vent crossings);

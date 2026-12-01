@@ -1040,10 +1040,55 @@ class TestClaudeContext:
         assert f"Rover Ctx: state idle, at (0,0), battery 1000/1000 units (100.0%), RTG-powered" in context
         assert "Planned battery use (sum of this plan's step estimates, not the rover's charge): 30.0 units" in context
         assert "unknown, not zero" not in context
-        assert "Wind: blowing toward the" in context and "Geyser vents:" in context
+        assert "Wind: blowing toward the" in context and "°" not in context.split("Wind:")[1].split("\n")[0]
+        assert "Geyser vents:" in context and "Pending anomalies: none" in context
+
+    async def test_old_plans_get_a_route_estimate_and_pending_anomalies_are_listed(self, client: AsyncClient):
+        from core.database import AsyncSessionLocal
+        from core.models.anomaly import Anomaly, AnomalySeverity, AnomalyType
+        from core.repositories import AnomalyRepository, PlanRepository
+        m = await TestEnvironmentEditing._flat_mission(
+            client, [{"type": "reach_waypoint", "target_x": 3, "target_y": 0, "priority": 1}], name="Old plan")
+        rover = (await client.post("/api/v1/simulation/rovers", json={"mission_id": m["id"], "name": "Old"})).json()
+        plan = (await client.post("/api/v1/planning/auto", json={"mission_id": m["id"], "rover_id": rover["id"]})).json()
+        async with AsyncSessionLocal() as session:
+            plans = PlanRepository()
+            p = await plans.get(session, plan["id"])
+            p.estimated_total_battery = 0.0                # as plans saved before stage 7 were
+            await plans.save(session, p)
+            await AnomalyRepository().append(session, Anomaly(
+                type=AnomalyType.LOW_BATTERY, severity=AnomalySeverity.CRITICAL, mission_id=m["id"],
+                rover_id=rover["id"], x=0, y=0, description="Battery critically low: 12.0%"))
+            await session.commit()
+        context = (await client.get(f"/api/v1/explain/plan/{plan['id']}")).json()["llm_context"]
+        assert "about 30 units, recomputed from the route" in context      # 3 flat cells × 10
+        assert "Pending anomalies (ground resolves these): low_battery (critical) at (0,0)" in context
 
     def test_operating_facts_rule_out_invented_capabilities(self):
         from services.explainability_service.service import with_operating_facts
         system = with_operating_facts("Prompt.")
         assert system.startswith("Prompt.") and "RTG, not solar panels" in system
         assert "cannot uplink MOVE, CHARGE or WAIT" in system and "y grows to the south" in system
+        assert "resolving a low_battery anomaly recharges the rover to full (1000 units)" in system
+        assert "Safe mode is not an anomaly of its own" in system and "An idle or safe-mode rover does not rest" in system
+        assert "neither changes fallout" in system
+        assert "does not drain while the rover is idle" in system and "battery % are unrelated" in system
+
+    async def test_instrument_brief_context_labels_units_and_lists_anomalies(self, client: AsyncClient):
+        from core.database import AsyncSessionLocal
+        from core.models.anomaly import Anomaly, AnomalySeverity, AnomalyType
+        from core.repositories import AnomalyRepository
+        from services.explainability_service.service import ExplainabilityService
+        m = (await client.post("/api/v1/missions/", json={"name": "Brief", "objectives": []})).json()
+        rover = (await client.post("/api/v1/simulation/rovers", json={"mission_id": m["id"], "name": "Br"})).json()
+        async with AsyncSessionLocal() as session:
+            await AnomalyRepository().append(session, Anomaly(
+                type=AnomalyType.LOW_BATTERY, severity=AnomalySeverity.CRITICAL, mission_id=m["id"],
+                rover_id=rover["id"], x=0, y=0, description="Battery critically low: 12.0%"))
+            await session.commit()
+            data = await ExplainabilityService().explain_instruments(session, rover["id"])
+        assert data["pending_anomalies"] == [{"type": "low_battery", "severity": "critical",
+                                              "description": "Battery critically low: 12.0%"}]
+        assert set(data["instrument_health_thresholds_pct"]) == {"degraded_below", "offline_at_or_below"}
+        assert data["battery_units"] == 1000.0 and "requires" in data["recalibration"]
+        assert "not battery" in data["field_notes"]["health"]

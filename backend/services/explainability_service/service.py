@@ -28,8 +28,22 @@ log = structlog.get_logger(__name__)
 # Claude does not recommend capabilities the system does not have.
 _OPERATIONS_FACTS = (
     "Operating facts (do not contradict them): "
-    "Rovers are powered by an RTG, not solar panels; battery is recovered only by resting between sols "
-    "(an automatic rest/charge phase restores {recharge:.0f} units) or when ground resolves a low_battery anomaly. "
+    "Rovers are powered by an RTG, not solar panels. Battery comes back in two ways only: an automatic rest/charge "
+    "phase restores {recharge:.0f} units, and resolving a low_battery anomaly recharges the rover to full "
+    "({capacity:.0f} units) and returns it to idle. Below {safe_pct:.0f}% battery a rover raises a critical "
+    "low_battery anomaly and enters safe mode. "
+    "Safe mode is not an anomaly of its own: it ends when ground resolves the anomaly that caused it (see the "
+    "safe-mode reason and the rover's pending anomalies). "
+    "Plans contain only MOVE and COLLECT_SAMPLE steps; rest/charge phases are not plan steps. The rover inserts them "
+    "itself while executing a plan, before any activity that would exceed its drive steps per sol or take its battery "
+    "below the reserve, so a plan never runs the battery under the reserve. An idle or safe-mode rover does not rest. "
+    "Battery changes only when the rover acts (driving, sampling, an onboard analysis, a recalibration) or "
+    "recharges; it does not drain while the rover is idle, waiting or in safe mode (there are no heater or comms draws). "
+    "Instrument health % and battery % are unrelated: the instrument thresholds (degraded, offline) apply to "
+    "instrument health only. "
+    "Plume fallout follows the wind and the erupting vents and is recomputed automatically; editing the terrain "
+    "changes terrain types and samples, and clearing the shared hazard map removes anomaly marks, so neither changes fallout. "
+    "Recommend approving an AEGIS target only if the context lists a pending proposal. "
     "Ground cannot uplink MOVE, CHARGE or WAIT commands. The only ground actions are: resolve or dismiss "
     "anomalies (which returns a stuck, comm-lost or safe-mode rover to service), generate a new plan (A*, RL or "
     "multi-rover coordination) and execute it, send a rover to a target cell, approve or reject an AEGIS target, "
@@ -75,8 +89,28 @@ _INSTRUMENTS_SYSTEM_PROMPT = (
 )
 
 
+def _route_battery(plan, env) -> float | None:
+    """Battery for a plan whose steps were saved without estimates (older plans), from its
+    MOVE targets: each step from the previous target, with slope and turns; the first step,
+    whose start is not recorded, counts the destination's terrain only. Frost applies if it is night now."""
+    if env is None:
+        return None
+    route = [(s.command.target_x, s.command.target_y) for s in plan.steps
+             if s.command.type.value == "move" and s.command.target_x is not None]
+    if not route:
+        return None
+    first = env.grid.get_cell(*route[0])
+    total = settings.rover_move_cost * (first.terrain_cost if first else 1.0)
+    total += sum(physics.path_battery(settings.rover_move_cost, env, route))
+    return total
+
+
 def with_operating_facts(system: str) -> str:
-    return f"{system}\n\n{_OPERATIONS_FACTS.format(recharge=settings.sol_recharge)}"
+    facts = _OPERATIONS_FACTS.format(
+        recharge=settings.sol_recharge, capacity=settings.rover_battery_capacity,
+        safe_pct=settings.fps_safe_mode_battery_pct,
+    )
+    return f"{system}\n\n{facts}"
 
 
 class ExplainabilityService:
@@ -113,7 +147,11 @@ class ExplainabilityService:
 
         deviations = await self._opportunistic_deviations(session, plan.mission_id, plan.rover_id)
         rover = await self._rovers.get(session, plan.rover_id)
-        context = self._build_llm_context(plan, mission, env, rover)
+        pending = [
+            a for a in await self._anomalies.get_for_mission(session, plan.mission_id)
+            if a.rover_id == plan.rover_id and a.resolution.value == "pending"
+        ]
+        context = self._build_llm_context(plan, mission, env, rover, pending)
         if deviations:
             context += "\nOpportunistic deviations made onboard without a ground command " \
                        "(explain why the rover left its planned route each time):\n" + "\n".join(
@@ -280,10 +318,21 @@ class ExplainabilityService:
             if a.rover_id == rover_id and a.type.value == "sensor_fault"
         ]
         pending = [o for o in (mission.objectives if mission else []) if not o.completed]
+        open_anomalies = [
+            a for a in await self._anomalies.get_for_mission(session, rover.mission_id or "")
+            if a.rover_id == rover_id and a.resolution.value == "pending"
+        ]
         return {
             "rover": rover.name,
             "state": rover.state.value,
+            "safe_mode_reason": rover.safe_mode_reason,
+            "battery_units": round(rover.battery, 1),
+            "battery_capacity_units": rover.spec.max_battery,
             "battery_pct": rover.battery_pct,
+            "pending_anomalies": [
+                {"type": a.type.value, "severity": a.severity.value, "description": a.description}
+                for a in open_anomalies
+            ],
             "instruments": [
                 {
                     **i.model_dump(mode="json"),
@@ -292,11 +341,18 @@ class ExplainabilityService:
                 }
                 for i in rover.instruments
             ],
-            "thresholds": {"degraded_below": settings.instrument_degraded_threshold,
-                           "offline_at_or_below": settings.instrument_critical_threshold},
-            "recalibration": {"battery_cost": settings.instrument_maintenance_cost,
-                              "restores": settings.instrument_maintenance_restore,
-                              "ceiling_loss": settings.instrument_ceiling_loss},
+            "field_notes": {
+                "health": "instrument health %, not battery",
+                "uses_until_degraded": "typical uses before health drops below the degraded threshold; the instrument "
+                                       "keeps working after that, but each use may raise a sensor fault",
+            },
+            "instrument_health_thresholds_pct": {"degraded_below": settings.instrument_degraded_threshold,
+                                                 "offline_at_or_below": settings.instrument_critical_threshold},
+            "recalibration": {"battery_cost_units": settings.instrument_maintenance_cost,
+                              "restores_health_pct": settings.instrument_maintenance_restore,
+                              "ceiling_loss_pct": settings.instrument_ceiling_loss,
+                              "requires": "the rover parked (no plan running) and not in safe mode, stuck or "
+                                          "comm-lost, with enough battery; checked again when the uplink delivers it"},
             "rule_based_recommendations": [r.model_dump() for r in recommend(rover)],
             "recent_sensor_faults": [
                 {"at": a.detected_at.isoformat(), "instrument": a.instrument, "description": a.description}
@@ -363,12 +419,18 @@ class ExplainabilityService:
 
     # ── Internal helpers ────────────────────────────────────────────────────
 
-    def _build_llm_context(self, plan, mission, env, rover=None) -> str:
+    def _build_llm_context(self, plan, mission, env, rover=None, pending_anomalies=()) -> str:
         moves = sum(1 for s in plan.steps if s.command.type.value == "move")
         planned = plan.estimated_total_battery
         battery_line = f"Planned battery use (sum of this plan's step estimates, not the rover's charge): {planned:.1f} units"
         if planned == 0 and moves:
-            battery_line += " — no estimates were recorded for this plan's steps, so this is unknown, not zero"
+            recomputed = _route_battery(plan, env)
+            battery_line = (
+                "Planned battery use (not the rover's charge): about "
+                f"{recomputed:.0f} units, recomputed from the route because this plan's steps carry no estimates"
+                if recomputed is not None else
+                battery_line + " — no estimates were recorded for this plan's steps, so this is unknown, not zero"
+            )
         lines = [
             f"Mission: {mission.name if mission else 'unknown'}",
             f"Planner: {plan.planner.value}" + (
@@ -392,6 +454,11 @@ class ExplainabilityService:
             worn = [f"{i.kind.value} {i.status.value} ({i.health:.0f}%)" for i in rover.instruments if i.status.value != "nominal"]
             if worn:
                 lines.append("  Instruments not nominal: " + ", ".join(worn))
+            lines.append(
+                "  Pending anomalies (ground resolves these): " + "; ".join(
+                    f"{a.type.value} ({a.severity.value}) at ({a.x},{a.y}): {a.description}" for a in pending_anomalies
+                ) if pending_anomalies else "  Pending anomalies: none"
+            )
         if mission:
             completed = sum(1 for o in mission.objectives if o.completed)
             lines.append(f"Objectives: {len(mission.objectives)} ({completed} completed)")
@@ -408,8 +475,7 @@ class ExplainabilityService:
             lines.append(f"Temperature: {env.temperature_k:.0f} K")
             lines.append(f"Night cycle active: {env.is_night}")
             lines.append(
-                f"Wind: blowing toward the {physics.compass_toward(env.wind.direction_deg)} of the map "
-                f"({env.wind.direction_deg:.0f}°, where 0° is east/+x and 90° is south/+y), strength "
+                f"Wind: blowing toward the {physics.compass_toward(env.wind.direction_deg)} of the map, strength "
                 f"{env.wind.speed:.2f} of 1; fallout lands downwind of erupting vents; "
                 f"{sum(c.fallout > 0 for row in env.grid.cells for c in row)} cell(s) under plume fallout"
             )
