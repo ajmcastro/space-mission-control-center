@@ -7,14 +7,15 @@
 .PHONY: help \
         install install-backend install-frontend \
         dev dev-backend dev-frontend stop restart \
-        test test-unit test-api test-astar test-sim test-verbose \
-        lint lint-backend lint-frontend \
+        test test-unit test-api test-astar test-sim test-verbose test-watch \
+        benchmark train-rl \
+        lint lint-backend lint-frontend typecheck \
         build build-frontend \
-        docker-up docker-down docker-logs docker-ps docker-rebuild \
-        clean clean-backend clean-frontend clean-all \
-        env-check openapi-dump \
+        docker-up docker-up-d docker-down docker-down-v docker-logs docker-logs-backend \
+        docker-ps docker-rebuild docker-shell-backend \
         migrate migrate-create migrate-rollback migrate-history \
-        benchmark train-rl
+        env-check openapi-dump add-backend-dep \
+        clean clean-backend clean-frontend clean-all
 
 # ── Ports ─────────────────────────────────────────────────────────────────────
 BACKEND_PORT  := 8000
@@ -44,13 +45,14 @@ help: ## Show this help message
 		printf "  $(GREEN)%-22s$(RESET) %s\n", $$1, $$2 \
 	}' $(MAKEFILE_LIST)
 	@printf '\n$(CYAN)Quick start (local, no Docker):$(RESET)\n'
-	@printf '  make install   →  set up backend + frontend\n'
-	@printf '  make dev       →  start both servers (auto-stops previous)\n'
+	@printf '  make env-check →  check uv, node and npm are installed\n'
+	@printf '  make install   →  set up backend + frontend, create backend/.env\n'
+	@printf '  make dev       →  start both servers (auto-stops previous); open http://localhost:5173\n'
 	@printf '  make stop      →  kill dev servers on ports 8000 + 5173\n'
-	@printf '  make restart   →  stop then start fresh\n'
 	@printf '  make test      →  run all backend tests\n'
-	@printf '\n$(CYAN)Quick start (Docker):$(RESET)\n'
-	@printf '  make docker-up →  start full stack\n\n'
+	@printf '  The database is created on first start, and migrations are applied on every start.\n'
+	@printf '\n$(CYAN)Quick start (Docker, needs Docker running):$(RESET)\n'
+	@printf '  make docker-up-d →  start PostgreSQL + Redis + backend + frontend in the background\n\n'
 
 # ──────────────────────────────────────────────────────────────────────────────
 # INSTALL / SETUP
@@ -121,8 +123,8 @@ test: ## Run all backend tests
 test-verbose: ## Run all tests with verbose output
 	cd $(BACKEND) && uv run pytest -v
 
-test-unit: ## Run unit tests only (every subsystem test file, without the API integration tests)
-	cd $(BACKEND) && uv run pytest tests/test_astar.py tests/test_simulation.py tests/test_aegis.py tests/test_comm_windows.py tests/test_samples.py tests/test_opportunistic.py tests/test_hazards.py tests/test_instruments.py tests/test_metrics.py tests/test_scheduling.py tests/test_fleet.py tests/test_replay.py tests/test_watchdog.py -v
+test-unit: ## Run unit tests only (every test file except the API integration tests)
+	cd $(BACKEND) && uv run pytest tests --ignore=tests/test_mission_api.py -v
 
 test-api: ## Run API integration tests
 	cd $(BACKEND) && uv run pytest tests/test_mission_api.py -v
@@ -133,14 +135,18 @@ test-astar: ## Run A* pathfinding tests only
 test-sim: ## Run simulation + anomaly engine tests
 	cd $(BACKEND) && uv run pytest tests/test_simulation.py -v
 
+test-watch: ## Re-run tests on file change (requires pytest-watch)
+	cd $(BACKEND) && uv run ptw -- -v
+
+# ──────────────────────────────────────────────────────────────────────────────
+# PLANNER TOOLS
+# ──────────────────────────────────────────────────────────────────────────────
+
 benchmark: ## Compare A*, heuristic RL and trained RL on seeded maps (Markdown table)
 	cd $(BACKEND) && uv run python -m tools.benchmark
 
 train-rl: ## Refit the RL value model to A* cost-to-go (NumPy; writes policies/value_v1.json)
 	cd $(BACKEND) && uv run python -m tools.train_rl
-
-test-watch: ## Re-run tests on file change (requires pytest-watch)
-	cd $(BACKEND) && uv run ptw -- -v
 
 # ──────────────────────────────────────────────────────────────────────────────
 # LINTING / TYPE CHECKING
@@ -218,14 +224,20 @@ env-check: ## Verify required tools are installed
 	@command -v node    >/dev/null 2>&1 && printf '  $(GREEN)✓$(RESET) node     ' && node --version    || printf '  ✗ node     NOT FOUND\n'
 	@command -v npm     >/dev/null 2>&1 && printf '  $(GREEN)✓$(RESET) npm      ' && npm --version     || printf '  ✗ npm      NOT FOUND\n'
 	@command -v docker  >/dev/null 2>&1 && printf '  $(GREEN)✓$(RESET) docker   ' && docker --version  || printf '  ✗ docker   NOT FOUND (optional)\n'
+	@printf '  Python 3.12+ is installed by uv on demand (backend/.python-version); Node.js 20+ is needed.\n'
 
 openapi-dump: ## Dump OpenAPI spec to file (server must be running)
 	@printf '$(BOLD)→ Fetching OpenAPI spec$(RESET)\n'
 	curl -s http://localhost:8000/openapi.json | python3 -m json.tool > openapi.json
 	@printf '$(GREEN)Saved to openapi.json$(RESET)\n'
 
+add-backend-dep: ## Add a backend dependency: make add-backend-dep PKG=<name>
+	@[ -n "$(PKG)" ] || (printf '$(BOLD)Usage: make add-backend-dep PKG=<package-name>$(RESET)\n'; exit 1)
+	cd $(BACKEND) && uv add $(PKG)
+	@printf '$(GREEN)→ Remember to update README.md if this changes setup requirements$(RESET)\n'
+
 # ──────────────────────────────────────────────────────────────────────────────
-# DATABASE MIGRATIONS (Alembic)
+# DATABASE MIGRATIONS (Alembic; the backend also applies them on every start)
 # ──────────────────────────────────────────────────────────────────────────────
 
 migrate: ## Apply all pending Alembic migrations
@@ -242,15 +254,6 @@ migrate-rollback: ## Roll back one migration step
 
 migrate-history: ## Show migration history
 	cd $(BACKEND) && uv run alembic history --verbose
-
-# ──────────────────────────────────────────────────────────────────────────────
-# UTILITIES
-# ──────────────────────────────────────────────────────────────────────────────
-
-add-backend-dep: ## Add a backend dependency: make add-backend-dep PKG=<name>
-	@[ -n "$(PKG)" ] || (printf '$(BOLD)Usage: make add-backend-dep PKG=<package-name>$(RESET)\n'; exit 1)
-	cd $(BACKEND) && uv add $(PKG)
-	@printf '$(GREEN)→ Remember to update README.md if this changes setup requirements$(RESET)\n'
 
 # ──────────────────────────────────────────────────────────────────────────────
 # CLEAN

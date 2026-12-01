@@ -307,7 +307,7 @@ The event persistence listener also records important non-command events, each s
 | Telemetry type | Covers |
 |---|---|
 | `anomaly_detected` | Anomalies |
-| `mission_event` | FPS decisions, replans, terrain changes (eruptions, dormancy, fractures, frost, `terrain.wind_changed`, edits), mission lifecycle, plan execution starts, checkpoints and branches |
+| `mission_event` | FPS decisions, replans, terrain changes (eruptions, dormancy, fractures, frost, `terrain.wind_changed`, edits), mission lifecycle, plan execution starts, checkpoints and branches, and any other bus event without a type of its own (uplinks queued and delivered, AEGIS proposals and selections) |
 | `state_change` | Safe-mode entry and exit, ground recoveries (`rover.state_changed`), and contact lost / restored (`rover.contact_lost`, `rover.contact_restored`) |
 | `science_event` | Sample analysis start, results and archiving |
 | `opportunistic_science` | Onboard detours |

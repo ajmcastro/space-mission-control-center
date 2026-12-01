@@ -6,12 +6,12 @@
 
 The planning subsystem supports several complementary approaches:
 
-1. A* terrain-aware path planning.
-2. A greedy reinforcement-learning-style value-function planner.
+1. A* terrain-aware path planning, with directional slope, turn, fallout and forecast-aware vent costs.
+2. A greedy reinforcement-learning-style value-function planner, with a hand-tuned heuristic policy and a policy trained to imitate A*.
 3. Multi-agent objective distribution.
 4. Science-value-aware coordination.
 
-The goal is to make different planning strategies observable and comparable inside the same mission-control simulation.
+The goal is to make different planning strategies observable and comparable inside the same mission-control simulation; `make benchmark` compares them on fixed maps (see [Benchmark](#benchmark)).
 
 ## Planner Interface
 
@@ -180,8 +180,8 @@ Planning is not assumed to be final once execution starts.
 
 Replanning may be triggered when:
 
-- a geyser eruption blocks a planned route;
-- an ice fracture changes terrain;
+- a geyser eruption blocks a planned route (with the pressure model, only if the vent will still be erupting when the rover arrives);
+- an ice fracture changes terrain, or the terrain editor adds a crevasse or active vent on the route;
 - Fault Protection decides that the current path is unsafe;
 - an anomaly requires recovery;
 - AEGIS selects a new science target;

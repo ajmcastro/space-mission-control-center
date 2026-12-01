@@ -1,6 +1,6 @@
 # Enceladus Mission Control Center
 
-[![Python](https://img.shields.io/badge/Python-3.12-3776AB.svg?logo=python&logoColor=white)](https://www.python.org/)
+[![Python](https://img.shields.io/badge/Python-3.12+-3776AB.svg?logo=python&logoColor=white)](https://www.python.org/)
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.136-009688.svg?logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
 [![React](https://img.shields.io/badge/React-18-61DAFB.svg?logo=react&logoColor=black)](https://react.dev/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.6-3178C6.svg?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
@@ -36,7 +36,7 @@ It is designed as an educational and portfolio project exploring how software ar
 - 📡 Communication windows with queued command uplink and live delivery countdowns
 - 🧪 **Sample chain of custody**: every sample registered at collection, analysed onboard via uplink-gated commands and archived by the science team, with a Claude science brief
 - 🔧 **Instrument health**: each rover's camera, drill and spectrometer wear with use and anomalies, raise sensor faults when degraded, go offline when worn out, and are recalibrated by uplinked ground commands, with rule-based and Claude maintenance advice
-- 📈 **Operations metrics**: science return per battery charge, plan adherence, rover uptime and terrain coverage for every mission
+- 📈 **Operations metrics**: science return per battery charge, plan adherence, rover uptime, terrain coverage and science coverage for every mission, with an exploration map of what each cell has yielded
 - 🌐 **Multi-mission fleet view**: every active mission at once, with live mini-maps, a fleet-wide resource summary and one roll-up of every open alert
 - 🔁 **Mission replay & what-if analysis**: automatic and manual checkpoints; branch any checkpoint into a linked mission with a different planner or budget, run it and compare the outcomes side by side
 - 📊 Real-time telemetry over WebSockets, with timeline playback for debriefing
@@ -56,7 +56,7 @@ The interface is designed as an operations console: realistic and data-dense, wi
 - **Global status bar** — live uplink-window countdown, DSN link health, UTC clock and the command palette are always visible.
 - **Mission workspace** — mission header with actions, a full-height tabbed view (Map, 3D, Telemetry, Charts, Timeline, Explain, Anomalies, Samples, Instruments) and a resizable, collapsible side panel with rover cards, active anomalies and objectives. The active tab is part of the URL (`?tab=3d`), so views can be bookmarked and shared.
 - **Command palette (⌘K)** — jump to any mission, switch tabs, deploy rovers, plan or execute routes, toggle the theme.
-- **Keyboard shortcuts** — press `?` for the full list (`1`–`9` switch tabs, `O` / `T` / `V` / `C` / `M` switch 3D cameras, `X` sends a rover to a clicked cell, `B` replays in 3D, `R` / `H` / `Z` / `E` / `F` toggle the 3D routes, heatmap, hazard, exploration and fog layers, `Esc` leaves a rover camera, `J` / `K` / `A` / `I` browse, analyse and brief in the Samples tab, `I` asks for a maintenance brief in the Instruments tab, `S` / `Z` / `E` toggle the science, hazard and exploration overlays on the 2D map, `⇧T` opens the terrain editor, `\` toggles the side panel, `G D` / `G F` / `G P` navigate, `⇧L` toggles the theme, `Space` / `←` `→` drive timeline playback).
+- **Keyboard shortcuts** — press `?` for the full list (`1`–`9` switch tabs, `O` / `T` / `V` / `C` / `M` switch 3D cameras, `X` sends a rover to a clicked cell, `B` replays in 3D, `R` / `H` / `Z` / `E` / `F` toggle the 3D routes, heatmap, hazard, exploration and fog layers, `Esc` leaves a rover camera, `J` / `K` / `A` / `I` browse, analyse and brief in the Samples tab, `I` asks for a maintenance brief in the Instruments tab, `S` / `Z` / `E` toggle the science, hazard and exploration overlays on the 2D map, `⇧T` opens the terrain editor, `\` toggles the side panel, `G D` / `G F` / `G P` navigate, `⇧L` toggles the theme, `Space` / `←` `→` / `Home` `End` drive timeline playback).
 - **Notifications** — toasts for new anomalies, rovers entering safe mode, opportunistic detours, new hazards and reroutes, instrument status changes, refused activities, completed objectives, mission completion and commands queued behind a closed uplink window.
 
 ### Dashboard
@@ -762,10 +762,10 @@ Streaming explanations are delivered using Server-Sent Events.
 
 | Service | Responsibility |
 |---|---|
-| Mission service | Mission lifecycle, objectives, rover relationships, environment generation |
-| Planning service | A\*, RL planning, multi-agent objective distribution |
-| Simulation service | Rover digital twins, plan execution, anomalies, FPS, AEGIS, opportunistic detours, hazard reroutes, instrument wear, sols and resource budgets, environment evolution |
-| Telemetry service | Real-time WebSocket telemetry and event history |
+| Mission service | Mission lifecycle, objectives, rover relationships, environment generation; serves the environment and the terrain editor endpoint |
+| Planning service | A\*, RL planning (heuristic or trained policy), multi-agent objective distribution |
+| Simulation service | Rover digital twins, plan execution, anomalies, FPS, AEGIS, opportunistic detours, hazard reroutes, instrument wear, sols and resource budgets, environment evolution and terrain physics, terrain edits |
+| Telemetry service | Real-time WebSocket telemetry, event history, anomaly resolution and the contact watchdog |
 | Explainability service | Structured decision records and Claude-powered explanations |
 | Communication service | Communication windows and queued uplink commands |
 | Sample service | Sample registry, uplink-gated onboard analysis, archiving and chain of custody |
@@ -802,16 +802,20 @@ Streaming explanations are delivered using Server-Sent Events.
 
 ### Prerequisites
 
-| Tool | Version |
-|---|---|
-| Python | >= 3.12 |
-| uv | >= 0.5 |
-| Node.js | >= 20 |
-| Docker + Compose | Optional |
+| Tool | Version | Notes |
+|---|---|---|
+| [uv](https://docs.astral.sh/uv/) | >= 0.5 | Installs Python 3.12+ for the backend if it is missing |
+| Node.js + npm | >= 20 | For the frontend |
+| make, curl, lsof | | Present on macOS and most Linux distributions |
+| Docker + Compose | Optional | Only for the PostgreSQL + Redis stack |
 
-### 1. Verify the local environment
+Nothing else is needed: the default database is a SQLite file and the event bus runs in memory.
+
+### 1. Clone and verify the local environment
 
 ```bash
+git clone https://github.com/ajmcastro/space-mission-control-center.git
+cd space-mission-control-center
 make env-check
 ```
 
@@ -823,9 +827,11 @@ make install
 
 This installs:
 
-- backend Python dependencies with `uv`;
+- backend Python dependencies with `uv` (into `backend/.venv`);
 - frontend dependencies with `npm`;
-- the backend `.env` from `.env.example` when required.
+- `backend/.env`, copied from `backend/.env.example` the first time. Every setting has a working default; see [Development → Configuration](docs/development.md#configuration).
+
+**Optional, Claude explanations:** put an [Anthropic API key](https://console.anthropic.com/) in `backend/.env` (`ANTHROPIC_API_KEY=sk-ant-...`) to enable the Claude plan analysis, science brief and maintenance brief. Without it, everything else works and those panels show a short "not configured" message.
 
 ### 3. Start the application
 
@@ -839,22 +845,38 @@ The services are then available at:
 - **Backend API:** `http://localhost:8000`
 - **OpenAPI / Swagger:** `http://localhost:8000/docs`
 
-You can also start each development server separately:
+`make dev` stops anything already on ports 8000 and 5173 first; `Ctrl+C` stops both servers (or `make stop` from another terminal). You can also start each server separately:
 
 ```bash
 make dev-backend
 make dev-frontend
 ```
 
+**Database:** on first start the backend creates `backend/mission_control.db` with the full schema. On every later start it applies any pending migrations, so after a `git pull` you only restart (`make migrate` does the same by hand). To start over, stop the servers and delete that file.
+
+### 4. Fly your first mission
+
+1. **Plan it:** on the Dashboard click **New mission** (or `G P`), name it, click **Generate** under *Auto-generate* (or click the survey grid to place objectives), then **Create mission**.
+2. **Start it:** in the mission view, click **Start mission**.
+3. **Deploy rovers:** click **Deploy rover** (up to four). Each lands at the base site (0, 0).
+4. **Plan routes:** on a rover card pick **A\*** or **RL** and click **Plan route**, or click **Coordinate all rovers** to share the objectives across the fleet (tick **Maximize science** to assign them by science return).
+5. **Execute:** click **Execute** on each rover card, then watch the Map and 3D tabs. Telemetry, anomalies, samples and instrument health fill in as the rovers drive.
+6. **Intervene:** resolve anomalies, approve AEGIS proposals, change budgets or recalibrate instruments. These go out through the uplink window, so a command may wait for the next window; the countdown is in the top bar.
+7. **Debrief:** replay the traverse on the Timeline or in 3D, open the Explain tab for every step's rationale (and **Analyze plan** with Claude), or branch a checkpoint into a what-if mission and compare outcomes.
+
+Press `?` at any time for the keyboard shortcuts and `⌘K` (`Ctrl+K`) for the command palette. The same flow from the command line is in [API Workflows](docs/api-workflows.md).
+
 ---
 
 ## Docker Compose
 
-A production-like local stack is available with Docker Compose.
+A production-like local stack is available with Docker Compose (Docker must be running):
 
 ```bash
 make docker-up-d
 ```
+
+It runs the backend against PostgreSQL with the Redis Streams event bus enabled (`USE_REDIS=true`); the schema is created and migrated on startup as above. The frontend container's dev server proxies `/api` to the backend container. The first start builds the backend image and installs the frontend packages, so it takes a few minutes.
 
 Services:
 
@@ -933,11 +955,11 @@ The README provides the high-level project overview. Detailed technical and oper
 |---|---|
 | [Architecture](docs/architecture.md) | Backend/frontend architecture, domain models, services, persistence, event bus, and real-time interfaces |
 | [API Workflows](docs/api-workflows.md) | Runnable `curl` workflows for every feature, from a single-rover mission to what-if branches, and the endpoint table |
-| [Mission Planning](docs/mission-planning.md) | A* planning, RL value-function planning, multi-agent coordination, science-value optimization, hazard-aware costs, sol forecasts, and mission replay / what-if branches |
-| [Autonomy](docs/autonomy.md) | Fault Protection System, anomalies and safe mode, AEGIS-style target selection, autonomy levels, opportunistic science, shared hazard maps, and onboard vs ground control |
-| [Digital Twin](docs/digital-twin.md) | Rover state, physics-aware simulation, battery, resource budgets and sols, instrument health, terrain, fog of war, dynamic environmental events, and telemetry |
+| [Mission Planning](docs/mission-planning.md) | A* with directional slope, turn and forecast-aware costs; RL planning with the heuristic and trained policies and the planner benchmark; multi-agent coordination, science-value optimization, sol forecasts, and mission replay / what-if branches |
+| [Autonomy](docs/autonomy.md) | Fault Protection System, anomalies and safe mode, AEGIS-style target selection, autonomy levels, opportunistic science, shared hazard maps, the contact watchdog, and onboard vs ground control |
+| [Digital Twin](docs/digital-twin.md) | Rover state, terrain physics (slope, turns, geyser pressure cycles, wind and fallout), battery, resource budgets and sols, instrument health, fog of war, terrain editing, dynamic environmental events, and telemetry |
 | [Communications](docs/communications.md) | Communication windows, uplink gating and queues, delayed supervision, and event delivery |
-| [Development](docs/development.md) | Setup, Make targets, configuration, migrations, testing, extension points, Claude integration, roadmap and feature backlog |
+| [Development](docs/development.md) | Setup, Make targets, configuration (every setting), the database and migrations, Docker, testing, extension points, Claude integration, roadmap and feature backlog |
 
 For interactive REST API documentation, run the backend and open `http://localhost:8000/docs`.
 
@@ -946,7 +968,7 @@ For interactive REST API documentation, run the backend and open `http://localho
 ## Project Structure
 
 ```text
-space-missions-control-center/
+space-mission-control-center/
 │
 ├── backend/
 │   ├── main.py              FastAPI app, lifespan wiring, background listeners
@@ -962,7 +984,7 @@ space-missions-control-center/
 │   │   ├── explainability_service/  comm_service/  sample_service/  hazard_service/
 │   │   └── metrics_service/  fleet_service/  replay_service/
 │   ├── tools/               benchmark.py (make benchmark), train_rl.py (make train-rl)
-│   ├── alembic/             schema migrations
+│   ├── alembic/             schema migrations (applied on startup by core/schema.py)
 │   ├── tests/               pytest suite (unit tests per subsystem + API integration)
 │   ├── .env.example         every setting with its default
 │   ├── pyproject.toml
@@ -1069,7 +1091,11 @@ The tests cover areas such as:
 - the multi-mission fleet overview;
 - the contact watchdog (silence detection, recovery, restore);
 - mission replay checkpoints, what-if branches and comparison;
-- API behavior (integration tests in `tests/test_mission_api.py`).
+- the exploration map, terrain editing and uplink delivery estimates;
+- terrain physics (directional slope, turns, geyser pressure cycles and forecasts, wind and fallout);
+- the trained RL policy (deterministic training, at least the heuristic's success rate on the benchmark);
+- database start-up (fresh, outdated and pre-migration databases);
+- API behavior (integration tests in `tests/test_mission_api.py`, at least one per endpoint).
 
 Tests run against a throwaway SQLite file, so your development database is never touched.
 
@@ -1213,7 +1239,7 @@ These simplifications are intentional: they keep the repository practical while 
 Possible extensions include:
 
 - continuous integration with GitHub Actions;
-- planner benchmark suites comparing A\*, RL, and future planning approaches;
+- a deeper learned planner (a neural value function or a full RL training loop) measured on the existing benchmark;
 - richer rover dynamics and power models;
 - more realistic orbital communication-window models;
 - additional autonomous science strategies;

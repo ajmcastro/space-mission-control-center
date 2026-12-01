@@ -4,12 +4,12 @@
 
 ## Prerequisites
 
-| Tool | Version |
-|---|---|
-| Python | >= 3.12 |
-| uv | >= 0.5 |
-| Node.js | >= 20 |
-| Docker + Compose | Optional |
+| Tool | Version | Notes |
+|---|---|---|
+| uv | >= 0.5 | Installs Python 3.12+ on demand (`backend/.python-version`, `requires-python` in `pyproject.toml`) |
+| Node.js + npm | >= 20 | Frontend |
+| make, curl, lsof | | Used by the Make targets |
+| Docker + Compose | Optional | PostgreSQL + Redis stack only |
 
 Verify the environment:
 
@@ -23,7 +23,7 @@ make env-check
 make install
 ```
 
-This runs the backend `uv` installation and frontend `npm` installation and creates `backend/.env` from the example when needed.
+This runs `uv sync` (into `backend/.venv`) and `npm install`, and creates `backend/.env` from `backend/.env.example` the first time. The defaults work as they are; add `ANTHROPIC_API_KEY` to enable the Claude features (see [Claude Integration](#claude-integration)).
 
 ## Run Locally
 
@@ -41,10 +41,12 @@ make dev-frontend
 Default endpoints:
 
 ```text
-Frontend: http://localhost:5173
+Frontend: http://localhost:5173   (Vite proxies /api, including the WebSocket, to the backend)
 Backend:  http://localhost:8000
 Swagger:  http://localhost:8000/docs
 ```
+
+The first start creates the SQLite database (`backend/mission_control.db`); see [Database and Migrations](#database-and-migrations).
 
 ## Make Targets
 
@@ -60,7 +62,7 @@ Swagger:  http://localhost:8000/docs
 | `make restart` | `stop`, then `dev` |
 | `make test` | Run all backend tests |
 | `make test-verbose` | Run all tests with full output |
-| `make test-unit` | Unit tests (A\*, simulation, AEGIS, comm windows, samples, opportunistic science, hazard maps, instrument health, operations metrics and exploration, scheduling, fleet view, replay, contact watchdog, terrain physics, RL policy and benchmark) |
+| `make test-unit` | Every test file except the API integration tests (A\*, simulation, AEGIS, comm windows, samples, opportunistic science, hazard maps, instrument health, operations metrics and exploration, scheduling, fleet view, replay, contact watchdog, terrain physics, RL policy and benchmark, database start-up) |
 | `make test-api` | API integration tests (`tests/test_mission_api.py`) |
 | `make test-astar` | A\* pathfinding tests only |
 | `make test-sim` | Simulation and anomaly-engine tests only |
@@ -70,7 +72,7 @@ Swagger:  http://localhost:8000/docs
 | `make lint` | Lint the backend with Ruff and the frontend with ESLint (`lint-backend` / `lint-frontend` for one side; Ruff needs `cd backend && uv add --dev ruff`, and its findings do not fail the target) |
 | `make typecheck` | Type-check the backend with mypy (needs `cd backend && uv add --dev mypy`) |
 | `make build` | Build the frontend for production (`tsc` type check, then `vite build`) |
-| `make docker-up` | Start the Docker stack in the foreground |
+| `make docker-up` | Start the Docker stack in the foreground (Docker must be running) |
 | `make docker-up-d` | Start the Docker stack detached |
 | `make docker-down` | Stop containers (volumes kept) |
 | `make docker-down-v` | Stop containers and delete volumes (destructive) |
@@ -80,7 +82,7 @@ Swagger:  http://localhost:8000/docs
 | `make docker-shell-backend` | Open a shell in the running backend container |
 | `make openapi-dump` | Save the OpenAPI spec to `openapi.json` (server must be running) |
 | `make add-backend-dep PKG=x` | Add a backend package through uv |
-| `make migrate` | Apply migrations |
+| `make migrate` | Apply pending migrations (the backend also does this on every start) |
 | `make migrate-create MSG="..."` | Generate a migration |
 | `make migrate-rollback` | Roll back one migration |
 | `make migrate-history` | Show migration history |
@@ -95,12 +97,14 @@ Swagger:  http://localhost:8000/docs
 make docker-up-d
 ```
 
-The Docker Compose stack contains:
+The Docker Compose stack (`infra/docker-compose.yml`) contains:
 
-- frontend;
-- FastAPI backend;
-- PostgreSQL;
-- Redis.
+- **PostgreSQL 16** (`mission` / `mission`, database `mission_control`, port 5432, data in the `postgres-data` volume);
+- **Redis 7** (port 6379), used as the event bus: the backend runs with `USE_REDIS=true`;
+- **the FastAPI backend** (port 8000), built from `backend/Dockerfile` with `uv sync --frozen --no-dev`; it creates or migrates the PostgreSQL schema on startup. The source is mounted, so code changes need only a restart (`docker compose -f infra/docker-compose.yml restart backend`), while the image keeps its own virtualenv;
+- **the frontend** Vite dev server (port 5173), whose `/api` proxy points at the backend container (`VITE_API_BASE`).
+
+The container environment overrides `DATABASE_URL`, `REDIS_URL` and `USE_REDIS`; other settings come from `backend/.env` when present (for example `ANTHROPIC_API_KEY`). The first start builds the image and installs the frontend packages, so it takes a few minutes.
 
 Useful operations:
 
@@ -285,16 +289,27 @@ CLAUDE_MODEL=claude-sonnet-4-6
 CLAUDE_MAX_TOKENS=4096
 ```
 
-## Database Migrations
+## Database and Migrations
+
+Local development uses SQLite (`backend/mission_control.db`); PostgreSQL is selected with `DATABASE_URL`. The schema is managed by Alembic (`backend/alembic/versions/`), and the backend brings the database up to date on every start (`core/schema.py`):
+
+| Database found at startup | What happens |
+|---|---|
+| None, or empty | Every table is created from the ORM models and Alembic is stamped at the latest revision |
+| Managed by Alembic, behind | Pending migrations are applied (`alembic upgrade head`) |
+| Managed by Alembic, current | Nothing |
+| Tables but no Alembic version (created by a version from before automatic migrations) | Stamped at the latest revision if every model column exists; otherwise the missing tables are created and a `schema_unversioned` warning names the missing columns |
+
+So after a `git pull` you only restart the backend. For the last case, back the database up and delete it (it is recreated empty), or stamp the revision it matches with `cd backend && uv run alembic stamp <revision>` and run `make migrate`.
 
 ```bash
-make migrate
-make migrate-create MSG="add user preferences table"
-make migrate-rollback
+make migrate                                       # apply pending migrations by hand
+make migrate-create MSG="add user preferences table"   # autogenerate from the ORM models
+make migrate-rollback                              # one step back
 make migrate-history
 ```
 
-Local development uses SQLite by default; PostgreSQL is selected with `DATABASE_URL`.
+When you change an ORM model in `core/db_models/`, generate a migration, review it (SQLite needs `batch_alter_table`, which `env.py` enables) and commit it with the model change. `alembic/env.py` imports every model through `core.db_models`, so autogenerate sees the whole schema.
 
 ## Redis Event Bus
 
@@ -322,7 +337,9 @@ class MyPlanner:
     async def plan(self, request: PlanRequest, grid: Grid, objectives: list[Objective]) -> Plan:
         plan = Plan(mission_id=request.mission_id, rover_id=request.rover_id, planner=PlannerType.MY_PLANNER)
         # Add steps with plan.add_step(command, cost=..., rationale=...).
-        # Add grid.hazard_at(x, y) to your step cost so the shared hazard map is respected.
+        # Score steps with core.models.physics.planning_cost(grid, frm, to, prev, ticks_ahead)
+        # plus grid.hazard_at(x, y), and estimate battery with physics.drive_units(...) ×
+        # the rover's move cost, so slope, turns, vents, fallout and hazards count.
         return plan
 ```
 
@@ -330,7 +347,7 @@ class MyPlanner:
 3. Instantiate the planner in `PlanningService.__init__` and dispatch on `request.planner` in `PlanningService.create_plan`. That method already attaches the hazard map to the grid, writes the sol forecast (`plan.metadata.sol_plan`), persists the plan and publishes `plan.created`.
 4. Add unit tests and, if it should be selectable, expose it in the planner selector on the rover card.
 
-`astar.py` (`AStarPlanner`, in `service.py`) and `rl_planner.py` are the reference implementations. To replace the RL heuristic with a trained policy, swap `RLPlanner._value()`; nothing else needs to change.
+`astar.py` (`AStarPlanner`, in `service.py`) and `rl_planner.py` are the reference implementations. To try a planner against the others, add it to `PLANNERS` in `backend/tools/benchmark.py` and run `make benchmark`. A new RL value model only needs the `ValueModel` JSON format in `policy.py`: write it to `services/planning_service/policies/` and load it in `RLPlanner`, as `make train-rl` does for `value_v1.json`.
 
 ## Adding an Anomaly Type
 
@@ -367,12 +384,12 @@ The response is rendered as Markdown with `react-markdown`, styled by the `.pros
 
 For plans, `_build_llm_context()` and `explain_plan()` assemble the user message:
 
-- the mission, planner, command count and estimated battery;
+- the mission, planner (and RL policy), command count and estimated battery;
 - the objectives with type, target, priority and completion;
-- the environment (grid size, active geysers, temperature, night cycle);
+- the environment (grid size, active geysers, temperature, night cycle, the wind and how many cells are under fallout, and each vent's forecast);
 - a command-type breakdown (for example `move×47, collect_sample×3`);
 - the step sequence, capped at 120 entries, with `MOVE` runs compressed and other steps shown with target, battery cost and rationale;
-- the planner metadata (coordinator, assigned objectives, hazard avoidance, sol forecast);
+- the planner metadata (coordinator, assigned objectives, hazard avoidance, sol forecast, route physics: turns, climb, descent, fallout steps, vent crossings);
 - opportunistic detours and hazard reroutes recorded while the plan ran.
 
 Extend those functions to feed Claude more context. The LLM is an explanation layer only; it never changes operational state.
@@ -462,15 +479,15 @@ The items that were left out of the earlier versions, plus one bug they depend o
 
 - [x] **Stage 1: shared live environment (bug fix)**
   - **Problem:** every running plan loop loads its own copy of the mission's `Environment` (`SimulationService._run_plan_loop`), ticks terrain events on it and saves the whole grid. With two or more rovers the last save wins: cells one rover revealed disappear from the saved map (65 of rover A's cells in a two-rover test run), and each loop runs its own geyser and frost cycle, so the rovers see different terrain.
-  - **Fix:** one live `Environment` per mission shared by all its running loops (`SimulationService._live_env`, alongside `_live` for rovers), saved under a per-mission `asyncio.Lock` and dropped when the last loop ends. Terrain ticks advance a single mission clock, so geyser and frost cycles no longer speed up with the number of rovers. Ground reads (`GET /missions/{id}/environment`, fleet, metrics) keep reading the saved row.
+  - **Fix:** one live `Environment` per mission shared by all its running loops, dropped when the last loop ends. Terrain ticks advance a single mission clock, so geyser and frost cycles no longer speed up with the number of rovers.
   - **Tests:** two concurrent rovers leave a saved map that contains both rovers' reveals; one mission tick per step; terrain changes seen by both loops.
   - **Delivered as:** `services/simulation_service/live_env.py` (`LiveEnvironments`: `acquire` / `release` per rover, `current` for ground reads that prefer the live object, `save`, the `tick_due` mission clock, and a terrain-change log read through per-rover cursors with `unseen`). Both plan loops tick through `SimulationService._terrain_step`; changes from another rover's tick still run each loop's path-blocked check. Rover spawn, AEGIS approval and ground targets read the live environment while rovers drive. Saves take no Python lock: a loop holding an uncommitted SQLite write while waiting for a lock held by a loop that waits on that write deadlocked in testing.
   - **Also fixed:** `environments.sim_tick` and `environments.is_night` were never persisted (Alembic `c9d4e5f6a7b8`), so every plan restarted the terrain clock at tick 0 in daytime and the saved environment never showed night. The clock now carries over between plans.
 - [x] **Stage 2: uplink delivery estimates**
-  - **Backend:** `UplinkCommand.estimated_delivery_at`, set by `CommWindowService.gate()` from `windows.seconds_until_next_open()` plus the simulated one-way delay, and moved to the next window when a delivery fails and is retried. Returned by `GET /comm/{mission_id}/queue` and in every queued `UplinkResult`.
+  - **Backend:** `UplinkCommand.estimated_delivery_at`, set by `CommWindowService.gate()` from the window schedule and moved on when a delivery fails and is retried. Returned by `GET /comm/{mission_id}/queue` and in every queued `UplinkResult`.
   - **Frontend:** "delivers in mm:ss" on queued notices (rover cards, Samples, Instruments, 3D target markers) and on the mission-header uplink badge; queued uplinks drawn at their delivery time on the Timeline's window bands.
   - **Tests:** schedule maths with an explicit `now`; API test for the field on a queued action.
-  - **Delivered as:** `UplinkCommand.estimated_delivery_at`, `delivery_attempts` and `last_error`; `windows.next_delivery_at(now, poll_seconds)` (the next window opening, or the flusher's next poll while a window is open); `comm_service.FLUSH_POLL_SECONDS`, also used by the flusher in `main.py`. A failed delivery records the error and is re-estimated for the next poll. `comm.uplink_queued` carries the estimate, so the Timeline can mark it. The estimate leaves out the simulated light delay planned above: uplink delivery does not apply it, so adding it would make the countdown wrong. Frontend: `lib/uplink.ts` (labels, countdown, toast text, `uplinkTicks`), `hooks/useNow.ts`, `components/UplinkEta.tsx`; countdowns on the mission-header badge, a queued-command list on the rover card, Samples and Instruments badges, 3D queued-target labels and every queued toast; expected and delivered ticks on the Timeline's window band. Screenshot `34.MissionUplinkQueue.png`.
+  - **Delivered as:** `UplinkCommand.estimated_delivery_at`, `delivery_attempts` and `last_error`; `windows.next_delivery_at(now, poll_seconds)` (the next window opening, or the flusher's next poll while a window is open); `comm_service.FLUSH_POLL_SECONDS`, also used by the flusher in `main.py`. A failed delivery records the error and is re-estimated for the next poll. `comm.uplink_queued` carries the estimate, so the Timeline can mark it. The estimate leaves out the simulated light delay that was first planned: uplink delivery does not apply it, so adding it would make the countdown wrong. Frontend: `lib/uplink.ts` (labels, countdown, toast text, `uplinkTicks`), `hooks/useNow.ts`, `components/UplinkEta.tsx`; countdowns on the mission-header badge, a queued-command list on the rover card, Samples and Instruments badges, 3D queued-target labels and every queued toast; expected and delivered ticks on the Timeline's window band. Screenshot `34.MissionUplinkQueue.png`.
 - [x] **Stage 3: anomaly-rate safe mode and slope-aware wheel-stuck rules**
   - **Backend:** `SolState.anomalies_this_sol` (JSON column, no migration), reset by `apply_rest`. A new first rule in `FaultProtectionEngine._decide`: the rover enters safe mode when it reaches `FPS_SOL_ANOMALY_LIMIT` anomalies of medium severity or worse in one sol (default 3, `0` disables). A `wheel_stuck` on a slope at or above `FPS_STEEP_SLOPE` (default 0.6) skips the retries: reverse, then replan (the hazard map already penalises the cell).
   - **Frontend:** the rover card's resources row shows anomalies this sol against the limit; the safe-mode reason names the rule.
@@ -478,7 +495,7 @@ The items that were left out of the earlier versions, plus one bug they depend o
   - **Docs:** Autonomy → Anomaly Behavior and Configurable FPS Parameters.
   - **Delivered as:** `FaultProtectionEngine.handle` counts medium-or-worse anomalies into `SolState.anomalies_this_sol` (reset by `apply_rest` and by the ground safe-mode exit in `telemetry_service.resolve_anomaly`); `_decide` checks the sol limit first, then the steep-slope case, which returns `REVERSE` with `FPSResult.replan_after`. Both plan loops call `SimulationService._replan_after_reverse` (via the new public `FaultProtectionEngine.replan_commands`) after backing off, and keep the original step if no route exists. `SolState.anomaly_limit` is a computed field, so the rover card can show the count against the limit without a separate config endpoint; the chip appears only once a counted anomaly has happened this sol. Tests cover both rules, the resets and a plan-loop run that backs off a steep cell, replans and reaches its objective. Screenshot `35.MissionFpsSolLimit.png`.
 - [x] **Stage 4: contact watchdog**
-  - **Backend:** a ground-side watchdog (background task in `main.py`, polling every second, cancelled and awaited on shutdown) flags a rover as out of contact when its mission is active, it is not resting, idle or in safe mode, and its newest telemetry is older than `WATCHDOG_TIMEOUT_SECONDS` (default 10, about 20 steps). It publishes `rover.contact_lost` and queues a `contact_recovery` uplink (new `UplinkKind`). On delivery, a rover whose plan loop is still alive is left alone; one whose loop died (for example an unhandled exception) is reset to idle and resumes its plan from its position. New telemetry publishes `rover.contact_restored`. Both events are `state_change` telemetry. This is ground-detected silence, distinct from the onboard `comm_loss` anomaly.
+  - **Backend:** a ground-side watchdog (polling every second, cancelled and awaited on shutdown) flags a rover as out of contact when its mission is active, it should be transmitting, and nothing has arrived from it for `WATCHDOG_TIMEOUT_SECONDS` (default 10, about 20 steps). It publishes `rover.contact_lost` and queues a `contact_recovery` uplink (new `UplinkKind`). On delivery, a rover whose plan loop is still alive is left alone; one whose loop died (for example an unhandled exception) is reset to idle and resumes its plan from its position. New telemetry publishes `rover.contact_restored`. Both events are `state_change` telemetry. This is ground-detected silence, distinct from the onboard `comm_loss` anomaly.
   - **Frontend:** an "out of contact" badge and time since last telemetry on the rover card, fleet view and mission header; toasts on loss and restore.
   - **Metrics:** out-of-contact intervals count as downtime.
   - **Tests:** a seeded rover with stale telemetry is flagged and gets one recovery uplink (no duplicates); recovery resumes a dead loop; fresh telemetry clears the flag.
@@ -496,15 +513,15 @@ The items that were left out of the earlier versions, plus one bug they depend o
 - [x] **Stage 7: physics-based terrain**
   - **Slopes:** movement cost and battery use from the elevation difference between cells, so uphill costs more than downhill. This replaces today's `|elevation|` term in A*, RL and the battery model.
   - **Geyser pressure:** each vent builds pressure per tick, erupts above a threshold for a set duration, then vents and goes dormant, so cycles become predictable (`TERRAIN_GEYSER_MODEL=pressure`, with `random` keeping today's coin flips). The next eruption tick is forecast per vent and planners avoid vents due to erupt while a rover passes.
-  - **Wind:** a mission wind vector that drifts each sol; plume fallout reaches downwind cells, raising `geyser_proximity` risk and camera wear there; 3D plumes lean with the wind.
+  - **Wind:** a mission wind vector that drifts on the terrain clock; plume fallout reaches downwind cells, raising `geyser_proximity` risk and camera wear there; 3D plumes lean with the wind.
   - **Momentum:** a battery cost for changes of direction, so plans prefer straighter routes.
   - **Storage:** new cell fields live in the grid JSON; the wind state needs an `environments` column (Alembic migration).
   - **Tests:** directional cost, the pressure cycle and forecast, downwind fallout, turn cost.
   - **Delivered as:** pure `core/models/physics.py` shared by every planner, the battery model and the terrain engine: `slope_factor` (`PHYSICS_UPHILL_COST`, `PHYSICS_DOWNHILL_RELIEF`, `PHYSICS_DOWNHILL_FLOOR`), `turn_units` (`PHYSICS_TURN_COST`), `drive_units` / `drive_battery` (terrain × slope + turn, frost at night) and `planning_cost` (plus fallout × `PHYSICS_FALLOUT_COST`, and vents priced by whether they erupt on arrival). `Cell.movement_cost` became `Cell.terrain_cost` (no slope). A* searches over (cell, heading), takes the cell the rover arrived from and how far into the future a leg starts, and keeps an admissible heuristic (Manhattan × the cheapest step); every battery estimate (A*, manual, RL, AEGIS, FPS, opportunistic detours, hazard reroutes, the sol scheduler and the executor) uses the same rule. Geysers: `TERRAIN_GEYSER_MODEL=pressure` (default; per-vent rate and phase seeded from position, `TERRAIN_GEYSER_PRESSURE_RATE`, `TERRAIN_GEYSER_ERUPTION_TICKS`) or `random`; `Cell.geyser_pressure`, computed `Environment.geyser_forecast` (`GeyserForecast`), `TERRAIN_GEYSER_FORECAST_MARGIN`; the plan loop's path-blocked check (`SimulationService._blocks_route`) ignores an eruption the rover will outlive before it arrives. Wind: `Environment.wind` (`Wind`, new `environments.wind` JSON column, Alembic `d1e2f3a4b5c6`), drift every `TERRAIN_WIND_DRIFT_TICKS` by up to `TERRAIN_WIND_DRIFT_DEG` (`terrain.wind_changed`, `mission_event` telemetry), `Cell.fallout` from `compute_fallout` (`TERRAIN_FALLOUT_RANGE` × speed, fading, half either side), fallout `geyser_proximity` anomalies (`TERRAIN_FALLOUT_HAZARD_PROB`) and camera wear (`TERRAIN_FALLOUT_CAMERA_WEAR`). Older environments get their seeded wind and vent phases when first read. `GET /missions/{id}/environment` now serves the shared live environment while rovers drive. Plans record `metadata.physics` (turns, climb, descent, fallout steps, vent crossings), returned by `GET /explain/plan/{id}` and given to Claude with the wind and vent forecasts. Frontend: `lib/physics.ts`, fallout dots and vent pressure rings on the 2D map with forecast and fallout lines in the hover card, Wind and Next eruption stats on the Map tab, plumes that lean and drift with the wind in 3D plus a wind chip in the scene HUD, a Terrain physics row in the Explain tab. Also fixed: a plan loop whose last activity was a sample at an already-reached objective never committed the final rover save, so the rover stayed `sampling` with the old sample count. Screenshots `40.MissionTerrainPhysics.png`, `41.Mission3DWindPlumes.png`; 03, 04, 06–15, 20, 21 and 37–39 re-captured.
 - [x] **Stage 8: trained RL policy and planner benchmark**
   - **Benchmark:** `make benchmark` (`backend/tools/benchmark.py`) runs A*, the heuristic RL policy and the trained policy on a fixed set of seeded environments and objective sets, without the database, and reports success rate, steps, battery and hazard exposure as a Markdown table.
-  - **Training:** `make train-rl` fits a small model with NumPy only (no new ML dependency): per-cell features such as distance to the objective, movement cost, slope, hazard and geyser proximity, trained to imitate A*'s cost-to-go on generated environments. The weights are committed as JSON under `services/planning_service/policies/`.
-  - **Planner:** `RLPlanner._value()` uses the trained model when `RL_POLICY=trained`, otherwise the heuristic. `plan.metadata.policy` records which one ran, and the planner selector labels it.
+  - **Training:** `make train-rl` fits a small model with NumPy only (no new ML dependency) on per-cell features, trained to imitate A*'s cost-to-go on generated environments. The weights are committed as JSON under `services/planning_service/policies/`.
+  - **Planner:** `RLPlanner._value()` uses the trained model when `RL_POLICY=trained`, otherwise the heuristic, and the plan records which one ran.
   - **Tests:** deterministic training on a tiny set; the trained policy's success rate on the benchmark seeds is at least the heuristic's.
   - **Delivered as:** `services/planning_service/policy.py` (`FeatureField`: six features from 2D prefix sums — distance, distance × corridor terrain cost, distance × corridor blocked share, impassable neighbours, climb to the goal, own terrain cost; `cost_to_go`, a reverse Dijkstra over A*'s planning cost without turns; `fit`, closed-form ridge on standardised features; `ValueModel` JSON with the fit's MAE and R²; `train`), weights in `policies/value_v1.json` (40 maps `train-NN`, 24 000 cells, R² 0.962, MAE 1.2), `tools/train_rl.py` (`make train-rl`, byte-identical reruns) and `tools/benchmark.py` (`make benchmark`: 20 maps `bench-NN`, 3 objectives, 8 synthetic hazard marks each; success, steps, battery, hazard exposure, plan ms). `RLPlanner` takes `RL_POLICY` (default `trained`) or `PlanRequest.rl_policy`; the trained policy steps to the neighbour with the lowest planning cost + hazard + ĥ. Plans record `metadata.policy` / `policy_kind`, step rationales name the policy and Claude's context includes it. `GET /api/v1/planning/policies` (declared before `/{plan_id}`). Frontend: `useRlPolicies`, `lib/planner.ts::plannerLabel` (`rl · trained` badges on the rover card and Explain tab), the RL option's tooltip names the default policy and the model's fit; the segment itself still reads "RL", so no existing screenshot changes. Result with the defaults: A* 100 % / 606 battery / 0.39 exposure, heuristic RL 90 % / 2112 / 11.25, trained RL 100 % / 604 / 1.28 (see [Mission Planning → Benchmark](mission-planning.md#benchmark)).
 
@@ -585,7 +602,7 @@ Rovers carry science instruments that degrade with use and anomaly events:
 
 #### ★ 10. Dynamic Terrain Events — ✅ Implemented
 Enceladus is one of the most geologically active bodies in the Solar System, so the environment changes during a mission:
-- **Geyser eruption cycles**: geysers switch between active and dormant. Active vents are costly to cross and can raise `geyser_proximity` anomalies; dormant ones are cheap to cross and keep their science value.
+- **Geyser eruption cycles**: geysers switch between active and dormant, since V7 on predictable pressure cycles that are forecast per vent (planners time vent crossings for dormant spells). Active vents are costly to cross, raise `geyser_proximity` anomalies and drop fallout downwind; dormant ones are cheap to cross and keep their science value.
 - **Ice fracture propagation**: crevasses spread to adjacent flat or ice cells, closing off planned routes and forcing a replan.
 - **Surface frost**: flat and ice cells cost more to cross during the simulated night (a compressed version of Enceladus's ~33-hour rotation).
 - Terrain events are recorded as mission events and appear in the Telemetry tab; the map status bar shows day or night.
@@ -609,7 +626,7 @@ Real missions track engineering and science efficiency KPIs:
 - **Science return rate**: samples collected per full battery charge consumed.
 - **Plan adherence**: share of executed commands that were planned, as opposed to onboard detours, reroutes and replans.
 - **Uptime**: share of operating time rovers were not stuck, out of contact or in safe mode.
-- **Terrain coverage**: share of grid cells visited at least once.
+- **Terrain coverage**: share of grid cells visited at least once, and **science coverage** (V7): the share of charted science value that rovers have reached, with a per-cell exploration map.
 - Shown on every mission card and in the Operations metrics panel on the Dashboard.
 
 #### 14. Multi-Mission Fleet View — ✅ Implemented
@@ -648,22 +665,27 @@ All eight items are implemented. They were ordered by a mix of implementation co
 
 ### V7 Priority Summary
 
+All eight stages are implemented, in this order: a data-loss bug first, then small rule and presentation changes, then new write paths, with the physics and the trained planner last because they touch the most code.
+
 | Priority | Feature | Rationale |
 |---|---|---|
-| 1 | Shared live environment | A data-loss bug in every multi-rover mission today, and a prerequisite for environment editing and the physics stage |
-| 2 | Uplink delivery estimates | Smallest item; the schedule is already deterministic, so it is mostly presentation |
-| 3 | Anomaly-rate safe mode and slope rules | Pure Fault Protection rules plus one counter; no new subsystem |
-| 4 | Contact watchdog | A new background task, uplink kind and two events; it also catches loops that die silently |
-| 5 | Exploration map and science coverage | Built from data already recorded (reveals, paths, samples); a new overlay and KPI |
-| 6 | Per-mission environment editing | A new write path into live terrain, with validation and replanning; needs stage 1 |
-| 7 | Physics-based terrain | Touches planning cost, battery, terrain events and 3D at once; needs a migration |
-| 8 | Trained RL policy and planner benchmark | Highest cost: a training pipeline, committed weights and a benchmark harness |
+| 1 | ~~Shared live environment~~ ✅ | A data-loss bug in every multi-rover mission, and a prerequisite for environment editing and the physics stage |
+| 2 | ~~Uplink delivery estimates~~ ✅ | Smallest item; the schedule is already deterministic, so it is mostly presentation |
+| 3 | ~~Anomaly-rate safe mode and slope rules~~ ✅ | Pure Fault Protection rules plus one counter; no new subsystem |
+| 4 | ~~Contact watchdog~~ ✅ | A new background task, uplink kind and two events; it also catches loops that die silently |
+| 5 | ~~Exploration map and science coverage~~ ✅ | Built from data already recorded (reveals, paths, samples); a new overlay and KPI |
+| 6 | ~~Per-mission environment editing~~ ✅ | A new write path into live terrain, with validation and replanning; needs stage 1 |
+| 7 | ~~Physics-based terrain~~ ✅ | Touches planning cost, battery, terrain events and 3D at once; needs a migration |
+| 8 | ~~Trained RL policy and planner benchmark~~ ✅ | Highest cost: a training pipeline, committed weights and a benchmark harness |
 
 ### Not yet built
 
-Everything previously listed here was delivered in V7 above. Other candidates:
+Everything previously listed here was delivered in V7 above. Smaller candidates:
 
-- Larger directions (CI, richer communication models, ROS 2 integration and others) are in the README's [Potential Future Work](../README.md#potential-future-work).
+- **Schema drift:** four columns (`checkpoints.label`, `.summary`, `.state`, `hazard_marks.rover_name`) are nullable in the migrations but `NOT NULL` in the models; a migration could tighten them (`uv run alembic check` lists them).
+- **Frontend config type-check:** `vite.config.ts` uses Node globals without `@types/node`, so `tsc -p tsconfig.node.json` reports errors (the build does not check that file).
+
+Larger directions (CI, richer communication models, ROS 2 integration and others) are in the README's [Potential Future Work](../README.md#potential-future-work).
 
 ## Contributor / Agent Instructions
 

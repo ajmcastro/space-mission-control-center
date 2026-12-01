@@ -59,7 +59,7 @@ Enceladus Mission Control Center is a full-stack autonomous mission-control simu
 
 | Service | API prefix | Responsibility |
 |---|---|---|
-| Mission | `/api/v1/missions` | Mission CRUD, lifecycle, objectives, environment/elevation generation |
+| Mission | `/api/v1/missions` | Mission CRUD, lifecycle, objectives, environment/elevation generation; serves the environment (the live one while rovers drive) and the terrain editor endpoint |
 | Planning | `/api/v1/planning` | A*, RL (heuristic or trained value-model policy, `policy.py`), multi-agent planning, science-value optimization; offline tools in `backend/tools/` (benchmark, training) |
 | Simulation | `/api/v1/simulation` | Rover spawn, plan execution, anomalies, FPS, AEGIS, opportunistic science, hazard reroutes, instrument health and recalibration, terrain events; owns the live environment that a mission's running rovers share, and applies terrain-editor changes to it (served under `/api/v1/missions/{id}/environment/cells`) |
 | Telemetry | `/api/v1/telemetry` | Event history, WebSocket streaming, anomaly resolution, the contact watchdog |
@@ -128,7 +128,9 @@ If Redis is configured but unavailable, the application falls back to the in-mem
 
 Local development uses SQLite by default. PostgreSQL can be selected through `DATABASE_URL`.
 
-SQLAlchemy asynchronous sessions provide persistence and Alembic manages schema migrations.
+SQLAlchemy asynchronous sessions provide persistence and Alembic manages schema migrations. On startup, `core/schema.py` creates a fresh database from the ORM models (stamped at the latest revision) or applies pending migrations to an existing one, so a clone or a `git pull` needs no manual database step. See [Development → Database and Migrations](development.md#database-and-migrations).
+
+Short-lived runtime state stays in memory by design: the uplink queue, AEGIS proposals, running plan loops, the live environments rovers share and the contact watchdog's last-heard times.
 
 ```bash
 make migrate
@@ -153,7 +155,7 @@ The frontend is built with React and TypeScript and uses:
 
 Major UI surfaces:
 - **Pages:** the Dashboard (with mission KPI strips and the Operations metrics panel), the Fleet view (`/fleet`), the Mission Planner, the Mission View and Compare outcomes (`/compare`).
-- **Mission View tabs:** 2D map (science and hazard overlays), 3D terrain, telemetry, charts, timeline playback with the What-if panel, explainability, anomaly history, the sample registry and instrument health.
+- **Mission View tabs:** 2D map (science, hazard and exploration overlays, vent pressure and fallout, wind and eruption forecast, terrain editor), 3D terrain, telemetry, charts, timeline playback with the What-if panel, explainability, anomaly history, the sample registry and instrument health.
 
 ### Design system
 
@@ -163,7 +165,7 @@ All colour comes from CSS custom properties defined per theme in `src/styles/glo
 |---|---|---|
 | Tokens | `styles/globals.css` | Surfaces, text, accent, semantic tones (`--c-ok`, `--c-warn`, `--c-danger`, …), rover palette (`--rover-1..4`), shadows; component classes (`.btn`, `.badge`, `.panel`, `.tabs`, `.dtable`, …) |
 | Semantic mapping | `theme/semantic.ts` | Maps domain states to tones: rover state, mission status, anomaly severity, autonomy level; anomaly and objective icons |
-| Terrain palette | `theme/terrain.ts` | Physical surface colours shared by the 2D and 3D maps (identical in both themes), hill shading, science heatmap |
+| Terrain palette | `theme/terrain.ts` | Physical surface colours shared by the 2D and 3D maps (identical in both themes), hill shading, science heatmap, exploration levels, fallout and vent-pressure colours |
 | Primitives | `components/ui/primitives.tsx` | `Button`, `Badge`, `Panel`, `Section`, `Field`, `Input`, `Select`, `Segmented`, `Meter`, `Stat`, `EmptyState`, `Callout`, `Pagination`, … |
 | Literal colours | `hooks/useThemeColors.ts` | Resolved token values for libraries that cannot read CSS variables (Recharts, SVG presentation attributes, WebGL) |
 
@@ -175,6 +177,7 @@ All colour comes from CSS custom properties defined per theme in `src/styles/glo
 - `components/shell/CommandPalette.tsx` — ⌘K palette. Pages contribute context commands with `useCommandSet(owner, commands)` (`hooks/useCommandSet.ts`), which registers them through `useUIStore().registerCommands`, removes them on unmount, always runs the latest handler and re-registers only when what the palette shows changes.
 - `components/shell/Toaster.tsx` — toast stack; call `toast({...})` from `store/uiStore.ts` anywhere, including mutation callbacks.
 - `hooks/useHotkeys.ts` — global shortcuts; plain keys are ignored while typing in form fields.
+- `hooks/useKeyed.ts` — keeps a value until its content key changes, so memos and effects (3D geometry, textures) rebuild only when what they draw changes, not on every 2 s poll.
 
 ### 3D scene
 
@@ -185,7 +188,7 @@ All colour comes from CSS custom properties defined per theme in `src/styles/glo
 | `heightfield.ts` | `createTerrainField(grid)` — continuous height function from cell elevations plus per-terrain relief and procedural noise; surroundings beyond the grid; `buildSurface` / `paintTerrain` (blended vertex colours, night frost, darkened uncharted ground); `drapePath` for surface-following lines. Cell `(x, y)` sits at world `(x − W/2 + 0.5, h, y − H/2 + 0.5)`, matching the 2D map orientation. |
 | `Terrain.tsx` | Terrain mesh (geometry rebuilt only when terrain shape changes; colours repainted when fog, vents or night change), tileable bump texture, operating-area boundary, pointer → cell picking |
 | `Sky.tsx` | Black sky, stars, procedural Saturn and rings, Sun with shadows, Saturnshine and hemisphere fill, eased day/night transitions |
-| `Geysers.tsx` | GPU particle plumes (one draw call) for active and dormant vents |
+| `Geysers.tsx` | GPU particle plumes (one draw call) for active and dormant vents, leaning and drifting with the mission wind |
 | `FogOfWar.tsx` | Two shader cloud shells over uncharted cells, driven by a per-cell reveal mask texture |
 | `Overlays.tsx` | Science heatmap and shared hazard map drapes (hazard pylons at marked cells), animated route ribbons, wheel-rut ribbons, objective beacons, instanced samples, hover cursor, `DecisionMarks` (detours and hazard reroutes), `GhostTracks` (a branch's original-mission tracks) and `ExplorationOverlay` (characterisation levels) |
 | `Rover3D.tsx` | Procedural rocker-bogie rover (shared materials, primitives only) and its telemetry-driven animation: driving and steering, terrain pitch/roll, wheel spin, arm deployment while sampling, high-gain antenna tracking Saturn during uplink windows, state beacon, safe-mode ring, night headlight; rest-phase pose with RTG glow, instrument status lights and sensor-fault sparks |
@@ -197,7 +200,7 @@ Shaders share the GLSL noise in `noise.ts`. Replay frames come from `lib/replay.
 
 ### Mission workspace
 
-`pages/mission/MissionView.tsx` owns data fetching and actions; presentation is split into `MissionHeader`, `SidePanel` (rover cards with plan controls, active anomalies, objectives) and one component per tab in `pages/mission/tabs/`. The active tab is stored in the URL (`?tab=`). `useMissionNotifications` turns these into toasts: new anomalies, safe-mode entries, opportunistic detours, new hazards and hazard reroutes, instrument status changes, refused activities and completed objectives. `useAnomalyActions` wraps anomaly resolution through the uplink gate. The Samples tab (`tabs/SamplesTab.tsx`) reads the registry through `hooks/useSamples.ts`, shows queued and commanded analyses from the uplink queue, and streams the Claude science brief through `useLLMExplain('samples', missionId)`.
+`pages/mission/MissionView.tsx` owns data fetching and actions; presentation is split into `MissionHeader`, `SidePanel` (rover cards with plan controls, active anomalies, objectives) and one component per tab in `pages/mission/tabs/`. The active tab is stored in the URL (`?tab=`). `useMissionNotifications` turns these into toasts: new anomalies, safe-mode entries, opportunistic detours, new hazards and hazard reroutes, instrument status changes, refused activities, rovers losing and regaining contact, and completed objectives. `useAnomalyActions` wraps anomaly resolution through the uplink gate. The Samples tab (`tabs/SamplesTab.tsx`) reads the registry through `hooks/useSamples.ts`, shows queued and commanded analyses from the uplink queue, and streams the Claude science brief through `useLLMExplain('samples', missionId)`.
 
 Other tabs and panels:
 - **Instruments tab** (`tabs/InstrumentsTab.tsx`, `hooks/useInstruments.ts`): per-instrument health, recalibration through the uplink, the fleet table, the sensor-fault log, recommendations and a Claude maintenance brief.

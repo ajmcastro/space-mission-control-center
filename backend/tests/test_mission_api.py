@@ -754,6 +754,8 @@ class TestSolAnomalyLimitApi:
         from core.repositories import EnvironmentRepository
         monkeypatch.setattr(settings, "sim_step_delay_seconds", 0.01)
         monkeypatch.setattr(settings, "aegis_max_auto_objectives", 0)
+        # The crevasse wall must not spread into the only route while the test drives it.
+        monkeypatch.setattr(settings, "terrain_fracture_prob_per_tick", 0.0)
         m = (await client.post("/api/v1/missions/", json={
             "name": "Steep slope", "objectives": [{"type": "reach_waypoint", "target_x": 4, "target_y": 0, "priority": 1}],
         })).json()

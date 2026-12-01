@@ -2,7 +2,7 @@
 
 [← Back to README](../README.md)
 
-Runnable `curl` workflows for exercising the mission-control backend, grouped by the version that introduced each feature. Later sections reuse the `BASE`, `MISSION_ID`, `ROVER_ID` and `PLAN_ID` variables set in the first one. For interactive endpoint discovery, run the backend and open `http://localhost:8000/docs`.
+Runnable `curl` workflows for exercising the mission-control backend, grouped by the version that introduced each feature. Start the backend first (`make dev` or `make dev-backend`). Later sections reuse the `BASE`, `MISSION_ID`, `ROVER_ID` and `PLAN_ID` variables set in the first one, and some need a rover that has driven for a while (samples, anomalies, checkpoints) before they return anything. The examples use `curl` and `python3` for JSON. For interactive endpoint discovery, run the backend and open `http://localhost:8000/docs`.
 
 ## V1 — Single-Rover Mission
 
@@ -80,17 +80,12 @@ ROVER_ID_2=$(spawn Enc-Rover-Gamma)
 
 ### RL planning for one rover
 
-`RL_POLICY` (default `trained`) picks the policy; `rl_policy` overrides it for one request (`422` for anything other than `heuristic` or `trained`). The plan records it in `metadata.policy_kind`.
-
 ```bash
-curl -s $BASE/planning/policies | python3 -m json.tool   # default policy, both policies, the model's fit
-
 curl -s -X POST $BASE/planning/auto -H "Content-Type: application/json" -d "{
   \"mission_id\": \"$MISSION_ID\",
   \"rover_id\": \"$ROVER_ID\",
-  \"planner\": \"rl\",
-  \"rl_policy\": \"trained\"
-}" | python3 -c "import json,sys; p=json.load(sys.stdin); print(p['metadata']['policy_kind'], len(p['steps']), 'steps')"
+  \"planner\": \"rl\"
+}" | python3 -m json.tool
 ```
 
 ### Multi-agent coordination
@@ -168,38 +163,6 @@ curl -s -X PATCH $BASE/telemetry/anomalies/$ANOMALY_ID/resolve \
 curl -s -X POST $BASE/telemetry/anomalies/$MISSION_ID/dismiss-all | python3 -m json.tool
 ```
 
-### Wind, vent forecasts and route physics
-
-The environment carries the mission wind, each cell's plume fallout and (with `TERRAIN_GEYSER_MODEL=pressure`) a forecast for every vent. While rovers drive, `GET …/environment` returns the shared live environment, so pressure and forecasts are current.
-
-```bash
-curl -s $BASE/missions/$MISSION_ID/environment | python3 -c "
-import sys, json
-env = json.load(sys.stdin)
-w = env['wind']
-print(f\"wind toward {w['direction_deg']:.0f}° at {w['speed']:.2f} (tick {env['sim_tick']})\")
-for f in env['geyser_forecast']:
-    print(f\"  vent ({f['x']},{f['y']}) {'erupting' if f['active'] else 'dormant'} p={f['pressure']:.2f}, \"
-          f\"{'dormant' if f['active'] else 'erupts'} in {f['ticks_until']} ticks (~{f['eta_seconds']} s)\")
-print(sum(c['fallout'] > 0 for row in env['grid']['cells'] for c in row), 'cells under fallout')
-"
-
-# What slope, turns and fallout did to a plan's route (also in GET /explain/plan/{id} → physics)
-curl -s $BASE/planning/$PLAN_ID | python3 -c "import json,sys; print(json.load(sys.stdin)['metadata'].get('physics'))"
-```
-
-### Edit the terrain
-
-Not uplink-gated: it changes the simulated world. The whole batch is refused (`409` with the reason) if any edit would wall in the base site, a rover or an objective, put a sample in a crevasse, or set a geyser state on another terrain.
-
-```bash
-curl -s -X PATCH $BASE/missions/$MISSION_ID/environment/cells -H "Content-Type: application/json" -d '{"edits": [
-  {"x": 6, "y": 3, "terrain": "crevasse"},
-  {"x": 9, "y": 9, "terrain": "geyser", "geyser_active": false},
-  {"x": 4, "y": 7, "has_sample": true}
-]}' | python3 -c "import json,sys; d=json.load(sys.stdin); print(d['applied'], 'live' if d['live'] else 'stored', 'blocking', d['blocking'])"
-```
-
 ### Science-value heatmap
 
 ```bash
@@ -225,7 +188,7 @@ curl -s $BASE/simulation/rovers/$ROVER_ID/aegis-proposal | python3 -m json.tool
 curl -s -X POST $BASE/simulation/rovers/$ROVER_ID/aegis-proposal/approve | python3 -m json.tool   # or /reject
 ```
 
-### Send a rover to a ground-selected target
+### Send a rover to a ground-selected target (V6)
 
 Validated immediately (`409` with a reason if the mission is not active, the rover is busy, or the cell is outside the grid or impassable), then delivered through the communication-window gate.
 
@@ -241,12 +204,7 @@ The response is an `UplinkResult`: `delivered: true` when the route started now,
 
 ```bash
 curl -s $BASE/comm/status | python3 -m json.tool
-# Contact watchdog: last heard, seconds silent, out of contact, pending recovery command
-curl -s $BASE/telemetry/contact/$MISSION_ID | python3 -m json.tool
-
-# Each queued command has estimated_delivery_at, delivery_attempts and last_error
-curl -s $BASE/comm/$MISSION_ID/queue \
-  | python3 -c "import json,sys; [print(u['kind'], 'due', u['estimated_delivery_at'], 'attempts', u['delivery_attempts']) for u in json.load(sys.stdin)]"
+curl -s $BASE/comm/$MISSION_ID/queue | python3 -m json.tool
 ```
 
 ## V5 — Sample Chain of Custody
@@ -342,9 +300,6 @@ curl -s $BASE/metrics/missions | python3 -m json.tool
 curl -s $BASE/metrics/missions/$MISSION_ID \
   | python3 -c "import json,sys; d=json.load(sys.stdin); print({k: d[k] for k in ('science_return_rate','plan_adherence_pct','uptime_pct','coverage_pct')})"
 
-# Exploration map: one digit per cell (0 uncharted, 1 charted, 2 traversed, 3 sampled, 4 analysed)
-curl -s $BASE/metrics/missions/$MISSION_ID/exploration \
-  | python3 -c "import json,sys; d=json.load(sys.stdin); print(d['counts'], d['science_coverage_pct']); print('\n'.join(d['levels']))"
 ```
 
 ## V5 — Resource-Aware Scheduling
@@ -398,15 +353,86 @@ curl -s "$BASE/replay/compare?a=$MISSION_ID&b=$BRANCH" \
   | python3 -c "import json,sys; [print(k['label'], k['a'], '->', k['b'], k['better']) for k in json.load(sys.stdin)['kpis']]"
 ```
 
+## V7 — Autonomy Depth, Exploration and Simulation Fidelity
+
+### Uplink delivery estimates and the contact watchdog
+
+```bash
+# Each queued command has estimated_delivery_at, delivery_attempts and last_error
+curl -s $BASE/comm/$MISSION_ID/queue \
+  | python3 -c "import json,sys; [print(u['kind'], 'due', u['estimated_delivery_at'], 'attempts', u['delivery_attempts']) for u in json.load(sys.stdin)]"
+
+# Contact watchdog: last heard, seconds silent, out of contact, pending recovery command
+curl -s $BASE/telemetry/contact/$MISSION_ID | python3 -m json.tool
+```
+
+### Exploration map and science coverage
+
+```bash
+# One digit per cell (0 uncharted, 1 charted, 2 traversed, 3 sampled, 4 analysed)
+curl -s $BASE/metrics/missions/$MISSION_ID/exploration \
+  | python3 -c "import json,sys; d=json.load(sys.stdin); print(d['counts'], d['science_coverage_pct']); print('\n'.join(d['levels']))"
+```
+
+### Edit the terrain
+
+Not uplink-gated: it changes the simulated world. The whole batch is refused (`409` with the reason) if any edit would wall in the base site, a rover or an objective, put a sample in a crevasse, or set a geyser state on another terrain.
+
+```bash
+curl -s -X PATCH $BASE/missions/$MISSION_ID/environment/cells -H "Content-Type: application/json" -d '{"edits": [
+  {"x": 6, "y": 3, "terrain": "crevasse"},
+  {"x": 9, "y": 9, "terrain": "geyser", "geyser_active": false},
+  {"x": 4, "y": 7, "has_sample": true}
+]}' | python3 -c "import json,sys; d=json.load(sys.stdin); print(d['applied'], 'live' if d['live'] else 'stored', 'blocking', d['blocking'])"
+```
+
+### Wind, vent forecasts and route physics
+
+The environment carries the mission wind, each cell's plume fallout and (with `TERRAIN_GEYSER_MODEL=pressure`) a forecast for every vent. While rovers drive, `GET …/environment` returns the shared live environment, so pressure and forecasts are current.
+
+```bash
+curl -s $BASE/missions/$MISSION_ID/environment | python3 -c "
+import sys, json
+env = json.load(sys.stdin)
+w = env['wind']
+print(f\"wind toward {w['direction_deg']:.0f}° at {w['speed']:.2f} (tick {env['sim_tick']})\")
+for f in env['geyser_forecast']:
+    print(f\"  vent ({f['x']},{f['y']}) {'erupting' if f['active'] else 'dormant'} p={f['pressure']:.2f}, \"
+          f\"{'dormant' if f['active'] else 'erupts'} in {f['ticks_until']} ticks (~{f['eta_seconds']} s)\")
+print(sum(c['fallout'] > 0 for row in env['grid']['cells'] for c in row), 'cells under fallout')
+"
+
+# What slope, turns and fallout did to a plan's route (also in GET /explain/plan/{id} → physics)
+curl -s $BASE/planning/$PLAN_ID | python3 -c "import json,sys; print(json.load(sys.stdin)['metadata'].get('physics'))"
+```
+
+### Trained RL policy
+
+`RL_POLICY` (default `trained`) picks the policy; `rl_policy` overrides it for one request (`422` for anything other than `heuristic` or `trained`). The plan records it in `metadata.policy_kind`.
+
+```bash
+curl -s $BASE/planning/policies | python3 -m json.tool   # default policy, both policies, the model's fit
+
+curl -s -X POST $BASE/planning/auto -H "Content-Type: application/json" -d "{
+  \"mission_id\": \"$MISSION_ID\",
+  \"rover_id\": \"$ROVER_ID\",
+  \"planner\": \"rl\",
+  \"rl_policy\": \"trained\"
+}" | python3 -c "import json,sys; p=json.load(sys.stdin); print(p['metadata']['policy_kind'], len(p['steps']), 'steps')"
+```
+
+The planners are compared offline, without the server or the database, by `make benchmark`; `make train-rl` refits the model (see [Mission Planning → Benchmark](mission-planning.md#benchmark)).
+
 ## Important API Groups
 
 | Method / group | Purpose |
 |---|---|
-| `/api/v1/missions` | Mission CRUD; `POST …/{id}/start` and `…/complete`; `GET …/{id}/environment` (live while rovers drive; wind, fallout, vent forecasts); `PATCH …/{id}/environment/cells` (terrain editor) |
+| `/api/v1/missions` | Mission CRUD (`PATCH …/{id}` edits name and description, `DELETE` removes the mission and everything it recorded); `POST …/{id}/start` and `…/complete`; `GET …/{id}/environment` (live while rovers drive; wind, fallout, vent forecasts); `PATCH …/{id}/environment/cells` (terrain editor) |
 | `/api/v1/planning/auto` | A* or RL plan for one rover (`rl_policy`: heuristic or trained) |
 | `/api/v1/planning/policies` | The RL policies, the default (`RL_POLICY`) and the trained model's fit |
 | `/api/v1/planning/manual` | Plan through given waypoints |
 | `/api/v1/planning/multi-agent` | Distribute objectives across rovers and plan each (`optimize_science` for science ROI) |
+| `/api/v1/planning/{plan_id}` | One plan |
 | `/api/v1/planning/mission/{mission_id}` | A mission's current plan (`/all` for every plan) |
 | `/api/v1/planning/environments/{id}/science-heatmap` | Science-value map |
 | `/api/v1/simulation/rovers` | Spawn and list rovers; `GET …/{rover_id}` for one |
@@ -430,6 +456,7 @@ curl -s "$BASE/replay/compare?a=$MISSION_ID&b=$BRANCH" \
 | `/api/v1/comm/status` | Current uplink-window state |
 | `/api/v1/comm/{mission_id}/queue` | Pending uplinks |
 | `/api/v1/samples/mission/{mission_id}` | Sample registry for a mission (`/summary` for counts, flags and top samples) |
+| `/api/v1/samples/{sample_id}` | One sample with its analysis and custody log |
 | `/api/v1/samples/{sample_id}/analyse` | Command an onboard analysis (uplink-gated) |
 | `/api/v1/samples/{sample_id}/archive` | Archive an analysed sample |
 | `/api/v1/hazards/mission/{mission_id}` | `GET` the shared hazard map; `DELETE` clears it |

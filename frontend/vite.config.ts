@@ -13,7 +13,8 @@ export default defineConfig({
     port: 5173,
     proxy: {
       '/api': {
-        target: 'http://localhost:8000',
+        // Docker Compose sets VITE_API_BASE=http://backend:8000; locally the backend is on 8000.
+        target: process.env.VITE_API_BASE ?? 'http://localhost:8000',
         changeOrigin: true,
         ws: true,
       },

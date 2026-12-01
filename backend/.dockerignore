@@ -1,0 +1,11 @@
+# Keep host-only files out of the image (the venv is rebuilt by uv sync in the Dockerfile).
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.db
+*.db-shm
+*.db-wal
+.env

@@ -1,5 +1,3 @@
-version: "3.9"
-
 # ──────────────────────────────────────────────────────────────────────────────
 # Enceladus Mission Control — Production-like local stack
 # Usage: docker compose -f infra/docker-compose.yml up
@@ -60,6 +58,7 @@ services:
     container_name: mc-backend
     environment:
       DATABASE_URL: "postgresql+asyncpg://mission:mission@postgres:5432/mission_control"
+      USE_REDIS: "true"
       REDIS_URL: "redis://redis:6379/0"
       DEBUG: "false"
       LOG_LEVEL: "INFO"
@@ -75,6 +74,7 @@ services:
       - mission-net
     volumes:
       - ../backend:/app
+      - /app/.venv            # keep the image's Linux virtualenv; never use the host's
     restart: unless-stopped
 
   # ── Frontend (dev server via Vite) ──────────────────────────────────────────

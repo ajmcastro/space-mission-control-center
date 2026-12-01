@@ -44,6 +44,14 @@ const SHORTCUTS: { group: string; items: { keys: string[]; label: string }[] }[]
     ],
   },
   {
+    group: 'Timeline tab',
+    items: [
+      { keys: ['Space'], label: 'Play / pause playback' },
+      { keys: ['←', '→'], label: 'Step back / forward one event' },
+      { keys: ['Home', 'End'], label: 'Jump to the first / last event' },
+    ],
+  },
+  {
     group: 'Samples tab',
     items: [
       { keys: ['J'], label: 'Select next sample' },

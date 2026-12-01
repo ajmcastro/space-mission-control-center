@@ -9,7 +9,8 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from core.config import settings
-from core.database import create_tables, AsyncSessionLocal
+from core.database import AsyncSessionLocal
+from core.schema import init_schema
 from core.events.bus import EventBus
 from core.events.memory_bus import InMemoryEventBus
 from core.events.redis_bus import RedisStreamBus
@@ -174,8 +175,8 @@ async def _comm_uplink_flusher(comm_service: CommWindowService) -> None:
 async def lifespan(app: FastAPI):
     log.info("startup", app=settings.app_name, version=settings.app_version)
 
-    # Initialise database tables (idempotent; Alembic manages schema in prod)
-    await create_tables()
+    # Create a fresh schema, or apply pending Alembic migrations (core/schema.py)
+    await init_schema()
 
     # Bootstrap the event bus — Redis when USE_REDIS=true, in-memory otherwise
     bus: EventBus

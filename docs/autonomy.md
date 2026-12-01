@@ -15,7 +15,8 @@ The main autonomy mechanisms are:
 - opportunistic science detours within a deviation budget;
 - the shared hazard map and hazard reroutes;
 - resource-aware execution: rest/charge phases between sols, and deferring or refusing activities that would break the budget (see [Digital Twin](digital-twin.md#resource-budgets-and-sols));
-- communication-window-independent onboard execution.
+- communication-window-independent onboard execution;
+- on the ground side, the contact watchdog that notices a silent rover and uplinks a recovery command.
 
 ## Fault Protection System
 
@@ -201,8 +202,6 @@ Each mission keeps one **hazard map** shared by its whole fleet, so terrain that
 
 `services/hazard_service/` subscribes to `anomaly.detected` on the anomaly stream. It never receives a direct call from the simulation. Each terrain-caused anomaly becomes a `HazardMark` at the rover's cell, with a penalty set by type and scaled by severity (×0.75 low … ×1.5 critical):
 
-Penalties are in A* cost units: a flat cell costs 1, rocky 2.5 and a crater 3, times the slope factor of the step (up to about ×2 on a steep climb, down to ×0.7 on a descent). A stuck wheel therefore outweighs a short detour over rough ground.
-
 | Anomaly | Base penalty |
 |---|---|
 | `wheel_stuck` | 8.0 |
@@ -210,6 +209,8 @@ Penalties are in A* cost units: a flat cell costs 1, rocky 2.5 and a crater 3, t
 | `geyser_proximity` | 5.0 |
 | `energy_spike`, `sensor_fault`, `unknown` | 0.5 |
 | `comm_loss`, `low_battery` | 0 (not caused by the terrain) |
+
+Penalties are in A* cost units: a flat cell costs 1, rocky 2.5 and a crater 3, times the slope factor of the step (up to about ×2 on a steep climb, down to ×0.7 on a descent). A stuck wheel therefore outweighs a short detour over rough ground.
 
 - **Spread to neighbours:** each mark adds its full penalty to its own cell and `HAZARD_SPREAD_FACTOR` of it to the eight neighbours, because soft regolith or a vent's fallout zone rarely ends at a cell boundary.
 - **Cap:** the summed penalty per cell is capped at `HAZARD_MAX_PENALTY`.

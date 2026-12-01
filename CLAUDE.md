@@ -139,6 +139,7 @@ make test-verbose   # with full output
 - WebSocket endpoints are tested with a sync test using `fastapi.testclient.TestClient` (httpx's ASGI transport has no WebSocket support); seed data with `tc.portal.call(...)`.
 - Gated endpoints: force the uplink window with `monkeypatch.setattr(settings, "comm_window_duration_seconds", …)` (`0.0` closed, `settings.comm_slot_seconds` open) and assert both the delivered and the queued result.
 - Terrain is generated from the environment id, so pass a fixed `environment_id` when a test needs particular terrain. Objective cells are never crevasses (`generate_env(keep_passable=…)`), but other fixed cells can be.
+- Database start-up (fresh, behind, unversioned databases) is tested in `tests/test_schema.py` against temporary SQLite files via `init_schema(url)`.
 - Tests run against a throwaway SQLite **file** (`tests/conftest.py`), not `:memory:`; SQLite file databases use `NullPool` (`core/database.py`) because an aiosqlite connection is bound to the event loop that opened it and pytest-asyncio gives each test its own loop.
 - Background tasks must shut down cleanly inside the lifespan: cancel **and await** them (see `lifespan` in `main.py` and `SimulationService.shutdown()`), and never let a cancellation interrupt a DB write. A task left pending at loop teardown hangs the whole test run.
 
@@ -177,7 +178,7 @@ The bus is `InMemoryEventBus` by default. Do **not** hard-code Redis anywhere �
 ## Architecture Constraints (do not violate without discussion)
 
 - All 11 services (mission, planning, simulation, telemetry, explainability, comm, samples, hazards, metrics, fleet, replay) run in **one FastAPI process**. Do not split into microservices.
-- Persistent state goes through the repositories in `core/repositories/` (SQLAlchemy async). SQLite is the default `DATABASE_URL`; PostgreSQL is activated by env var. Schema changes need an Alembic migration.
+- Persistent state goes through the repositories in `core/repositories/` (SQLAlchemy async). SQLite is the default `DATABASE_URL`; PostgreSQL is activated by env var. Schema changes need an Alembic migration (`make migrate-create`, then review it): the backend applies pending migrations on every start and stamps fresh databases at head (`core/schema.py`), so a migration that is missing or wrong breaks every existing database, not just yours. `alembic/env.py` imports all models via `core.db_models`; register new ORM modules there.
 - Short-lived runtime state (the uplink queue, AEGIS proposals, running plan loops, `SimulationService._live`, the live environments and the contact watchdog's last-heard times) stays in memory by design.
 - The event bus abstraction must be preserved: `InMemoryEventBus` by default, `RedisStreamBus` with `USE_REDIS=true`, chosen in `main.py`'s lifespan.
 - Rover actions, telemetry and lifecycle events travel on the bus. Services are wired to each other in `main.py`'s lifespan (`wire`, `wire_hazards`) only where one must query another (hazard penalties, uplink counts, whether a rover is executing) or carry out a ground action (the uplink dispatcher, sample analysis holding a rover, replay branches re-planning and running). Keep new wiring to those cases and publish everything else as events.

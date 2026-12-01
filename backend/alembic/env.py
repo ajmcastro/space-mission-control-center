@@ -10,22 +10,19 @@ from alembic import context
 from core.config import settings
 from core.database import Base
 
-# Import all ORM models so Base.metadata is populated
-import core.db_models.mission  # noqa: F401
-import core.db_models.environment  # noqa: F401
-import core.db_models.rover  # noqa: F401
-import core.db_models.plan  # noqa: F401
-import core.db_models.telemetry  # noqa: F401
-import core.db_models.anomaly  # noqa: F401
+# Import every ORM model so Base.metadata is complete; otherwise autogenerate would
+# propose dropping the tables it cannot see.
+import core.db_models  # noqa: F401
 
 config = context.config
 
-if config.config_file_name is not None:
+# The app runs migrations at startup (core/schema.py) and keeps its own logging setup.
+if config.config_file_name is not None and config.attributes.get("configure_logger", True):
     fileConfig(config.config_file_name)
 
 target_metadata = Base.metadata
 
-config.set_main_option("sqlalchemy.url", settings.database_url)
+config.set_main_option("sqlalchemy.url", config.attributes.get("database_url") or settings.database_url)
 
 
 def run_migrations_offline() -> None:
