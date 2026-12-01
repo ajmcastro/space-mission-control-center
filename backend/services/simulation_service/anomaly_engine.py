@@ -38,6 +38,13 @@ class AnomalyEngine:
                     "Active geyser eruption nearby — halting for safety",
                 )
 
+        # Plume fallout (V7): ice grains carried downwind of an erupting vent.
+        if cell and cell.fallout > 0 and random.random() < settings.terrain_fallout_hazard_prob * cell.fallout:
+            return self._make(
+                rover, AnomalyType.GEYSER_PROXIMITY, AnomalySeverity.MEDIUM,
+                f"Plume fallout from an upwind vent (density {cell.fallout:.2f}) — halting to clear optics",
+            )
+
         # Wheel stuck — elevated on steep terrain (physics: higher |elevation| = more slope stress)
         slope_stress = abs(cell.elevation) if cell else 0.0
         adjusted_wheel_stuck = self._wheel_stuck_prob * (

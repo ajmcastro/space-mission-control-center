@@ -177,6 +177,7 @@ class TestSharedHazardRun:
                 for c in row:
                     c.terrain, c.elevation, c.revealed, c.has_sample, c.science_value = (
                         TerrainType.FLAT, 0.0, True, False, 0.0)
+                    c.fallout = 0.0
             await repo.save(session, env)
             await session.commit()
 
@@ -227,6 +228,7 @@ class TestSharedHazardRun:
             for row in env.grid.cells:
                 for c in row:
                     c.terrain, c.elevation = TerrainType.FLAT, 0.0
+                    c.fallout = 0.0
             await repo.save(session, env)
             await session.commit()
             await app.state.hazard_service.record(session, HazardMark(

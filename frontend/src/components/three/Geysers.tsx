@@ -1,7 +1,7 @@
 import { useEffect, useMemo } from 'react';
 import * as THREE from 'three';
 import { useFrame } from '@react-three/fiber';
-import type { Grid } from '@/types';
+import type { Grid, Wind } from '@/types';
 import type { TerrainField } from './heightfield';
 import { useQuality } from './quality';
 
@@ -11,6 +11,7 @@ const DORMANT_PARTICLES = 40;
 const vertex = /* glsl */ `
   uniform float uTime;
   uniform float uPixelRatio;
+  uniform vec2 uWind;       // world xz direction × speed; plumes lean and drift downwind
   attribute vec3 aOrigin;
   attribute vec3 aParams;   // seed, active (0/1), lateral angle
   varying float vLife;
@@ -23,9 +24,10 @@ const vertex = /* glsl */ `
     float height = mix(1.4, 9.5, isActive) * (0.55 + 0.45 * fract(seed * 3.7));
     float spread = mix(0.35, 1.6, isActive) * life * (0.4 + life);
     vec2 dir = vec2(cos(aParams.z), sin(aParams.z));
-    // Plumes rise fast, slow down and drift with a slight shear.
+    // Plumes rise fast, slow down and are carried downwind as they rise (V7 wind).
     float rise = height * (1.0 - pow(1.0 - life, 2.2));
-    vec3 p = aOrigin + vec3(dir.x * spread + life * life * 0.6, rise, dir.y * spread);
+    vec2 drift = uWind * life * (0.35 + life) * mix(1.5, 6.0, isActive);
+    vec3 p = aOrigin + vec3(dir.x * spread + drift.x, rise, dir.y * spread + drift.y);
     vec4 mv = modelViewMatrix * vec4(p, 1.0);
     gl_Position = projectionMatrix * mv;
     float size = mix(0.28, 1.1, life) * mix(0.6, 1.0, isActive);
@@ -51,7 +53,7 @@ const fragment = /* glsl */ `
 `;
 
 /** Cryovolcanic plumes: tall icy jets over erupting vents, faint wisps over dormant ones. */
-export function Geysers({ field, grid }: { field: TerrainField; grid: Grid }) {
+export function Geysers({ field, grid, wind }: { field: TerrainField; grid: Grid; wind?: Wind }) {
   const { particles } = useQuality();
   const vents = useMemo(() => {
     const out: { x: number; y: number; active: boolean }[] = [];
@@ -90,14 +92,28 @@ export function Geysers({ field, grid }: { field: TerrainField; grid: Grid }) {
   const material = useMemo(() => new THREE.ShaderMaterial({
     vertexShader: vertex,
     fragmentShader: fragment,
-    uniforms: { uTime: { value: 0 }, uPixelRatio: { value: Math.min(window.devicePixelRatio, 2) } },
+    uniforms: {
+      uTime: { value: 0 },
+      uPixelRatio: { value: Math.min(window.devicePixelRatio, 2) },
+      uWind: { value: new THREE.Vector2(0.15, 0) },
+    },
     transparent: true,
     depthWrite: false,
     blending: THREE.AdditiveBlending,
   }), []);
   useEffect(() => () => material.dispose(), [material]);
 
-  useFrame(({ clock }) => { material.uniforms.uTime.value = clock.elapsedTime; });
+  // Grid +x/+y map to world +x/+z, so the wind's grid direction is its world direction.
+  const windTarget = useMemo(() => {
+    if (!wind) return new THREE.Vector2(0.15, 0);
+    const a = (wind.direction_deg * Math.PI) / 180;
+    return new THREE.Vector2(Math.cos(a), Math.sin(a)).multiplyScalar(Math.max(0.1, wind.speed));
+  }, [wind]);
+  useFrame(({ clock }, dt) => {
+    material.uniforms.uTime.value = clock.elapsedTime;
+    // Ease towards a new wind so plumes swing round instead of jumping.
+    (material.uniforms.uWind.value as THREE.Vector2).lerp(windTarget, Math.min(1, dt * 1.5));
+  });
 
   if (vents.length === 0) return null;
   return (

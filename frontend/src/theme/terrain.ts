@@ -86,3 +86,15 @@ export function explorationColor(level: number): string {
 export function decodeExploration(rows: string[]): number[][] {
   return rows.map(r => Array.from(r, ch => Number(ch)));
 }
+
+// ─── Physics-based terrain (V7) ───────────────────────────────────────────────
+// Plume fallout is icy grit on the surface, so it is drawn as pale dots whose density
+// follows the fallout value; physical, so the same in both UI themes.
+export const FALLOUT_COLOR = '#e6f0ff';
+export function falloutOpacity(fallout: number): number {
+  return Math.min(0.9, 0.25 + fallout * 0.65);
+}
+/** Pressure gauge ring around a dormant vent: cool while low, hot as it nears eruption. */
+export function ventPressureColor(pressure: number): string {
+  return pressure >= 0.75 ? '#f97316' : pressure >= 0.4 ? '#f5b544' : '#94a3b8';
+}

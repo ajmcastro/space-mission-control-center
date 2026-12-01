@@ -2,11 +2,12 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.db_models.environment import EnvironmentRow
-from core.models.environment import Environment, Grid
+from core.models import physics
+from core.models.environment import Environment, Grid, TerrainType
 
 
 def _to_domain(row: EnvironmentRow) -> Environment:
-    return Environment.model_validate({
+    env = Environment.model_validate({
         "id": row.id,
         "name": row.name,
         "grid": row.grid,
@@ -16,7 +17,20 @@ def _to_domain(row: EnvironmentRow) -> Environment:
         "hazard_zones": row.hazard_zones,
         "sim_tick": row.sim_tick or 0,
         "is_night": bool(row.is_night),
+        **({"wind": row.wind} if row.wind else {}),
     })
+    # Saved before V7: give it its seeded wind and start each vent in its pressure cycle,
+    # so state, forecast and fallout agree from the first read.
+    legacy_vents = physics.pressure_model() and any(
+        c.terrain == TerrainType.GEYSER and c.geyser_pressure is None for r in env.grid.cells for c in r
+    )
+    if not row.wind or legacy_vents:
+        if not row.wind:
+            env.wind = physics.initial_wind(env.id)
+        if legacy_vents:
+            physics.init_vents(env.grid)
+        physics.compute_fallout(env)
+    return env
 
 
 def _to_row(env: Environment) -> EnvironmentRow:
@@ -30,6 +44,7 @@ def _to_row(env: Environment) -> EnvironmentRow:
         hazard_zones=[list(h) for h in env.hazard_zones],
         sim_tick=env.sim_tick,
         is_night=env.is_night,
+        wind=env.wind.model_dump(mode="json"),
     )
 
 
@@ -54,6 +69,7 @@ class EnvironmentRepository:
             existing.hazard_zones = [list(h) for h in env.hazard_zones]
             existing.sim_tick = env.sim_tick
             existing.is_night = env.is_night
+            existing.wind = env.wind.model_dump(mode="json")
         else:
             session.add(_to_row(env))
         await session.flush()

@@ -6,7 +6,8 @@ from core.models.rover import Rover, RoverState
 from core.models.command import Command, CommandType, CommandStatus
 from core.models.telemetry import TelemetryEvent, TelemetryType
 from core.models.anomaly import Anomaly, AnomalyResolution
-from core.models.environment import Environment, TerrainType
+from core.models.environment import Environment
+from core.models import physics
 from core.events import EventBus, MissionEvent, EventType
 from core.config import settings
 from core.repositories import TelemetryRepository, RoverRepository, SampleRepository, EnvironmentRepository
@@ -102,10 +103,9 @@ class CommandExecutor:
         cell = env.grid.get_cell(tx, ty)
         if not cell or not cell.passable:
             raise ValueError(f"Target ({tx},{ty}) is impassable")
-        cost = rover.spec.move_cost_per_cell * cell.movement_cost
-        # Surface frost (V4) — night increases battery drain on flat/ice terrain.
-        if env.is_night and cell.terrain in (TerrainType.FLAT, TerrainType.ICE):
-            cost *= settings.terrain_frost_cost_factor
+        # Directional slope, turn and night frost (V7 physics).
+        prev = rover.path_history[-1] if rover.path_history else None
+        cost = physics.drive_battery(rover.spec.move_cost_per_cell, env, (rover.x, rover.y), (tx, ty), prev)
         if rover.battery < cost:
             raise ValueError("Insufficient battery for move")
         rover.state = RoverState.MOVING

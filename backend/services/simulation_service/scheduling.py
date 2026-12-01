@@ -11,7 +11,8 @@ for lack of battery.
 """
 from core.config import settings
 from core.models.command import Command, CommandType
-from core.models.environment import Environment, TerrainType
+from core.models import physics
+from core.models.environment import Environment
 from core.models.plan import PlanStep
 from core.models.rover import Rover
 
@@ -20,13 +21,11 @@ MAX_RESTS_PER_ACTIVITY = 6
 
 def activity_cost(rover: Rover, env: Environment, command: Command) -> float:
     if command.type == CommandType.MOVE and command.target_x is not None and command.target_y is not None:
-        cell = env.grid.get_cell(command.target_x, command.target_y)
-        if not cell:
+        to = (command.target_x, command.target_y)
+        if not env.grid.get_cell(*to):
             return 0.0
-        cost = rover.spec.move_cost_per_cell * cell.movement_cost
-        if env.is_night and cell.terrain in (TerrainType.FLAT, TerrainType.ICE):
-            cost *= settings.terrain_frost_cost_factor
-        return cost
+        prev = rover.path_history[-1] if rover.path_history else None
+        return physics.drive_battery(rover.spec.move_cost_per_cell, env, (rover.x, rover.y), to, prev)
     if command.type == CommandType.COLLECT_SAMPLE:
         return rover.spec.sample_cost
     return 0.0

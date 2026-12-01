@@ -46,6 +46,7 @@ class EventType(str, Enum):
     ICE_FRACTURE      = "terrain.ice_fracture"
     FROST_CYCLE_START = "terrain.frost_cycle_start"
     FROST_CYCLE_END   = "terrain.frost_cycle_end"
+    WIND_CHANGED      = "terrain.wind_changed"   # the mission wind drifted; fallout moved with it
 
     # AEGIS Autonomous Target Selection (V4)
     AEGIS_TARGET_SELECTED = "aegis.target_selected"   # rover autonomously selected a new objective

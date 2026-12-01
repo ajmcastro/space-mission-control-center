@@ -93,6 +93,7 @@ async def _event_persist_listener(bus: EventBus, inflight: set[asyncio.Task]) ->
         EventType.ICE_FRACTURE:         TelemetryType.MISSION_EVENT,
         EventType.FROST_CYCLE_START:    TelemetryType.MISSION_EVENT,
         EventType.FROST_CYCLE_END:      TelemetryType.MISSION_EVENT,
+        EventType.WIND_CHANGED:         TelemetryType.MISSION_EVENT,
         # Mission lifecycle
         EventType.MISSION_STARTED:      TelemetryType.MISSION_EVENT,
         EventType.MISSION_COMPLETED:    TelemetryType.MISSION_EVENT,

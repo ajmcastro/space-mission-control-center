@@ -126,7 +126,8 @@ function MissionWorkspace({ missionId }: { missionId: string }) {
   const { data: simStatus } = useQuery({
     queryKey: ['simulation-status', missionId],
     queryFn: () => simulationApi.status(missionId),
-    enabled: !!missionId && terrainEditor,
+    // The editor and the Map tab's eruption forecast both need to know whether rovers drive.
+    enabled: !!missionId && (terrainEditor || tab === 'map'),
     refetchInterval: 2000,
   });
   const { data: exploration } = useExploration(missionId, tab === 'map' || tab === '3d');

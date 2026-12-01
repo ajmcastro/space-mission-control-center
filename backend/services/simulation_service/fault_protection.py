@@ -215,9 +215,11 @@ class FaultProtectionEngine:
 
         commands: list[Command] = []
         cx, cy = rover.x, rover.y
+        came_from = rover.path_history[-1] if rover.path_history else None
 
         for obj in sorted((o for o in remaining_objectives if not o.completed), key=lambda o: o.priority):
-            path, _ = astar(grid, (cx, cy), (obj.target_x, obj.target_y))
+            path, _ = astar(grid, (cx, cy), (obj.target_x, obj.target_y),
+                            came_from_cell=came_from, ticks_elapsed=len(commands))
             if path is None:
                 log.warning(
                     "fps_replan_no_path",
@@ -247,5 +249,7 @@ class FaultProtectionEngine:
                     target_y=obj.target_y,
                 ))
             cx, cy = obj.target_x, obj.target_y
+            if len(path) >= 2:
+                came_from = path[-2]
 
         return commands

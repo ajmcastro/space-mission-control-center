@@ -5,7 +5,7 @@ import { OrbitControls } from '@react-three/drei';
 import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib';
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
-import { Route, Sparkles, CloudFog, Flame, Moon, Sun, Mountain, Eye, Scan, RotateCcw, MousePointer2, Car, Camera, Crosshair, History, Play, Pause, X, Send, TriangleAlert, Gauge, Construction, GitFork, Package, CameraOff, Compass } from 'lucide-react';
+import { Route, Sparkles, CloudFog, Flame, Moon, Sun, Mountain, Eye, Scan, RotateCcw, MousePointer2, Car, Camera, Crosshair, History, Play, Pause, X, Send, TriangleAlert, Gauge, Construction, GitFork, Package, CameraOff, Compass, ArrowRight } from 'lucide-react';
 import type { Anomaly, Environment, InstrumentKind, Objective, Rover, TelemetryEvent } from '@/types';
 import type { MapPath } from '@/components/GridMap';
 import { CellDetails } from '@/components/GridMap';
@@ -24,6 +24,7 @@ import { positionalEvents, replayRovers } from '@/lib/replay';
 import { createTerrainField, shapeSignature, type TerrainField } from './heightfield';
 import { Terrain } from './Terrain';
 import { Sky } from './Sky';
+import { forecastAt, windCompass, windStrength } from '@/lib/physics';
 import { Geysers } from './Geysers';
 import { FogOfWar } from './FogOfWar';
 import {
@@ -483,7 +484,7 @@ export function TerrainScene({
           {layers.hazards && hazardCells.length > 0 && <HazardOverlay field={field} grid={grid} cells={hazardCells} />}
           {layers.exploration && explorationLevels && <ExplorationOverlay field={field} grid={grid} levels={explorationLevels} />}
           {layers.fog && <FogOfWar field={field} grid={grid} />}
-          {layers.plumes && <Geysers field={field} grid={grid} />}
+          {layers.plumes && <Geysers field={field} grid={grid} wind={environment.wind} />}
           <WheelTracks field={field} rovers={shownRovers} />
           <Samples field={field} grid={grid} />
           <Objectives field={field} grid={grid} objectives={objectives} />
@@ -547,6 +548,13 @@ export function TerrainScene({
           {environment.is_night ? <Moon size={13} /> : <Sun size={13} />}{environment.is_night ? 'Night · Saturnshine' : 'Day'}
         </span>
         <span className="mono muted" style={{ fontSize: 11 }}>tick {environment.sim_tick}</span>
+        {environment.wind && (
+          <span className="mono muted" style={{ fontSize: 11, display: 'inline-flex', alignItems: 'center', gap: 4 }}
+            title={`Wind toward ${environment.wind.direction_deg.toFixed(0)}° at ${environment.wind.speed.toFixed(2)}: plumes lean and drop fallout downwind`}>
+            <ArrowRight size={12} style={{ transform: `rotate(${environment.wind.direction_deg}deg)`, transition: 'transform 600ms ease' }} />
+            wind {windCompass(environment.wind.direction_deg)} {windStrength(environment.wind.speed)}
+          </span>
+        )}
         <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
           <Gauge size={13} className="muted" />
           <span className="seg" role="group" aria-label="Render quality">
@@ -642,6 +650,8 @@ export function TerrainScene({
             x={hover.cell[0]} y={hover.cell[1]}
             terrain={hc.terrain} revealed={hc.revealed} elevation={hc.elevation ?? 0}
             geyserActive={hc.geyser_active} science={hc.science_value ?? 0} sample={hc.has_sample}
+            forecast={hc.revealed ? forecastAt(environment, hover.cell[0], hover.cell[1]) : undefined}
+            fallout={hc.revealed ? hc.fallout ?? 0 : 0}
             hazard={layers.hazards ? hazardAt.get(`${hover.cell[0]},${hover.cell[1]}`) : undefined}
             isTarget={targetCells.has(`${hover.cell[0]},${hover.cell[1]}`)}
             isPath={pathCells.has(`${hover.cell[0]},${hover.cell[1]}`)}

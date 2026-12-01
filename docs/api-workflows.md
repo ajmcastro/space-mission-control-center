@@ -144,7 +144,7 @@ Fault Protection and terrain events are background/probabilistic behaviors rathe
 watch -n 2 "curl -s $BASE/telemetry/anomalies/$MISSION_ID | python3 -m json.tool"
 ```
 
-FPS decisions and terrain changes are stored as `mission_event` telemetry, with the bus event in the payload (`fps.rule_triggered`, `fps.safe_mode_entered`, `terrain.geyser_eruption`, `terrain.geyser_dormancy`, `terrain.ice_fracture`, `terrain.frost_cycle_start`, `terrain.frost_cycle_end`):
+FPS decisions and terrain changes are stored as `mission_event` telemetry, with the bus event in the payload (`fps.rule_triggered`, `fps.safe_mode_entered`, `terrain.geyser_eruption`, `terrain.geyser_dormancy`, `terrain.ice_fracture`, `terrain.frost_cycle_start`, `terrain.frost_cycle_end`, `terrain.wind_changed`):
 
 ```bash
 curl -s "$BASE/telemetry/events/$MISSION_ID?types=mission_event&limit=50" | python3 -m json.tool
@@ -161,6 +161,26 @@ curl -s -X PATCH $BASE/telemetry/anomalies/$ANOMALY_ID/resolve \
 
 # Dismiss every pending anomaly of the mission
 curl -s -X POST $BASE/telemetry/anomalies/$MISSION_ID/dismiss-all | python3 -m json.tool
+```
+
+### Wind, vent forecasts and route physics
+
+The environment carries the mission wind, each cell's plume fallout and (with `TERRAIN_GEYSER_MODEL=pressure`) a forecast for every vent. While rovers drive, `GET …/environment` returns the shared live environment, so pressure and forecasts are current.
+
+```bash
+curl -s $BASE/missions/$MISSION_ID/environment | python3 -c "
+import sys, json
+env = json.load(sys.stdin)
+w = env['wind']
+print(f\"wind toward {w['direction_deg']:.0f}° at {w['speed']:.2f} (tick {env['sim_tick']})\")
+for f in env['geyser_forecast']:
+    print(f\"  vent ({f['x']},{f['y']}) {'erupting' if f['active'] else 'dormant'} p={f['pressure']:.2f}, \"
+          f\"{'dormant' if f['active'] else 'erupts'} in {f['ticks_until']} ticks (~{f['eta_seconds']} s)\")
+print(sum(c['fallout'] > 0 for row in env['grid']['cells'] for c in row), 'cells under fallout')
+"
+
+# What slope, turns and fallout did to a plan's route (also in GET /explain/plan/{id} → physics)
+curl -s $BASE/planning/$PLAN_ID | python3 -c "import json,sys; print(json.load(sys.stdin)['metadata'].get('physics'))"
 ```
 
 ### Edit the terrain
@@ -377,7 +397,7 @@ curl -s "$BASE/replay/compare?a=$MISSION_ID&b=$BRANCH" \
 
 | Method / group | Purpose |
 |---|---|
-| `/api/v1/missions` | Mission CRUD; `POST …/{id}/start` and `…/complete`; `GET …/{id}/environment`; `PATCH …/{id}/environment/cells` (terrain editor) |
+| `/api/v1/missions` | Mission CRUD; `POST …/{id}/start` and `…/complete`; `GET …/{id}/environment` (live while rovers drive; wind, fallout, vent forecasts); `PATCH …/{id}/environment/cells` (terrain editor) |
 | `/api/v1/planning/auto` | A* or RL plan for one rover |
 | `/api/v1/planning/manual` | Plan through given waypoints |
 | `/api/v1/planning/multi-agent` | Distribute objectives across rovers and plan each (`optimize_science` for science ROI) |

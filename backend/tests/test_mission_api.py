@@ -763,6 +763,7 @@ class TestSolAnomalyLimitApi:
             for row in env.grid.cells:
                 for c in row:
                     c.terrain, c.elevation, c.has_sample = TerrainType.FLAT, 0.0, False
+                    c.fallout = 0.0
             for c in env.grid.cells[1]:
                 c.terrain = TerrainType.CREVASSE          # row 1 is a wall: the only route runs along row 0
             env.grid.cells[0][1].terrain, env.grid.cells[0][1].elevation = TerrainType.ROCKY, -0.8
@@ -822,6 +823,7 @@ class TestEnvironmentEditing:
             for row in env.grid.cells:
                 for c in row:
                     c.terrain, c.elevation, c.has_sample, c.revealed = TerrainType.FLAT, 0.0, False, True
+                    c.fallout = 0.0
             compute_science_scores(env.grid)   # a flat map has no science value (and so no detours)
             env.active_geysers, env.hazard_zones = [], []
             await envs.save(session, env)
@@ -912,3 +914,87 @@ class TestEnvironmentEditing:
         assert (await client.get(f"/api/v1/missions/{mid}")).json()["objectives"][0]["completed"] is True
         anomalies = (await client.get(f"/api/v1/telemetry/anomalies/{mid}")).json()
         assert any(a["type"] == "path_blocked" and (a["x"], a["y"]) == (8, 0) for a in anomalies)
+
+
+class TestTerrainPhysicsApi:
+    """Physics-based terrain (V7 stage 7): wind, vent forecasts and route physics over the API."""
+
+    async def test_environment_carries_wind_forecasts_and_fallout(self, client: AsyncClient):
+        m = (await client.post("/api/v1/missions/", json={"name": "Physics", "objectives": []})).json()
+        env = (await client.get(f"/api/v1/missions/{m['id']}/environment")).json()
+        assert 0 <= env["wind"]["direction_deg"] < 360 and 0 < env["wind"]["speed"] <= 1
+        vents = [(c["x"], c["y"]) for row in env["grid"]["cells"] for c in row if c["terrain"] == "geyser"]
+        assert sorted((f["x"], f["y"]) for f in env["geyser_forecast"]) == sorted(vents)
+        for f in env["geyser_forecast"]:
+            assert f["ticks_until"] > 0 and f["next_change_tick"] == env["sim_tick"] + f["ticks_until"]
+        erupting = any(f["active"] for f in env["geyser_forecast"])
+        has_fallout = any(c["fallout"] > 0 for row in env["grid"]["cells"] for c in row)
+        assert has_fallout == erupting
+
+    async def test_wind_persists_through_the_repository(self, client: AsyncClient):
+        from core.database import AsyncSessionLocal
+        from core.models.environment import Wind
+        from core.repositories import EnvironmentRepository
+        m = (await client.post("/api/v1/missions/", json={"name": "Wind", "objectives": []})).json()
+        async with AsyncSessionLocal() as session:
+            envs = EnvironmentRepository()
+            env = await envs.get(session, m["environment_id"])
+            env.wind = Wind(direction_deg=123.4, speed=0.66, changed_tick=7)
+            await envs.save(session, env)
+            await session.commit()
+        wind = (await client.get(f"/api/v1/missions/{m['id']}/environment")).json()["wind"]
+        assert wind == {"direction_deg": 123.4, "speed": 0.66, "changed_tick": 7}
+
+    async def test_plan_records_route_physics_for_explain(self, client: AsyncClient):
+        m = await TestEnvironmentEditing._flat_mission(
+            client, [{"type": "reach_waypoint", "target_x": 4, "target_y": 3, "priority": 1}], name="Route physics")
+        rover = (await client.post("/api/v1/simulation/rovers", json={"mission_id": m["id"], "name": "P"})).json()
+        plan = (await client.post("/api/v1/planning/auto", json={"mission_id": m["id"], "rover_id": rover["id"]})).json()
+        assert plan["metadata"]["physics"]["turns"] == 1          # straight runs: one bend on a flat map
+        explained = (await client.get(f"/api/v1/explain/plan/{plan['id']}")).json()
+        assert explained["physics"]["turns"] == 1 and "Terrain physics" in explained["llm_context"]
+
+    async def test_editing_a_vent_restarts_its_cycle(self, client: AsyncClient):
+        m = await TestEnvironmentEditing._flat_mission(client, [], name="Vent edit")
+        url = f"/api/v1/missions/{m['id']}/environment/cells"
+        await client.patch(url, json={"edits": [{"x": 5, "y": 5, "terrain": "geyser", "geyser_active": False}]})
+        env = (await client.get(f"/api/v1/missions/{m['id']}/environment")).json()
+        cell = env["grid"]["cells"][5][5]
+        assert cell["geyser_active"] is False and cell["geyser_pressure"] == 0.0
+        [fc] = env["geyser_forecast"]
+        assert not fc["active"] and fc["ticks_until"] > 1
+        await client.patch(url, json={"edits": [{"x": 5, "y": 5, "geyser_active": True}]})
+        env = (await client.get(f"/api/v1/missions/{m['id']}/environment")).json()
+        assert env["grid"]["cells"][5][5]["geyser_pressure"] == 1.0
+        assert any(c["fallout"] > 0 for row in env["grid"]["cells"] for c in row)
+
+
+class TestPlanLoopFinalState:
+    async def test_a_final_sample_is_committed_with_the_rover_idle(self, client: AsyncClient, monkeypatch):
+        from core.config import settings
+        monkeypatch.setattr(settings, "sim_step_delay_seconds", 0.02)
+        monkeypatch.setattr(settings, "aegis_max_auto_objectives", 0)
+        monkeypatch.setattr(settings, "terrain_fracture_prob_per_tick", 0.0)
+        # A second objective walled in by crevasses keeps the mission open, so no
+        # mission-completed commit happens to save the rover at the end of the loop.
+        m = await TestEnvironmentEditing._flat_mission(client, [
+            {"type": "collect_sample", "target_x": 2, "target_y": 0, "priority": 1},
+            {"type": "reach_waypoint", "target_x": 9, "target_y": 9, "priority": 2},
+        ], name="Final sample")
+        mid = m["id"]
+        await client.patch(f"/api/v1/missions/{mid}/environment/cells", json={"edits": [
+            {"x": x, "y": y, "terrain": "crevasse"} for x, y in ((8, 9), (10, 9), (9, 8), (9, 10))]})
+        engine = app.state.simulation_service._executor._anomaly_engine
+        monkeypatch.setattr(engine, "check", lambda *a: None)
+        await client.post(f"/api/v1/missions/{mid}/start")
+        rover = (await client.post("/api/v1/simulation/rovers", json={"mission_id": mid, "name": "S"})).json()
+        plan = (await client.post("/api/v1/planning/auto", json={"mission_id": mid, "rover_id": rover["id"]})).json()
+        assert plan["steps"][-1]["command"]["type"] == "collect_sample"
+        await client.post("/api/v1/simulation/run", json={"mission_id": mid, "plan_id": plan["id"]})
+        for _ in range(200):
+            if not (await client.get(f"/api/v1/simulation/{mid}/status")).json()["running"]:
+                break
+            await asyncio.sleep(0.02)
+        final = (await client.get(f"/api/v1/simulation/rovers/{rover['id']}")).json()
+        assert final["state"] == "idle" and final["samples_collected"] == 1
+        assert (await client.get(f"/api/v1/missions/{mid}")).json()["status"] == "active"

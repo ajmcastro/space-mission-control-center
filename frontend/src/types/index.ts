@@ -101,6 +101,8 @@ export interface Cell {
   revealed: boolean;       // false = fog of war; terrain details hidden until rover enters sensor range
   geyser_active: boolean;  // true = erupting (hazardous); false = dormant (safe, high science value)
   science_value: number;   // composite science score [0–10]: geyser proximity + ice-water interface + crater proximity
+  geyser_pressure: number | null;  // pressure-model vents (V7): 0 … 1, erupts at 1, vents back to 0
+  fallout: number;         // plume fallout from upwind erupting vents (V7), 0 … 1
 }
 
 export interface Grid {
@@ -120,6 +122,35 @@ export interface Environment {
   // Dynamic terrain state (V4)
   sim_tick: number;
   is_night: boolean;
+  // Physics-based terrain (V7)
+  wind: Wind;
+  geyser_forecast: GeyserForecast[];   // empty with TERRAIN_GEYSER_MODEL=random
+}
+
+export interface Wind {
+  direction_deg: number;   // the way it blows toward: 0° = +x (east), 90° = +y (down the map)
+  speed: number;           // 0 … 1
+  changed_tick: number;
+}
+
+export interface GeyserForecast {
+  x: number;
+  y: number;
+  active: boolean;
+  pressure: number;
+  next_change_tick: number;
+  ticks_until: number;
+  eta_seconds: number;
+  next_eruption_tick: number;
+}
+
+/** plan.metadata.physics (V7): what slope, turns and fallout did to the planned route. */
+export interface RoutePhysics {
+  turns: number;
+  climb: number;
+  descent: number;
+  fallout_steps: number;
+  vent_crossings: number;
 }
 
 export type AnomalyType =

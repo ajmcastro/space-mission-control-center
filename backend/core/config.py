@@ -61,6 +61,12 @@ class Settings(BaseSettings):
     # Physics (V3)
     physics_elevation_cost_factor: float = 0.5
     physics_thermal_anomaly_scale: float = 1.0
+    # Physics-based terrain (V7)
+    physics_uphill_cost: float = 1.5          # extra cost per unit of elevation climbed in one step
+    physics_downhill_relief: float = 0.5      # cost reduction per unit of elevation descended in one step
+    physics_downhill_floor: float = 0.7       # lowest slope factor on a descent
+    physics_turn_cost: float = 0.25           # extra cost, in flat-cell units, for a 90° turn (a reversal costs double)
+    physics_fallout_cost: float = 1.0         # planning cost of a cell under full plume fallout
 
     # Fog of War (V4)
     fog_of_war: bool = True          # set FOG_OF_WAR=false to reveal all terrain at start
@@ -82,6 +88,15 @@ class Settings(BaseSettings):
     terrain_fracture_prob_per_tick: float = 0.004  # probability crevasse spreads to adjacent cell each step
     terrain_frost_period_ticks: int = 20         # full day/night cycle length (night = half this)
     terrain_frost_cost_factor: float = 1.4       # movement cost multiplier during night frost
+    terrain_geyser_model: str = "pressure"       # pressure (predictable cycles with forecasts) | random (coin flips)
+    terrain_geyser_pressure_rate: float = 0.05   # mean pressure a dormant vent gains per tick (erupts at 1.0)
+    terrain_geyser_eruption_ticks: int = 6       # ticks a vent erupts before it vents and goes dormant
+    terrain_geyser_forecast_margin: int = 2      # ticks either side of a forecast eruption that planners treat the vent as active
+    terrain_wind_drift_ticks: int = 20           # ticks between wind changes
+    terrain_wind_drift_deg: float = 45.0         # largest change of wind direction per drift
+    terrain_fallout_range: int = 3               # downwind reach of plume fallout, in cells, at full wind speed
+    terrain_fallout_hazard_prob: float = 0.08    # geyser_proximity probability per step under full fallout
+    terrain_fallout_camera_wear: float = 4.0     # extra camera wear per drive step under full fallout (× the normal step wear)
 
     # AEGIS Autonomous Target Selection (V4)
     aegis_max_auto_objectives: int = 10   # cap on self-generated objectives per rover (0 turns AEGIS off)

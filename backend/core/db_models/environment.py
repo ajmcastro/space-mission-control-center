@@ -15,3 +15,4 @@ class EnvironmentRow(Base):
     hazard_zones:   Mapped[list]  = mapped_column(JSON, default=list)
     sim_tick:       Mapped[int]   = mapped_column(Integer, default=0, server_default="0")   # terrain clock
     is_night:       Mapped[bool]  = mapped_column(Boolean, default=False, server_default="0")
+    wind:           Mapped[dict | None] = mapped_column(JSON, nullable=True)   # Wind; null before V7

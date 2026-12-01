@@ -27,6 +27,7 @@ It is designed as an educational and portfolio project exploring how software ar
 - 🧠 **Multi-agent coordination** for distributing mission objectives across multiple rovers, by travel cost or by science return
 - 🌐 Physics-aware **digital twin** simulation
 - 🌋 Dynamic terrain with geysers, ice fractures, frost cycles and fog of war, editable from the map even while rovers drive
+- ⛰️ **Physics-based terrain**: climbing costs more than descending, turns cost battery, geysers erupt on predictable pressure cycles that planners forecast and avoid, and a drifting wind carries plume fallout downwind
 - 🛡️ Autonomous fault detection, protection and recovery, plus a ground-side contact watchdog that notices a silent rover and sends a recovery command
 - 🔭 **AEGIS-style science autonomy** for self-directed target selection
 - 🔀 **Opportunistic science**: rovers detour on their own, within a per-rover deviation budget, to grab a nearby sample or survey a feature, and every deviation is logged and explainable
@@ -100,6 +101,8 @@ Define the survey grid and objectives, auto-generate a balanced objective sequen
 
 Hill-shaded terrain, fog of war, live geyser eruptions, per-rover planned routes and traversed tracks, objectives, samples and an optional science-value heatmap. The map scales to the available width.
 
+Each dormant vent carries a **pressure ring** that fills towards its next eruption, cells under **plume fallout** are dotted, and the stats row shows the **wind** and the **next eruption** among charted vents; hovering a vent gives its pressure and forecast. Planners use the same forecasts: they route around a vent due to erupt as a rover would pass, and steer clear of fallout. See [Digital Twin → Physics-Aware Terrain](docs/digital-twin.md#physics-aware-terrain).
+
 <p align="center">
   <img src="images/03.MissionMap.png" alt="Mission map" width="950">
 </p>
@@ -108,6 +111,11 @@ The **terrain editor** (`⇧T`) paints cells with a brush (terrain types, active
 
 <p align="center">
   <img src="images/39.MissionTerrainEditor.png" alt="Terrain editor with pending changes on the map" width="950">
+</p>
+
+<p align="center">
+  <img src="images/40.MissionTerrainPhysics.png" alt="Vent pressure rings, downwind fallout, wind and the next-eruption forecast on the map" width="470">
+  <img src="images/41.Mission3DWindPlumes.png" alt="Plumes leaning downwind in the 3D view" width="470">
 </p>
 
 The **exploration overlay** (key `E`) shows how far each cell has been characterised: charted only, traversed, sampled, or with a sample analysed onboard. The Map tab reports the mission's **science coverage** beside it: the share of the science value in charted terrain that rovers have reached. The 3D view has the same layer (**Explore**).
@@ -157,7 +165,7 @@ A real-time Three.js / React Three Fiber scene of the operating area:
 
 - **Continuous terrain** — a smoothed heightfield built from the simulation's elevation map, with terrain-specific relief (crevasse trenches, crater bowls with rims, vent mounds, rubble fields) and blended, frost-aware surface materials.
 - **Enceladus sky** — no atmosphere, so the sky stays black with stars; the Sun skims the horizon casting long shadows, and Saturn with its rings hangs low on the horizon. At local night Saturn is near full phase and lights the ice with Saturnshine.
-- **Live geology** — particle plumes over erupting geysers, faint vapour over dormant vents.
+- **Live geology** — particle plumes over erupting geysers that lean and drift with the mission wind, faint vapour over dormant vents; the scene HUD shows the wind.
 - **Fog of war** — drifting cloud banks over uncharted ground that thin out as rovers reveal terrain.
 - **Procedural rovers** — six-wheel rocker-bogie rovers built entirely in code (warm electronics box, radioisotope power source, remote-sensing mast with camera head, high-gain antenna, robotic arm). They are animated from telemetry: they drive and steer between cells, pitch and roll with the terrain, spin their wheels, deploy the arm while sampling, point the high-gain antenna at Saturn while the uplink window is open, and show their state on a mast beacon (with a pulsing ring in safe mode). Wheel ruts are pressed into the frost along each traverse.
 - **Cameras** — Overview, Top-down and Horizon presets (`O`, `T`, `V`), a **chase camera** that follows the selected rover (`C`) and a **mast camera** with a live HUD showing heading, pitch, roll, position, state and battery (`M`).
@@ -288,6 +296,8 @@ Onboard detours taken while the plan ran are listed above the step table and inc
   <img src="images/light/37.MissionExplorationMap.png" alt="Exploration overlay in light theme" width="470">
   <img src="images/light/38.Mission3DExploration.png" alt="3D exploration layer in light theme" width="470">
   <img src="images/light/39.MissionTerrainEditor.png" alt="Terrain editor in light theme" width="470">
+  <img src="images/light/40.MissionTerrainPhysics.png" alt="Terrain physics on the map in light theme" width="470">
+  <img src="images/light/41.Mission3DWindPlumes.png" alt="Wind-blown plumes in light theme" width="470">
 </p>
 
 Every screenshot above also exists in the light theme in [`images/light/`](images/light/).
@@ -406,7 +416,7 @@ The environment models more than a static grid. Mission execution can be affecte
 
 ### A* Mission Planning
 
-The classical planner uses A\* search to generate paths through the environment while taking terrain and movement cost into account.
+The classical planner uses A\* search over (cell, heading) to generate paths through the environment. Each step costs the terrain × a directional slope factor (uphill dearer than downhill) plus a turn cost and any plume fallout, and each vent is priced by whether it is forecast to erupt when the rover arrives. Every plan records the turns, climb, descent, fallout steps and vent crossings it ended up with.
 
 A\* provides a deterministic planning baseline that is useful for:
 
@@ -419,7 +429,7 @@ A\* provides a deterministic planning baseline that is useful for:
 
 ### Reinforcement-Learning Planning
 
-The system also includes a reinforcement-learning-style planner: a greedy policy over a hand-tuned value function (objective attraction against terrain, geyser and slope penalties), structured so a trained policy can replace the value function later.
+The system also includes a reinforcement-learning-style planner: a greedy policy over a hand-tuned value function (objective attraction against the same directional step cost as A\*, hazard and forecast-eruption penalties), structured so a trained policy can replace the value function later.
 
 This provides an alternative to purely deterministic graph search and allows the project to explore how value functions can influence autonomous mission planning.
 
@@ -459,11 +469,12 @@ The simulated environment is designed to evolve during the mission.
 
 It includes concepts such as:
 
-- geyser activity;
+- geyser activity on predictable pressure cycles, with per-vent eruption forecasts;
+- a drifting wind that carries plume fallout downwind;
 - ice fractures;
 - day/night frost cycles;
 - temperature and pressure effects;
-- terrain movement costs;
+- directional slope and turn costs;
 - hazards;
 - science-value information;
 - fog of war.
@@ -939,7 +950,7 @@ space-missions-control-center/
 │   ├── main.py              FastAPI app, lifespan wiring, background listeners
 │   ├── api/deps.py          dependency injection for service singletons
 │   ├── core/
-│   │   ├── models/          Pydantic domain models (mission, rover, plan, sample, hazard, instrument, checkpoint…)
+│   │   ├── models/          Pydantic domain models (mission, rover, plan, sample, hazard, instrument, checkpoint…) and the pure terrain-physics rules (`physics.py`)
 │   │   ├── db_models/       SQLAlchemy rows
 │   │   ├── repositories/    domain ↔ row translation
 │   │   ├── events/          event bus abstraction (in-memory, Redis Streams)

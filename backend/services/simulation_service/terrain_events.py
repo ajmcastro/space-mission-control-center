@@ -1,9 +1,10 @@
-"""Dynamic terrain event engine — geyser cycles, ice fracture, surface frost (V4)."""
+"""Dynamic terrain event engine — geyser cycles, wind, ice fracture, surface frost (V4, V7)."""
 import random
 import structlog
 from dataclasses import dataclass, field
 
 from core.models.environment import Environment, Cell, TerrainType, compute_science_scores
+from core.models import physics
 from core.events import EventType
 from core.config import settings
 
@@ -27,10 +28,16 @@ class TerrainEventEngine:
     Three phenomena are modelled:
 
     Geyser eruption cycles
-        Every `terrain_geyser_cycle_ticks` steps each geyser cell independently
-        rolls against `terrain_geyser_flip_prob`.  A dormant geyser that erupts
-        becomes hazardous again; an erupting geyser that goes dormant becomes a
-        safe, rewarding traversal target.
+        With `TERRAIN_GEYSER_MODEL=pressure` (V7) every vent advances its pressure
+        cycle each tick (`core.models.physics`), so eruptions are predictable and
+        forecast. With `random`, every `terrain_geyser_cycle_ticks` steps each
+        geyser cell independently rolls against `terrain_geyser_flip_prob`.  A
+        dormant geyser that erupts becomes hazardous again; an erupting geyser that
+        goes dormant becomes a safe, rewarding traversal target.
+
+    Wind (V7)
+        Every `terrain_wind_drift_ticks` the mission wind drifts. Plume fallout is
+        recomputed whenever the wind or a vent changes.
 
     Ice fracture propagation
         Each step every CREVASSE cell has a small independent chance
@@ -55,7 +62,12 @@ class TerrainEventEngine:
         changes: list[TerrainChange] = []
 
         changes.extend(self._update_frost(env))
-        changes.extend(self._update_geysers(env))
+        geysers = self._update_geysers(env)
+        changes.extend(geysers)
+        wind = self._update_wind(env)
+        changes.extend(wind)
+        if geysers or wind:
+            physics.compute_fallout(env)
         changes.extend(self._propagate_fractures(env))
 
         if changes:
@@ -102,42 +114,70 @@ class TerrainEventEngine:
         log.info("terrain_frost_cycle", is_night=should_be_night, tick=env.sim_tick)
         return changes
 
-    def _update_geysers(self, env: Environment) -> list[TerrainChange]:
-        """Probabilistically flip each geyser cell on the configured cycle."""
+    def _update_wind(self, env: Environment) -> list[TerrainChange]:
+        period = settings.terrain_wind_drift_ticks
+        if period < 1 or env.sim_tick % period != 0:
+            return []
+        before = env.wind
+        env.wind = physics.drift_wind(before, env.sim_tick)
+        return [TerrainChange(
+            event_type=EventType.WIND_CHANGED,
+            x=-1, y=-1,
+            description=(
+                f"Wind now toward {env.wind.direction_deg:.0f}° at {env.wind.speed:.2f} "
+                f"(was {before.direction_deg:.0f}° at {before.speed:.2f}); plume fallout moved"
+            ),
+            payload={
+                "direction_deg": env.wind.direction_deg, "speed": env.wind.speed,
+                "previous_direction_deg": before.direction_deg, "previous_speed": before.speed,
+                "tick": env.sim_tick,
+            },
+        )]
+
+    def _flips(self, env: Environment) -> list[Cell]:
+        """The vents that change state this tick, already flipped."""
+        vents = [c for row in env.grid.cells for c in row if c.terrain == TerrainType.GEYSER]
+        if physics.pressure_model():
+            return [c for c in vents if physics.advance_vent(c)]
         if env.sim_tick % settings.terrain_geyser_cycle_ticks != 0:
             return []
-
-        changes: list[TerrainChange] = []
-        for row in env.grid.cells:
-            for cell in row:
-                if cell.terrain != TerrainType.GEYSER:
-                    continue
-                if random.random() >= settings.terrain_geyser_flip_prob:
-                    continue
-
+        flipped: list[Cell] = []
+        for cell in vents:
+            if random.random() < settings.terrain_geyser_flip_prob:
                 cell.geyser_active = not cell.geyser_active
-                if cell.geyser_active:
-                    etype = EventType.GEYSER_ERUPTION
-                    description = (
-                        f"Geyser at ({cell.x},{cell.y}) resumed eruption — "
-                        "hazardous, increased movement cost"
-                    )
-                else:
-                    etype = EventType.GEYSER_DORMANCY
-                    description = (
-                        f"Geyser at ({cell.x},{cell.y}) entered dormancy — "
-                        "safe to approach, high science value"
-                    )
+                # Keep the pressure consistent if the model is switched later.
+                cell.geyser_pressure = 1.0 if cell.geyser_active else 0.0
+                flipped.append(cell)
+        return flipped
 
-                changes.append(TerrainChange(
-                    event_type=etype,
-                    x=cell.x, y=cell.y,
-                    description=description,
-                    payload={
-                        "geyser_active": cell.geyser_active,
-                        "tick": env.sim_tick,
-                    },
-                ))
+    def _update_geysers(self, env: Environment) -> list[TerrainChange]:
+        """Advance every vent: its pressure cycle, or a coin flip on the configured cycle."""
+        changes: list[TerrainChange] = []
+        for cell in self._flips(env):
+            if cell.geyser_active:
+                etype = EventType.GEYSER_ERUPTION
+                description = (
+                    f"Geyser at ({cell.x},{cell.y}) resumed eruption — "
+                    "hazardous, increased movement cost"
+                )
+            else:
+                etype = EventType.GEYSER_DORMANCY
+                description = (
+                    f"Geyser at ({cell.x},{cell.y}) entered dormancy — "
+                    "safe to approach, high science value"
+                )
+
+            payload: dict = {"geyser_active": cell.geyser_active, "tick": env.sim_tick}
+            if physics.pressure_model():
+                fc = physics.forecast(cell, env.sim_tick)
+                payload |= {"model": "pressure", "next_change_tick": fc.next_change_tick,
+                            "next_eruption_tick": fc.next_eruption_tick}
+            changes.append(TerrainChange(
+                event_type=etype,
+                x=cell.x, y=cell.y,
+                description=description,
+                payload=payload,
+            ))
 
         if changes:
             # Geyser state changes alter proximity-based science values across the grid.

@@ -110,6 +110,15 @@ class ExplainabilityService:
                     for s in sol_plan["sols"]
                 )
             )
+        physics_summary = plan.metadata.get("physics")
+        if physics_summary:
+            context += (
+                f"\nTerrain physics along the planned route: {physics_summary['turns']} turn(s) "
+                f"(each costs extra battery), {physics_summary['climb']:.2f} elevation climbed and "
+                f"{physics_summary['descent']:.2f} descended (climbing costs more than descending), "
+                f"{physics_summary['fallout_steps']} step(s) under plume fallout, "
+                f"{physics_summary['vent_crossings']} vent crossing(s) timed for forecast dormancy.\n"
+            )
         reroutes = await self._hazard_reroutes(session, plan.mission_id, plan.rover_id)
         avoidance = plan.metadata.get("hazard_avoidance")
         if avoidance and avoidance.get("known_hazard_cells"):
@@ -140,6 +149,7 @@ class ExplainabilityService:
             "hazard_avoidance": avoidance,
             "hazard_reroutes": reroutes,
             "sol_plan": sol_plan,
+            "physics": physics_summary,
             "llm_context": context,
         }
 
@@ -348,6 +358,13 @@ class ExplainabilityService:
             lines.append(f"Active geysers: {len(env.active_geysers)}")
             lines.append(f"Temperature: {env.temperature_k:.0f} K")
             lines.append(f"Night cycle active: {env.is_night}")
+            lines.append(f"Wind: toward {env.wind.direction_deg:.0f}° (0° = +x) at {env.wind.speed:.2f}; "
+                         f"{sum(c.fallout > 0 for row in env.grid.cells for c in row)} cell(s) under plume fallout")
+            for f in env.geyser_forecast:
+                lines.append(
+                    f"  vent ({f.x},{f.y}) {'erupting' if f.active else 'dormant'}, "
+                    f"{'goes dormant' if f.active else 'erupts'} in {f.ticks_until} tick(s)"
+                )
 
         # Step-type breakdown
         from collections import Counter

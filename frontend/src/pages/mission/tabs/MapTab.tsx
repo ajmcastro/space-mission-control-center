@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Moon, Sun, Thermometer, Gauge, Eye, Sparkles, Type, Construction, Eraser, Compass, PencilRuler, TriangleAlert } from 'lucide-react';
+import { Moon, Sun, Thermometer, Gauge, Eye, Sparkles, Type, Construction, Eraser, Compass, PencilRuler, TriangleAlert, ArrowRight, Flame } from 'lucide-react';
 import { TerrainEditor } from '@/components/TerrainEditor';
 import { useEditEnvironment } from '@/hooks/useMissions';
 import { addEdit, mustStayPassable, previewEnvironment, type BrushId } from '@/lib/terrainEdit';
@@ -9,6 +9,7 @@ import { Button, Checkbox, Skeleton, Stat } from '@/components/ui/primitives';
 import type { CellEdit, Environment, ExplorationMap, HazardMap, Rover } from '@/types';
 import { decodeExploration } from '@/theme/terrain';
 import { KPI_HELP } from '@/lib/metrics';
+import { formatEta, nextEruption, windCompass, windStrength } from '@/lib/physics';
 
 interface Props {
   env: Environment | undefined;
@@ -87,6 +88,9 @@ export function MapTab(p: Props) {
   const total = env.grid.width * env.grid.height;
   const hazardCells = p.hazards?.cells.filter(c => c.marks > 0).length ?? 0;
   const marks = p.hazards?.marks.length ?? 0;
+  const wind = env.wind;
+  const upcoming = nextEruption(env);
+  const falloutCells = env.grid.cells.flat().filter(c => c.revealed && c.fallout > 0).length;
 
   return (
     <div style={{ padding: 14, display: 'flex', flexDirection: 'column', gap: 12 }}>
@@ -99,6 +103,25 @@ export function MapTab(p: Props) {
         } />
         <Stat label="Surface temp" value={<span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}><Thermometer size={13} className="muted" />{env.temperature_k.toFixed(0)} K</span>} />
         <Stat label="Pressure" value={<span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}><Gauge size={13} className="muted" />{env.pressure_pa.toExponential(1)} Pa</span>} />
+        {wind && (
+          <Stat label="Wind" tone={falloutCells ? 'info' : undefined} value={
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}
+              title={`Blowing toward ${wind.direction_deg.toFixed(0)}° (0° = east, 90° = down the map) at ${wind.speed.toFixed(2)}; ${falloutCells} charted cell${falloutCells === 1 ? '' : 's'} under plume fallout`}>
+              <ArrowRight size={13} className="muted" style={{ transform: `rotate(${wind.direction_deg}deg)`, transition: 'transform 600ms ease' }} />
+              {windCompass(wind.direction_deg)} · {windStrength(wind.speed)}
+            </span>
+          } />
+        )}
+        {upcoming && (
+          <Stat label="Next eruption" tone={upcoming.ticks_until <= 3 ? 'danger' : 'violet'} value={
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}
+              title={`Vent (${upcoming.x}, ${upcoming.y}) is at ${Math.round(upcoming.pressure * 100)}% pressure; it erupts at tick ${upcoming.next_change_tick} (the terrain clock runs while rovers drive). Planners route around vents due to erupt when a rover would pass.`}>
+              <Flame size={13} className="muted" />({upcoming.x},{upcoming.y}) in {p.driving
+                ? `~${formatEta(upcoming.eta_seconds)}`
+                : `${upcoming.ticks_until} tick${upcoming.ticks_until === 1 ? '' : 's'}`}
+            </span>
+          } />
+        )}
         <Stat label="Charted" value={<span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}><Eye size={13} className="muted" />{Math.round((revealed / total) * 100)}%</span>} />
         <Stat label="Science coverage" tone={p.exploration?.science_coverage_pct != null ? 'violet' : undefined} value={
           <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }} title={KPI_HELP.scienceCoverage}>

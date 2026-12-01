@@ -9,6 +9,7 @@ import structlog
 from core.models.plan import Plan, PlanStep, PlannerType
 from core.models.command import Command, CommandType
 from core.models.environment import Grid, Cell, TerrainType
+from core.models import physics
 from core.config import settings
 from .schemas import PlanRequest
 
@@ -47,8 +48,10 @@ class RLPlanner:
 
         pending = [o for o in sorted(objectives, key=lambda o: o.priority) if not o.completed]
         pos = (request.start_x, request.start_y)
+        prev: tuple[int, int] | None = request.came_from
         visited: set[tuple[int, int]] = {pos}
         steps_taken = 0
+        route: list[tuple[int, int]] = [pos]
 
         log.info(
             "rl_plan_start",
@@ -58,7 +61,7 @@ class RLPlanner:
         )
 
         while pending and steps_taken < self._budget:
-            next_pos = self._greedy_step(pos, pending, grid, visited)
+            next_pos = self._greedy_step(pos, prev, pending, grid, visited, steps_taken + 1)
             if next_pos is None:
                 # Trapped or budget reached — fall back: direct step toward nearest objective.
                 next_pos = self._forced_step(pos, pending, grid)
@@ -66,8 +69,7 @@ class RLPlanner:
                     break
 
             visited.add(next_pos)
-            cell = grid.get_cell(*next_pos)
-            cell_cost = settings.rover_move_cost * (cell.movement_cost if cell else 1.0)
+            cell_cost = settings.rover_move_cost * physics.drive_units(grid, pos, next_pos, prev)
 
             cmd = Command(
                 mission_id=request.mission_id,
@@ -84,7 +86,8 @@ class RLPlanner:
                 rationale=f"RL greedy step → obj {nearest_obj.id[:8] if nearest_obj else '?'}",
             )
             plan.waypoints.append(next_pos)
-            pos = next_pos
+            prev, pos = pos, next_pos
+            route.append(pos)
             steps_taken += 1
 
             # Collect sample and mark objective reached.
@@ -107,6 +110,8 @@ class RLPlanner:
                 visited.discard(pos)
 
         plan.metadata["episode_steps"] = steps_taken
+        if len(route) > 1:
+            plan.metadata["physics"] = physics.route_summary(grid, route, request.came_from)
         plan.estimated_steps = len(plan.steps)
         plan.estimated_duration_seconds = plan.estimated_steps * settings.sim_step_delay_seconds
 
@@ -126,6 +131,9 @@ class RLPlanner:
         pos: tuple[int, int],
         objectives: list,
         grid: Grid,
+        frm: tuple[int, int] | None = None,
+        prev: tuple[int, int] | None = None,
+        ticks_ahead: int | None = None,
     ) -> float:
         cell = grid.get_cell(*pos)
         if cell is None or not cell.passable:
@@ -136,23 +144,27 @@ class RLPlanner:
         dist = self._manhattan(pos, (nearest.target_x, nearest.target_y)) if nearest else 100
         target_reward = self._w_target / (1.0 + dist)
 
-        # Terrain penalty
-        terrain_penalty = self._w_terrain * (cell.movement_cost + grid.hazard_at(*pos))
+        # Terrain penalty: the directional step cost (slope, turn, fallout, vent forecast)
+        # from where the rover stands, plus the shared hazard map.
+        step = physics.planning_cost(grid, frm or pos, pos, prev, ticks_ahead)
+        terrain_penalty = self._w_terrain * (step + grid.hazard_at(*pos))
 
-        # Geyser safety penalty
-        geyser_penalty = self._w_geyser if cell.terrain == TerrainType.GEYSER else 0.0
+        # Geyser safety penalty, for vents forecast to erupt on arrival
+        erupting = cell.terrain == TerrainType.GEYSER and (
+            physics.erupting_near(cell, ticks_ahead) if ticks_ahead is not None else cell.geyser_active
+        )
+        geyser_penalty = self._w_geyser if erupting else 0.0
 
-        # Elevation penalty (high gradient = risky)
-        elevation_penalty = abs(cell.elevation) * 0.5
-
-        return target_reward - terrain_penalty - geyser_penalty - elevation_penalty
+        return target_reward - terrain_penalty - geyser_penalty
 
     def _greedy_step(
         self,
         pos: tuple[int, int],
+        prev: tuple[int, int] | None,
         objectives: list,
         grid: Grid,
         visited: set[tuple[int, int]],
+        ticks_ahead: int | None = None,
     ) -> tuple[int, int] | None:
         neighbors = grid.neighbors(*pos)
         candidates = [
@@ -161,7 +173,7 @@ class RLPlanner:
         ]
         if not candidates:
             return None
-        return max(candidates, key=lambda p: self._value(p, objectives, grid))
+        return max(candidates, key=lambda p: self._value(p, objectives, grid, pos, prev, ticks_ahead))
 
     def _forced_step(
         self,

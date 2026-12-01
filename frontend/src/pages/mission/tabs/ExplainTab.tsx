@@ -1,12 +1,12 @@
 import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import Markdown from 'react-markdown';
-import { Sparkles, Square, RefreshCw, Route, CircleCheck, GitBranch, Construction, Moon } from 'lucide-react';
+import { Sparkles, Square, RefreshCw, Route, CircleCheck, GitBranch, Construction, Moon, Mountain } from 'lucide-react';
 import { useLLMExplain } from '@/hooks/useExplain';
 import { explainApi } from '@/services/api';
 import { Badge, Button, EmptyState, Pagination, Select, Stat } from '@/components/ui/primitives';
 import { humanize } from '@/theme/semantic';
-import type { HazardAvoidance, HazardReroute, OpportunisticDeviation, Plan, Rover, SolPlan } from '@/types';
+import type { HazardAvoidance, HazardReroute, OpportunisticDeviation, Plan, Rover, RoutePhysics, SolPlan } from '@/types';
 
 const PAGE_SIZE = 30;
 
@@ -23,7 +23,7 @@ export function ExplainTab({ rovers, plansByRover, roverId, setRoverId }: {
     queryKey: ['explain-plan', plan?.id],
     queryFn: () => explainApi.plan(plan!.id) as Promise<{
       deviations?: OpportunisticDeviation[]; hazard_avoidance?: HazardAvoidance | null; hazard_reroutes?: HazardReroute[];
-      sol_plan?: SolPlan | null;
+      sol_plan?: SolPlan | null; physics?: RoutePhysics | null;
     }>,
     enabled: !!plan,
     refetchInterval: 5000,
@@ -32,6 +32,7 @@ export function ExplainTab({ rovers, plansByRover, roverId, setRoverId }: {
   const reroutes = explained?.hazard_reroutes ?? [];
   const avoidance = explained?.hazard_avoidance?.known_hazard_cells ? explained.hazard_avoidance : null;
   const solPlan = explained?.sol_plan ?? (plan?.metadata.sol_plan as SolPlan | undefined) ?? null;
+  const physics = explained?.physics ?? (plan?.metadata.physics as RoutePhysics | undefined) ?? null;
   const [typeFilter, setTypeFilter] = useState('all');
   const [page, setPage] = useState(0);
 
@@ -86,6 +87,25 @@ export function ExplainTab({ rovers, plansByRover, roverId, setRoverId }: {
           <Stat label="Onboard detours" value={deviations.length} tone={deviations.length ? 'violet' : undefined} />
           <Stat label="Hazard reroutes" value={reroutes.length} tone={reroutes.length ? 'orange' : undefined} />
         </div>
+        {physics && (
+          <div className="deviations physics-notes">
+            <div className="eyebrow" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+              <Mountain size={12} style={{ color: 'var(--c-info)' }} /> Terrain physics
+              <span className="muted" style={{ textTransform: 'none', letterSpacing: 0, marginLeft: 6 }}>
+                uphill costs more than downhill · each turn costs battery · planners avoid fallout and vents due to erupt
+              </span>
+            </div>
+            <div className="physics-stats">
+              <span title="Changes of heading along the planned route; straighter routes are cheaper"><b className="mono">{physics.turns}</b> turn{physics.turns === 1 ? '' : 's'}</span>
+              <span title="Total elevation gained, step by step"><b className="mono">↑{physics.climb.toFixed(2)}</b> climbed</span>
+              <span title="Total elevation lost, step by step"><b className="mono">↓{physics.descent.toFixed(2)}</b> descended</span>
+              <span title="Steps through plume fallout downwind of an erupting vent" style={physics.fallout_steps ? { color: 'var(--c-info)' } : undefined}>
+                <b className="mono">{physics.fallout_steps}</b> fallout step{physics.fallout_steps === 1 ? '' : 's'}
+              </span>
+              <span title="Vent cells crossed, each timed for a forecast dormant spell"><b className="mono">{physics.vent_crossings}</b> vent crossing{physics.vent_crossings === 1 ? '' : 's'}</span>
+            </div>
+          </div>
+        )}
         {solPlan && (
           <div className="deviations sol-notes">
             <div className="eyebrow" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>

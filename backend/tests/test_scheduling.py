@@ -89,6 +89,7 @@ async def _flat_mission(client: AsyncClient, objectives: list[dict]) -> dict:
         for row in env.grid.cells:
             for c in row:
                 c.terrain, c.elevation, c.has_sample, c.science_value = TerrainType.FLAT, 0.0, False, 0.0
+                c.fallout = 0.0
         await repo.save(session, env)
         await session.commit()
     await client.post(f"/api/v1/missions/{mission['id']}/start")

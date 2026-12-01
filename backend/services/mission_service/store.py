@@ -3,6 +3,7 @@ import math
 from collections.abc import Iterable
 import random
 from core.models.environment import Environment, Grid, Cell, TerrainType, compute_science_scores
+from core.models import physics
 from core.config import settings
 
 # Elevation bias per terrain type — ensures physical consistency.
@@ -101,10 +102,17 @@ def generate_env(
                        revealed=not settings.fog_of_war)
 
     grid = Grid(width=width, height=height, cells=cells)
+    # Vent phases and the wind come from their own seeds, so the terrain itself is the
+    # same as before V7 for a given env_id.
+    if physics.pressure_model():
+        physics.init_vents(grid)
     compute_science_scores(grid)
-    return Environment(
+    env = Environment(
         id=env_id,
         grid=grid,
         active_geysers=geysers,
         hazard_zones=hazards,
+        wind=physics.initial_wind(env_id),
     )
+    physics.compute_fallout(env)
+    return env

@@ -7,6 +7,7 @@ Wear comes from two sources:
 - use: the camera images every drive step (more for a feature survey), the drill
   bores one sample (harder ground wears it faster), the spectrometer runs one
   analysis or survey;
+- terrain: plume fallout (V7) adds camera wear on every drive step through it;
 - anomalies: geyser fallout coats the optics, power spikes stress the electronics,
   and a sensor fault further damages the instrument that raised it.
 
@@ -90,7 +91,10 @@ def instrument_for(command: Command) -> InstrumentKind | None:
 
 def wear_for_command(rover: Rover, command: Command, env: Environment) -> list[StatusChange]:
     if command.type == CommandType.MOVE:
-        return _apply(rover, MOVE_WEAR)
+        # Plume fallout (V7) coats the optics on every drive step through it.
+        cell = env.grid.get_cell(rover.x, rover.y)
+        fallout = cell.fallout if cell else 0.0
+        return _apply(rover, MOVE_WEAR, 1.0 + fallout * settings.terrain_fallout_camera_wear)
     if command.type == CommandType.COLLECT_SAMPLE:
         cell = env.grid.get_cell(rover.x, rover.y)
         factor = DRILL_TERRAIN_FACTOR.get(cell.terrain, 1.0) if cell else 1.0

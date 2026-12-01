@@ -38,30 +38,43 @@ The environment is a grid containing per-cell information such as:
 
 - terrain type;
 - elevation;
-- movement cost;
 - reveal state;
+- vent pressure (geysers) and plume fallout;
 - hazard/science information.
 
-Terrain and elevation are generated procedurally, seeded by the environment id, and movement cost is influenced by terrain and slope. The rover start cell (0, 0) is always flat, and a mission's objective cells are never impassable crevasses (`mission_service/store.py::generate_env`, `keep_passable`); an objective cell that would have been a crevasse is flat ground instead.
+Terrain and elevation are generated procedurally, seeded by the environment id. The rover start cell (0, 0) is always flat, and a mission's objective cells are never impassable crevasses (`mission_service/store.py::generate_env`, `keep_passable`); an objective cell that would have been a crevasse is flat ground instead.
 
-Representative physics tuning:
+The driving rules live in `core/models/physics.py` (pure functions shared by every planner, the battery model and the terrain engine):
+
+- **Directional slope:** a step costs the destination's terrain cost times a slope factor from the elevation *difference* between the two cells. Climbing adds `PHYSICS_UPHILL_COST` per unit of elevation gained; descending removes `PHYSICS_DOWNHILL_RELIEF` per unit lost, never below `PHYSICS_DOWNHILL_FLOOR`. Level ground costs the terrain alone, at any height.
+- **Turns:** a change of heading adds `PHYSICS_TURN_COST` (in flat-cell units) per 90°, a reversal twice that, so A* searches over (cell, heading) and plans prefer straight runs. The executor charges the turn from the rover's previous cell.
+- **Fallout:** planners add `PHYSICS_FALLOUT_COST` × the cell's fallout; the battery does not pay for it, the camera does (see [Instrument Health](#instrument-health)).
 
 ```bash
-PHYSICS_ELEVATION_COST_FACTOR=0.5
+PHYSICS_UPHILL_COST=1.5
+PHYSICS_DOWNHILL_RELIEF=0.5
+PHYSICS_DOWNHILL_FLOOR=0.7
+PHYSICS_TURN_COST=0.25
+PHYSICS_FALLOUT_COST=1.0
+PHYSICS_ELEVATION_COST_FACTOR=0.5   # slope stress on wheel-stuck probability
 PHYSICS_THERMAL_ANOMALY_SCALE=1.0
 ```
 
-Slope stress can affect wheel-stuck probability, while ambient temperature can influence anomaly probabilities.
+Slope stress (|elevation|) still raises wheel-stuck probability, and ambient temperature can influence anomaly probabilities. Each plan records what the physics did to its route in `plan.metadata.physics` (turns, climb, descent, fallout steps, vent crossings), shown in the Explain tab and given to Claude.
+
+<p align="center">
+  <img src="../images/40.MissionTerrainPhysics.png" alt="Map tab with vent pressure rings, downwind fallout, wind and the next-eruption forecast" width="900">
+</p>
 
 ## Battery Model
 
-Movement consumes battery according to base rover movement cost and terrain-related multipliers.
+Movement consumes battery according to the rover's move cost × the directional step cost above (terrain × slope + turn), × `TERRAIN_FROST_COST_FACTOR` on flat and ice cells at night.
 
 Representative configuration:
 
 ```bash
 ROVER_BATTERY_CAPACITY=1000.0
-ROVER_MOVE_COST=10.0       # per cell, multiplied by the cell's movement cost
+ROVER_MOVE_COST=10.0       # per cell, multiplied by the directional step cost
 ROVER_SAMPLE_COST=25.0     # per COLLECT_SAMPLE
 SAMPLE_ANALYSIS_COST=40.0  # per onboard analysis
 ```
@@ -140,14 +153,41 @@ The Map tab's **terrain editor** (`⇧T`) paints cells with a brush: flat, ice, 
 
 ### Geyser cycles
 
-Geysers can transition between active and dormant states.
+Geysers alternate between erupting and dormant. `TERRAIN_GEYSER_MODEL` picks how:
+
+- **`pressure`** (default): every vent builds pressure each tick at its own rate (a fixed spread around `TERRAIN_GEYSER_PRESSURE_RATE`, derived from its position, so vents are out of step), erupts at 1.0, vents for `TERRAIN_GEYSER_ERUPTION_TICKS` and goes dormant at 0. The cycle is deterministic, so each vent's next change is **forecast** (`Environment.geyser_forecast`: next change tick, ticks and seconds until it, the next eruption). Planners price a vent as erupting if a rover would reach it during an eruption or within `TERRAIN_GEYSER_FORECAST_MARGIN` ticks of one (the step count along the route stands in for ticks), and a driving rover only treats an eruption on its route as a block if the vent will still be erupting when it gets there.
+- **`random`**: every `TERRAIN_GEYSER_CYCLE_TICKS` each vent flips with `TERRAIN_GEYSER_FLIP_PROB`, as before V7. No forecasts; every eruption on a route blocks it.
 
 ```bash
-TERRAIN_GEYSER_CYCLE_TICKS=15
-TERRAIN_GEYSER_FLIP_PROB=0.35
+TERRAIN_GEYSER_MODEL=pressure
+TERRAIN_GEYSER_PRESSURE_RATE=0.05
+TERRAIN_GEYSER_ERUPTION_TICKS=6
+TERRAIN_GEYSER_FORECAST_MARGIN=2
+TERRAIN_GEYSER_CYCLE_TICKS=15     # random model
+TERRAIN_GEYSER_FLIP_PROB=0.35     # random model
 ```
 
-Geyser state affects hazards and science value.
+Geyser state affects hazards, fallout and science value. The 2D map draws a pressure ring around each dormant vent that fills towards its next eruption; the hover card and the Map tab's **Next eruption** stat give the forecast. The terrain editor restarts a vent's cycle: an active vent starts at full pressure, a dormant one empty.
+
+### Wind and plume fallout
+
+A mission-wide wind (`Environment.wind`: direction the wind blows toward, 0° = +x, 90° = +y; speed 0–1; stored in the `environments.wind` column) drifts by up to `TERRAIN_WIND_DRIFT_DEG` every `TERRAIN_WIND_DRIFT_TICKS` (a `terrain.wind_changed` event). Each erupting vent drops **fallout** (`Cell.fallout`, 0–1) on the cells downwind of it, up to `TERRAIN_FALLOUT_RANGE` × speed cells away, fading with distance and half as much either side of the plume axis. Fallout is recomputed whenever the wind or a vent changes.
+
+Under fallout a drive step can raise a `geyser_proximity` anomaly (`TERRAIN_FALLOUT_HAZARD_PROB` × fallout) and wears the camera faster (× 1 + `TERRAIN_FALLOUT_CAMERA_WEAR` × fallout); planners steer around it. The 2D map dots fallout cells, the Map tab shows the wind, and in 3D the plumes lean and drift with it.
+
+```bash
+TERRAIN_WIND_DRIFT_TICKS=20
+TERRAIN_WIND_DRIFT_DEG=45
+TERRAIN_FALLOUT_RANGE=3
+TERRAIN_FALLOUT_HAZARD_PROB=0.08
+TERRAIN_FALLOUT_CAMERA_WEAR=4.0
+```
+
+Environments saved before V7 get their seeded wind and vent phases the first time they are read.
+
+<p align="center">
+  <img src="../images/41.Mission3DWindPlumes.png" alt="3D view with plumes leaning downwind and the wind in the scene HUD" width="900">
+</p>
 
 ### Ice fractures
 
@@ -192,7 +232,7 @@ Some probabilities are physics-informed. For example:
 
 - slope/elevation can affect wheel-stuck likelihood;
 - extreme temperature can influence energy anomalies;
-- active geyser proximity can create hazards;
+- active geyser proximity, and plume fallout downwind of an erupting vent, can create hazards;
 - a degraded science instrument can raise a `sensor_fault` when it is used (see below).
 
 Fault recovery is handled separately by the Fault Protection System.
@@ -207,7 +247,7 @@ Wear is in health %, scaled by `INSTRUMENT_WEAR_SCALE`:
 
 | Source | Camera | Drill | Spectrometer |
 |---|---|---|---|
-| Drive step (`MOVE`) | 0.15 | | |
+| Drive step (`MOVE`) | 0.15 × (1 + `TERRAIN_FALLOUT_CAMERA_WEAR` × fallout) | | |
 | Sample bore (`COLLECT_SAMPLE`) | | 4.0 × terrain factor (ice 0.8, flat 1.0, geyser 1.2, crater 1.4, rocky 1.5) | |
 | Feature survey (opportunistic `WAIT`) | 1.0 | | 0.8 |
 | Onboard sample analysis | | | 3.0 |
@@ -267,7 +307,7 @@ The event persistence listener also records important non-command events, each s
 | Telemetry type | Covers |
 |---|---|
 | `anomaly_detected` | Anomalies |
-| `mission_event` | FPS decisions, replans, terrain changes, mission lifecycle, plan execution starts, checkpoints and branches |
+| `mission_event` | FPS decisions, replans, terrain changes (eruptions, dormancy, fractures, frost, `terrain.wind_changed`, edits), mission lifecycle, plan execution starts, checkpoints and branches |
 | `state_change` | Safe-mode entry and exit, ground recoveries (`rover.state_changed`), and contact lost / restored (`rover.contact_lost`, `rover.contact_restored`) |
 | `science_event` | Sample analysis start, results and archiving |
 | `opportunistic_science` | Onboard detours |

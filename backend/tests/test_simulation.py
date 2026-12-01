@@ -152,6 +152,7 @@ async def test_concurrent_rovers_keep_each_others_objectives(monkeypatch):
                 for row in env.grid.cells:
                     for c in row:
                         c.terrain, c.elevation, c.has_sample = TerrainType.FLAT, 0.0, False
+                        c.fallout = 0.0
                 await repo.save(session, env)
                 await session.commit()
             await client.post(f"/api/v1/missions/{m['id']}/start")
@@ -227,6 +228,7 @@ async def test_fps_replan_stays_within_the_rovers_assignment(monkeypatch):
                 for row in env.grid.cells:
                     for c in row:
                         c.terrain, c.elevation, c.has_sample = TerrainType.FLAT, 0.0, False
+                        c.fallout = 0.0
                 await repo.save(session, env)
                 await session.commit()
             await client.post(f"/api/v1/missions/{m['id']}/start")

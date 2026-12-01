@@ -94,9 +94,12 @@ async def delete_mission(
 async def get_mission_environment(
     mission_id: str,
     svc: MissionService = Depends(get_mission_service),
+    sim_svc=Depends(get_simulation_service),
     session: AsyncSession = Depends(get_session),
 ) -> Environment:
-    env = await svc.get_mission_environment(session, mission_id)
+    # While rovers drive, the shared live environment is ahead of the saved copy
+    # (vent pressure advances every tick but is saved only with terrain events).
+    env = sim_svc.live_environment(mission_id) or await svc.get_mission_environment(session, mission_id)
     if not env:
         raise HTTPException(404, "Environment not found")
     return env

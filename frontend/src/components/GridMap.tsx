@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Flame, Moon, Snowflake, Construction } from 'lucide-react';
-import type { Environment, HazardCell, Rover, TerrainType } from '@/types';
-import { GEYSER_DORMANT_COLOR, TERRAIN_COLOR, TERRAIN_DESCRIPTION, TERRAIN_LABEL, hazardOverlayColor, labelOn, scienceOverlayColor, shade, EXPLORATION_LEVELS, explorationColor } from '@/theme/terrain';
+import { Flame, Moon, Snowflake, Construction, Wind as WindIcon, Gauge } from 'lucide-react';
+import type { Environment, GeyserForecast, HazardCell, Rover, TerrainType } from '@/types';
+import { FALLOUT_COLOR, falloutOpacity, ventPressureColor, GEYSER_DORMANT_COLOR, TERRAIN_COLOR, TERRAIN_DESCRIPTION, TERRAIN_LABEL, hazardOverlayColor, labelOn, scienceOverlayColor, shade, EXPLORATION_LEVELS, explorationColor } from '@/theme/terrain';
 import { INSTRUMENT_STATUS_TONE, ROVER_STATE_TONE, batteryTone, humanize, toneVar } from '@/theme/semantic';
 import { useThemeColors } from '@/hooks/useThemeColors';
 import { Badge } from '@/components/ui/primitives';
+import { forecastAt, forecastText } from '@/lib/physics';
 
 export interface MapPath {
   key: string;
@@ -124,6 +125,10 @@ export function GridMap({
           <pattern id="fog-hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
             <line x1="0" y1="0" x2="0" y2="6" style={{ stroke: 'var(--fog-hatch)' }} strokeWidth="2" />
           </pattern>
+          <pattern id="fallout-dots" width="5" height="5" patternUnits="userSpaceOnUse">
+            <circle cx="1.5" cy="1.5" r="0.9" fill={FALLOUT_COLOR} />
+            <circle cx="4" cy="3.8" r="0.6" fill={FALLOUT_COLOR} />
+          </pattern>
           <filter id="rover-glow" x="-50%" y="-50%" width="200%" height="200%">
             <feGaussianBlur stdDeviation="2.2" />
           </filter>
@@ -153,6 +158,9 @@ export function GridMap({
               <g key={`${x},${y}`}>
                 <rect x={px} y={py} width={cell} height={cell} fill={shade(base, cl.elevation ?? 0)} />
                 {frosty && <rect x={px} y={py} width={cell} height={cell} fill="rgba(170,210,255,0.22)" />}
+                {cl.fallout > 0 && (
+                  <rect x={px} y={py} width={cell} height={cell} fill="url(#fallout-dots)" opacity={falloutOpacity(cl.fallout)} />
+                )}
                 {showScienceOverlay && cl.science_value > 0 && (
                   <rect x={px} y={py} width={cell} height={cell} fill={scienceOverlayColor(cl.science_value)} />
                 )}
@@ -165,6 +173,18 @@ export function GridMap({
                     <animate attributeName="stroke-opacity" values="0.8;0" dur="2.2s" repeatCount="indefinite" />
                   </circle>
                 )}
+                {dormant && cl.geyser_pressure != null && cell >= 16 && (() => {
+                  // Pressure gauge: the ring fills as the vent builds towards its next eruption.
+                  const r = cell * 0.34, len = 2 * Math.PI * r;
+                  return (
+                    <g pointerEvents="none">
+                      <circle cx={px + cell / 2} cy={py + cell / 2} r={r} fill="none" stroke="rgba(0,0,0,0.35)" strokeWidth={2.4} />
+                      <circle cx={px + cell / 2} cy={py + cell / 2} r={r} fill="none" stroke={ventPressureColor(cl.geyser_pressure)}
+                        strokeWidth={2} strokeDasharray={`${len * Math.min(1, cl.geyser_pressure)} ${len}`}
+                        transform={`rotate(-90 ${px + cell / 2} ${py + cell / 2})`} strokeLinecap="round" />
+                    </g>
+                  );
+                })()}
                 {cl.has_sample && (
                   <rect x={px + cell / 2 - 2.5} y={py + cell / 2 - 2.5} width={5} height={5} transform={`rotate(45 ${px + cell / 2} ${py + cell / 2})`} fill="#f5b544" stroke="rgba(0,0,0,0.35)" strokeWidth={0.6} />
                 )}
@@ -273,6 +293,8 @@ export function GridMap({
             revealed={hoveredCell.revealed}
             elevation={hoveredCell.elevation ?? 0}
             geyserActive={hoveredCell.geyser_active}
+            forecast={hoveredCell.revealed ? forecastAt(environment, hover.x, hover.y) : undefined}
+            fallout={hoveredCell.fallout ?? 0}
             science={hoveredCell.science_value ?? 0}
             hazard={hazardAt[`${hover.x},${hover.y}`]}
             sample={hoveredCell.has_sample}
@@ -285,13 +307,17 @@ export function GridMap({
         </div>
       )}
 
-      {showLegend && <MapLegend night={environment.is_night} science={showScienceOverlay} hazards={showHazardOverlay && hazards.length > 0} exploration={showExplorationOverlay && !!exploration} />}
+      {showLegend && <MapLegend night={environment.is_night}
+        fallout={grid.cells.some(row => row.some(cl => cl.revealed && cl.fallout > 0))}
+        pressure={(environment.geyser_forecast?.length ?? 0) > 0}
+        science={showScienceOverlay} hazards={showHazardOverlay && hazards.length > 0} exploration={showExplorationOverlay && !!exploration} />}
     </div>
   );
 }
 
 export function CellDetails(p: {
   x: number; y: number; terrain: TerrainType; revealed: boolean; elevation: number; geyserActive: boolean;
+  forecast?: GeyserForecast; fallout?: number;
   science: number; hazard?: HazardCell; sample: boolean; isTarget: boolean; isPath: boolean; night: boolean; rover?: Rover; roverColor?: string;
 }) {
   const tags: ReactNode[] = [];
@@ -346,6 +372,18 @@ export function CellDetails(p: {
               {p.geyserActive ? 'Erupting: hazardous traversal' : 'Dormant: safe, high science value'}
             </div>
           )}
+          {p.forecast && (
+            <div className="mono" style={{ fontSize: 10.5, marginTop: 3, display: 'flex', gap: 5, alignItems: 'center' }}>
+              <Gauge size={11} className="muted" />
+              <span>pressure {Math.round(p.forecast.pressure * 100)}% · {forecastText(p.forecast).toLowerCase()}</span>
+            </div>
+          )}
+          {(p.fallout ?? 0) > 0 && (
+            <div style={{ fontSize: 11, marginTop: 4, color: 'var(--c-info)', display: 'flex', gap: 5, alignItems: 'flex-start' }}>
+              <WindIcon size={12} style={{ flexShrink: 0, marginTop: 1 }} />
+              <span>Plume fallout {Math.round((p.fallout ?? 0) * 100)}%: camera wear and hazard risk ↑, planners avoid it</span>
+            </div>
+          )}
         </>
       )}
       {tags.length > 0 && <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', marginTop: 6 }}>{tags}</div>}
@@ -353,7 +391,9 @@ export function CellDetails(p: {
   );
 }
 
-export function MapLegend({ night, science, hazards, exploration }: { night?: boolean; science?: boolean; hazards?: boolean; exploration?: boolean }) {
+export function MapLegend({ night, fallout, pressure, science, hazards, exploration }: {
+  night?: boolean; fallout?: boolean; pressure?: boolean; science?: boolean; hazards?: boolean; exploration?: boolean;
+}) {
   return (
     <div className="legend" style={{ marginTop: 10 }}>
       {(Object.keys(TERRAIN_COLOR) as TerrainType[]).map(t => (
@@ -364,6 +404,18 @@ export function MapLegend({ night, science, hazards, exploration }: { night?: bo
       <span className="legend-item"><span className="swatch" style={{ border: '1.5px dashed #f5b544', background: 'transparent' }} />Objective</span>
       <span className="legend-item"><span className="swatch" style={{ background: 'repeating-linear-gradient(45deg, var(--fog) 0 3px, color-mix(in srgb, var(--fog) 80%, var(--text)) 3px 5px)' }} />Uncharted</span>
       {night && <span className="legend-item" style={{ color: 'var(--c-info)' }}><Moon size={12} /> Night frost: movement cost ↑</span>}
+      {fallout && (
+        <span className="legend-item">
+          <span className="swatch" style={{ background: `radial-gradient(${FALLOUT_COLOR} 30%, transparent 32%) 0 0 / 4px 4px, ${TERRAIN_COLOR.flat}` }} />
+          Plume fallout (downwind)
+        </span>
+      )}
+      {pressure && (
+        <span className="legend-item">
+          <span className="swatch" style={{ borderRadius: '50%', background: 'transparent', border: `2px solid ${ventPressureColor(0.8)}` }} />
+          Vent pressure (ring fills to eruption)
+        </span>
+      )}
       {science && (
         <span className="legend-item">
           <span className="swatch" style={{ width: 40, background: 'linear-gradient(90deg, rgba(13,148,136,.7), rgba(132,204,22,.7), rgba(245,158,11,.85))' }} />

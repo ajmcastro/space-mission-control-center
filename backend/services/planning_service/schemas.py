@@ -8,6 +8,7 @@ class PlanRequest(BaseModel):
     start_x: int = 0
     start_y: int = 0
     planner: PlannerType = PlannerType.ASTAR
+    came_from: tuple[int, int] | None = None   # the cell the rover arrived from, for the first turn cost
 
 
 class WaypointRequest(BaseModel):

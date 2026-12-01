@@ -12,6 +12,7 @@ above `hazard_reroute_threshold`.
 from dataclasses import dataclass, field
 
 from core.config import settings
+from core.models import physics
 from core.models.command import Command, CommandType
 from core.models.environment import Cell, Environment, TerrainType
 from core.models.mission import Objective
@@ -46,11 +47,10 @@ def _cheb(a: tuple[int, int], b: tuple[int, int]) -> int:
     return max(abs(a[0] - b[0]), abs(a[1] - b[1]))
 
 
-def _move_cost(rover: Rover, env: Environment, cell: Cell) -> float:
-    cost = rover.spec.move_cost_per_cell * cell.movement_cost
-    if env.is_night and cell.terrain in (TerrainType.FLAT, TerrainType.ICE):
-        cost *= settings.terrain_frost_cost_factor
-    return cost
+def _leg_costs(rover: Rover, env: Environment, legs: list[tuple[int, int]]) -> list[float]:
+    """Battery for each detour step from where the rover stands (slope, turns, frost)."""
+    prev = rover.path_history[-1] if rover.path_history else None
+    return physics.path_battery(rover.spec.move_cost_per_cell, env, [(rover.x, rover.y), *legs], prev)
 
 
 def _route_window(pending: list[PlanStep], idx: int) -> list[tuple[int, int]]:
@@ -134,7 +134,7 @@ def find_opportunity(
             if any(env.grid.hazard_at(*p) >= settings.hazard_reroute_threshold for p in legs):
                 continue
             extra = len(legs) - rejoin_i
-            cost = sum(_move_cost(rover, env, env.grid.get_cell(*p)) for p in legs)
+            cost = sum(_leg_costs(rover, env, legs))
             if kind == "sample":
                 cost += rover.spec.sample_cost
             if rover.battery - cost - remaining_cost < reserve:
@@ -164,14 +164,14 @@ def _build_steps(rover: Rover, env: Environment, opp: Opportunity) -> list[PlanS
     mission_id = rover.mission_id or ""
     tag = {"opportunistic": True}
     steps: list[PlanStep] = []
+    costs = iter(_leg_costs(rover, env, [*opp.payload["out"], *opp.payload["back"]]))
 
     def move(p: tuple[int, int], why: str) -> None:
-        cell = env.grid.get_cell(*p)
         steps.append(PlanStep(
             sequence=-1,
             command=Command(mission_id=mission_id, rover_id=rover.id, type=CommandType.MOVE,
                             sequence=-1, target_x=p[0], target_y=p[1], payload=tag),
-            estimated_battery_cost=_move_cost(rover, env, cell) if cell else 0.0,
+            estimated_battery_cost=next(costs, 0.0),
             rationale=f"Opportunistic: {why}",
         ))
 

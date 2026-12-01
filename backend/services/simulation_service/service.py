@@ -15,6 +15,7 @@ from core.repositories import (
     AnomalyRepository, EnvironmentRepository, SampleRepository,
 )
 from core.models.environment import Environment, TerrainType, compute_science_scores
+from core.models import physics
 from .executor import CommandExecutor
 from .fault_protection import FaultProtectionEngine, FPSAction
 from .terrain_events import TerrainChange, TerrainEventEngine
@@ -347,6 +348,11 @@ class SimulationService:
                     cell.geyser_active = e.geyser_active
                 elif not was_geyser:
                     cell.geyser_active = True           # a new vent starts erupting
+                if e.geyser_active is not None or not was_geyser:
+                    # Restart the pressure cycle from the chosen state: a full eruption or empty.
+                    cell.geyser_pressure = 1.0 if cell.geyser_active else 0.0
+            else:
+                cell.geyser_pressure = None
             if cell.terrain == TerrainType.CREVASSE:
                 cell.has_sample = False
             elif e.has_sample is not None:
@@ -361,6 +367,7 @@ class SimulationService:
                          "geyser_active": cell.geyser_active, "blocks": blocks},
             ))
         compute_science_scores(env.grid)
+        physics.compute_fallout(env)
         geysers = [(c.x, c.y) for row in env.grid.cells for c in row if c.terrain == TerrainType.GEYSER and c.geyser_active]
         env.active_geysers, env.hazard_zones = geysers, list(geysers)
 
@@ -534,9 +541,11 @@ class SimulationService:
         env: Environment,
     ) -> list[PlanStep]:
         from services.planning_service.astar import astar
-        path, _ = astar(env.grid, (rover.x, rover.y), (target.x, target.y))
+        came_from = rover.path_history[-1] if rover.path_history else None
+        path, _ = astar(env.grid, (rover.x, rover.y), (target.x, target.y), came_from_cell=came_from)
         if not path:
             return []
+        costs = physics.path_battery(rover.spec.move_cost_per_cell, env, path, came_from)
         steps: list[PlanStep] = []
         for i, (wx, wy) in enumerate(path[1:]):
             cmd = Command(
@@ -547,9 +556,7 @@ class SimulationService:
                 target_x=wx,
                 target_y=wy,
             )
-            cell = env.grid.get_cell(wx, wy)
-            cost = settings.rover_move_cost * (cell.movement_cost if cell else 1.0)
-            steps.append(PlanStep(sequence=i, command=cmd,
+            steps.append(PlanStep(sequence=i, command=cmd, estimated_battery_cost=costs[i],
                                   rationale=f"AEGIS: {target.reason}"))
         target_cell = env.grid.get_cell(target.x, target.y)
         if target_cell and target_cell.has_sample:
@@ -740,6 +747,34 @@ class SimulationService:
         ))
         return steps
 
+    @staticmethod
+    def _blocks_route(change: TerrainChange, ahead: list[PlanStep], env: Environment) -> bool:
+        """Whether a terrain change blocks the rest of the route.
+
+        A fracture or a blocking edit on the route always does. An eruption does too under
+        the random geyser model; under the pressure model only if the vent is still
+        erupting (within the forecast margin) when the rover gets there, since a vent far
+        ahead will usually have gone dormant again by then.
+        """
+        route = [(s.command.target_x, s.command.target_y) for s in ahead if s.command.target_x is not None]
+        here = (change.x, change.y)
+        if here not in route:
+            return False
+        if change.event_type == EventType.ICE_FRACTURE:
+            return True
+        if change.event_type == EventType.TERRAIN_EDITED:
+            return bool(change.payload.get("blocks"))
+        if change.event_type != EventType.GEYSER_ERUPTION:
+            return False
+        cell = env.grid.get_cell(*here)
+        if not physics.pressure_model() or cell is None:
+            return True
+        return physics.erupting_near(cell, route.index(here) + 1)
+
+    def live_environment(self, mission_id: str) -> Environment | None:
+        """The shared environment rovers are driving in, or None when none is running."""
+        return self._envs.get(mission_id)
+
     async def _terrain_step(
         self, session: AsyncSession, env: Environment, mission_id: str, rover_id: str
     ) -> list[TerrainChange]:
@@ -836,6 +871,10 @@ class SimulationService:
             self._executing[plan.rover_id] = plan_id
             try:
                 await self._drive_plan(session, mission_id, plan_id, plan)
+                # The last activity's rover save is only flushed (a sample at an objective
+                # already marked reached triggers no later commit); without this it is
+                # rolled back with the session and the rover stays "sampling".
+                await session.commit()
             finally:
                 self._envs.release(mission_id, plan.rover_id)
                 if self._executing.get(plan.rover_id) == plan_id:
@@ -1064,16 +1103,7 @@ class SimulationService:
                 for change in terrain_changes:
                     # If an ice fracture or geyser eruption blocks the planned path,
                     # synthesise a PATH_BLOCKED anomaly so the FPS can replan.
-                    affected = (change.x, change.y)
-                    path_coords = {
-                        (s.command.target_x, s.command.target_y)
-                        for s in pending[idx:]
-                        if s.command.target_x is not None
-                    }
-                    blocking = change.event_type in (EventType.ICE_FRACTURE, EventType.GEYSER_ERUPTION) or (
-                        change.event_type == EventType.TERRAIN_EDITED and change.payload.get("blocks")
-                    )
-                    if affected in path_coords and blocking:
+                    if self._blocks_route(change, pending[idx:], env):
                         from core.models.anomaly import Anomaly, AnomalyType, AnomalySeverity
                         path_anomaly = Anomaly(
                             type=AnomalyType.PATH_BLOCKED,

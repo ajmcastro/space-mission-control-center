@@ -137,6 +137,7 @@ class TestOpportunisticRun:
                 for c in row:
                     c.terrain, c.elevation, c.revealed, c.has_sample, c.science_value = (
                         TerrainType.FLAT, 0.0, True, False, 0.0)
+                    c.fallout = 0.0
             env.grid.get_cell(4, 2).has_sample = True
             await repo.save(session, env)
             await session.commit()

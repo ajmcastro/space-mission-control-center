@@ -12,7 +12,8 @@ from dataclasses import dataclass
 
 from core.config import settings
 from core.models.command import Command, CommandType
-from core.models.environment import Environment, TerrainType
+from core.models import physics
+from core.models.environment import Environment
 from core.models.mission import Objective
 from core.models.plan import PlanStep
 from core.models.rover import Rover
@@ -63,7 +64,8 @@ def find_reroute(
     if not hot:
         return None
 
-    path, _ = astar(grid, (rover.x, rover.y), end)
+    path, _ = astar(grid, (rover.x, rover.y), end,
+                    came_from_cell=rover.path_history[-1] if rover.path_history else None)
     if not path or len(path) < 2:
         return None
     new_cells = path[1:]
@@ -81,11 +83,9 @@ def find_reroute(
     tag = inherited | {"hazard_reroute": True}
     mission_id = rover.mission_id or ""
     steps: list[PlanStep] = []
-    for x, y in new_cells:
-        cell = grid.get_cell(x, y)
-        cost = rover.spec.move_cost_per_cell * (cell.movement_cost if cell else 1.0)
-        if cell and env.is_night and cell.terrain in (TerrainType.FLAT, TerrainType.ICE):
-            cost *= settings.terrain_frost_cost_factor
+    prev = rover.path_history[-1] if rover.path_history else None
+    costs = physics.path_battery(rover.spec.move_cost_per_cell, env, [(rover.x, rover.y), *new_cells], prev)
+    for (x, y), cost in zip(new_cells, costs):
         steps.append(PlanStep(
             sequence=-1,
             command=Command(mission_id=mission_id, rover_id=rover.id, type=CommandType.MOVE,

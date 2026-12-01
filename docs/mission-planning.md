@@ -17,13 +17,29 @@ The goal is to make different planning strategies observable and comparable insi
 
 Single-rover planners share one contract, `PlannerInterface.plan(request, grid, objectives) -> Plan` (`planning_service/service.py`). `PlanningService.create_plan` picks the planner from `request.planner` (`astar` or `rl`); the multi-agent coordinator sits on top and calls A* per rover. This keeps planner selection separate from mission and simulation logic, so a new planner needs no change to the execution system.
 
-A plan consists of ordered `PlanStep` objects, each with a command (`MOVE` or `COLLECT_SAMPLE` from the planners), an expected battery cost and a rationale. `plan.metadata` carries planner-specific detail: the coordinator and assigned objectives, hazard avoidance and the sol forecast. A manual plan (`POST /planning/manual`) is one `MOVE` per given waypoint, in order.
+A plan consists of ordered `PlanStep` objects, each with a command (`MOVE` or `COLLECT_SAMPLE` from the planners), an expected battery cost and a rationale. `plan.metadata` carries planner-specific detail: the coordinator and assigned objectives, hazard avoidance, the sol forecast and the route physics (`physics`: turns, climb, descent, fallout steps, vent crossings). A manual plan (`POST /planning/manual`) is one `MOVE` per given waypoint, in order.
 
 ## A* Planner
 
 A* provides the deterministic baseline.
 
 It searches the terrain grid while accounting for movement costs rather than treating every cell as equivalent. Environment state therefore affects the selected path.
+
+The search state is (cell, heading), and a step costs `core/models/physics.py::planning_cost`:
+
+```text
+step(from → to) = terrain_cost(to, erupting on arrival?) × slope_factor(elev(to) − elev(from))
+                + turn_cost(previous heading → new heading)
+                + fallout(to) × PHYSICS_FALLOUT_COST
+                + hazard_penalty(to)
+```
+
+- **Slope** is directional: climbing costs `1 + rise × PHYSICS_UPHILL_COST`, descending `1 − drop × PHYSICS_DOWNHILL_RELIEF` (at least `PHYSICS_DOWNHILL_FLOOR`).
+- **Turns** cost `PHYSICS_TURN_COST` per 90° (a reversal twice that), so plans prefer straight runs. A plan's first step counts the turn from the cell the rover arrived from, and each leg carries its heading into the next.
+- **Vents** cost as erupting if the forecast (`TERRAIN_GEYSER_MODEL=pressure`) has them erupting within `TERRAIN_GEYSER_FORECAST_MARGIN` ticks of the step the rover would reach them, and as dormant otherwise; later legs are offset by the steps before them. With `random` geysers the current state is used.
+- The heuristic is Manhattan distance × the cheapest possible step, so it stays admissible with downhill relief.
+
+Battery estimates (`PlanStep.estimated_battery_cost`) use the same rule without fallout or hazards: `ROVER_MOVE_COST × (terrain × slope + turn)`, which is what the executor draws (× frost at night).
 
 Each step's cost also includes the mission's **shared hazard-map** penalty (`grid.hazard_at(x, y)`). That penalty comes from earlier anomalies reported by any rover, and it is planning cost only: battery estimates stay terrain-based. Pass `use_hazards=False` to get the terrain-only route. The A* planner does this for each leg and records the comparison in `plan.metadata["hazard_avoidance"]`, persisted with the plan. The RL value function subtracts the same penalty, and the multi-agent cost matrix includes it. See [Autonomy → Shared Hazard Maps](autonomy.md#shared-hazard-maps).
 
@@ -43,19 +59,19 @@ Conceptually:
 ```text
 V(cell) =
     target attraction
-  - terrain cost
+  - directional step cost
   - geyser penalty
-  - elevation penalty
 ```
 
 The current value function is:
 
 ```text
 V(cell) = (w_target / (1 + dist_to_nearest_obj))
-        - w_terrain × cell.movement_cost
-        - w_geyser  × geyser_penalty
-        - |elevation| × 0.5
+        - w_terrain × (planning_cost(here → cell) + hazard_penalty(cell))
+        - w_geyser  × [cell is a vent forecast to erupt on arrival]
 ```
+
+`planning_cost` is the same directional slope + turn + fallout cost A* uses, so the old `|elevation|` penalty is gone: a level plateau costs no more than the plain.
 
 Weights are configurable:
 

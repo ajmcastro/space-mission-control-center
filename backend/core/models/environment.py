@@ -1,5 +1,5 @@
 from enum import Enum
-from pydantic import BaseModel, Field, PrivateAttr
+from pydantic import BaseModel, Field, PrivateAttr, computed_field
 
 
 class TerrainType(str, Enum):
@@ -36,20 +36,26 @@ class Cell(BaseModel):
     # Science Value Map (V4) — composite score in [0, 10]
     science_value: float = 0.0
 
+    # Pressure-model geysers (V7): charge in [0, 1]. A dormant vent builds it up and
+    # erupts at 1.0; an erupting vent vents it back to 0. None until the vent is first used.
+    geyser_pressure: float | None = None
+
+    # Plume fallout from upwind erupting vents (V7), in [0, 1]; recomputed when the wind
+    # or a vent changes.
+    fallout: float = 0.0
+
     @property
     def passable(self) -> bool:
         return self.terrain != TerrainType.CREVASSE
 
     @property
-    def movement_cost(self) -> float:
+    def terrain_cost(self) -> float:
+        """Cost of entering this cell on level ground. Slope, turns and fallout are added
+        by `core.models.physics`, since they depend on where the rover comes from."""
         # Dormant geysers are safe traversal targets; active ones carry full hazard cost.
         if self.terrain == TerrainType.GEYSER and not self.geyser_active:
-            base = TERRAIN_COST[TerrainType.ICE]   # rewarded for science potential
-        else:
-            base = TERRAIN_COST[self.terrain]
-        # Elevation relief adds up to 50% extra cost at maximum grade (|elev| = 1.0).
-        slope_factor = 1.0 + abs(self.elevation) * 0.5
-        return base * slope_factor
+            return TERRAIN_COST[TerrainType.ICE]
+        return TERRAIN_COST[self.terrain]
 
 
 class Grid(BaseModel):
@@ -112,6 +118,23 @@ class Grid(BaseModel):
         ]
 
 
+class Wind(BaseModel):
+    direction_deg: float = 0.0          # the way the wind blows toward: 0° = +x (east), 90° = +y (south on the map)
+    speed: float = 0.5                  # 0 calm … 1 strongest; scales how far fallout reaches
+    changed_tick: int = 0
+
+
+class GeyserForecast(BaseModel):
+    x: int
+    y: int
+    active: bool
+    pressure: float
+    next_change_tick: int               # tick at which the vent next erupts (dormant) or goes dormant (active)
+    ticks_until: int
+    eta_seconds: float                  # ticks_until × the nominal step duration
+    next_eruption_tick: int             # the next eruption start (the next one after this, while erupting)
+
+
 class Environment(BaseModel):
     id: str
     name: str = "Enceladus Surface Zone Alpha"
@@ -125,6 +148,16 @@ class Environment(BaseModel):
     # Dynamic terrain state (V4)
     sim_tick: int = 0                   # simulation steps elapsed since mission start
     is_night: bool = False              # surface frost active during Enceladus night
+
+    # Wind (V7): carries plume fallout downwind; drifts on the terrain clock.
+    wind: Wind = Field(default_factory=lambda: Wind())
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def geyser_forecast(self) -> list[GeyserForecast]:
+        """When each vent next changes state (pressure model only; empty for random)."""
+        from .physics import forecast_all
+        return forecast_all(self)
 
 
 def compute_science_scores(grid: "Grid") -> None:

@@ -37,13 +37,14 @@ Enceladus Mission Control Center is a full-stack autonomous mission-control simu
 | `Mission` | Top-level mission container: status, objectives, rover list |
 | `Objective` | Typed goal with target coordinates and priority |
 | `Rover` | Digital twin: position, battery, state, path history, autonomy level, deviation budget, detour and hazard-reroute counts, science instruments, resource budget and sol state |
-| `Plan` | Ordered command sequence produced by a planner, with metadata (coordinator, hazard avoidance) |
+| `Plan` | Ordered command sequence produced by a planner, with metadata (coordinator, hazard avoidance, sol forecast, route physics) |
 | `PlanStep` | Command plus battery estimate and rationale |
 | `Command` | Typed action: `MOVE`, `COLLECT_SAMPLE`, `TRANSMIT`, `WAIT`, `CHARGE` or `ABORT` |
 | `TelemetryEvent` | Timestamped rover/mission event |
 | `Anomaly` | Detected failure with type, severity, and recovery information |
-| `Environment` | Grid world with terrain, geysers, temperature and pressure, plus the simulation tick and day/night state |
-| `Grid` / `Cell` | Terrain representation with movement cost, elevation, geyser state, reveal state and science value; the mission's hazard penalties are attached to the grid at planning time |
+| `Environment` | Grid world with terrain, geysers, temperature and pressure, plus the simulation tick, day/night state, wind and (computed) per-vent eruption forecasts |
+| `Grid` / `Cell` | Terrain representation with terrain cost, elevation, geyser state and pressure, plume fallout, reveal state and science value; the mission's hazard penalties are attached to the grid at planning time |
+| `Wind` / `GeyserForecast` | The mission wind (direction it blows toward, speed, tick of the last change) and one vent's forecast (state, pressure, next change and next eruption ticks, seconds until it); driving and vent rules are pure functions in `core/models/physics.py` |
 | `UplinkCommand` | Ground command queued until an uplink window opens, with its estimated delivery time and failed delivery attempts |
 | `Sample` | Registered sample: catalogue code, rover, site, terrain, vent distance, sim tick, lifecycle state, analysis and chain of custody |
 | `SampleAnalysis` | Onboard instrument results (water ice, salinity, silica, organics, phosphate, H₂, pH), significance 0–10 and habitability flags |
@@ -109,7 +110,7 @@ A background event-persistence listener subscribes to telemetry, anomaly, and mi
 
 - anomalies;
 - FPS decisions;
-- terrain changes;
+- terrain changes (eruptions and dormancy, fractures, frost, wind changes);
 - mission lifecycle events;
 - sample analysis and archive events (stored as `science_event` telemetry);
 - opportunistic science detours (stored as `opportunistic_science` telemetry);

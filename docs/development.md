@@ -165,11 +165,16 @@ MAX_ROVERS_PER_MISSION=4
 DEFAULT_GRID_WIDTH=20
 DEFAULT_GRID_HEIGHT=20
 ROVER_BATTERY_CAPACITY=1000.0
-ROVER_MOVE_COST=10.0                   # battery per cell, multiplied by the cell's movement cost
+ROVER_MOVE_COST=10.0                   # battery per cell, multiplied by the directional step cost (terrain × slope + turn)
 ROVER_SAMPLE_COST=25.0                 # battery per COLLECT_SAMPLE
 ROVER_COMM_COST=5.0                    # reserved for TRANSMIT; no command draws it yet
-PHYSICS_ELEVATION_COST_FACTOR=0.5      # slope stress on movement cost and wheel-stuck probability
+PHYSICS_ELEVATION_COST_FACTOR=0.5      # slope stress (|elevation|) on wheel-stuck probability
 PHYSICS_THERMAL_ANOMALY_SCALE=1.0      # energy-spike multiplier below 60 K (probability × 2 × this)
+PHYSICS_UPHILL_COST=1.5                # extra step cost per unit of elevation climbed
+PHYSICS_DOWNHILL_RELIEF=0.5            # step cost reduction per unit of elevation descended
+PHYSICS_DOWNHILL_FLOOR=0.7             # lowest slope factor on a descent
+PHYSICS_TURN_COST=0.25                 # extra cost (flat-cell units) per 90° turn; a reversal costs double
+PHYSICS_FALLOUT_COST=1.0               # planning cost of a cell under full plume fallout
 ```
 
 ### RL planner
@@ -198,8 +203,17 @@ WATCHDOG_TIMEOUT_SECONDS=10            # silence from a rover that should be tra
 ### Dynamic terrain
 
 ```bash
-TERRAIN_GEYSER_CYCLE_TICKS=15
-TERRAIN_GEYSER_FLIP_PROB=0.35
+TERRAIN_GEYSER_MODEL=pressure          # pressure (predictable cycles with forecasts) | random (coin flips)
+TERRAIN_GEYSER_PRESSURE_RATE=0.05      # mean pressure a dormant vent gains per tick (erupts at 1.0)
+TERRAIN_GEYSER_ERUPTION_TICKS=6        # ticks a vent erupts before going dormant
+TERRAIN_GEYSER_FORECAST_MARGIN=2       # ticks either side of a forecast eruption planners treat a vent as active
+TERRAIN_GEYSER_CYCLE_TICKS=15          # random model: ticks between flips
+TERRAIN_GEYSER_FLIP_PROB=0.35          # random model: flip probability per vent per cycle
+TERRAIN_WIND_DRIFT_TICKS=20            # ticks between wind changes
+TERRAIN_WIND_DRIFT_DEG=45              # largest change of wind direction per drift
+TERRAIN_FALLOUT_RANGE=3                # downwind reach of plume fallout (cells) at full wind speed
+TERRAIN_FALLOUT_HAZARD_PROB=0.08       # geyser_proximity chance per step under full fallout
+TERRAIN_FALLOUT_CAMERA_WEAR=4.0        # extra camera wear per drive step under full fallout
 TERRAIN_FRACTURE_PROB_PER_TICK=0.004
 TERRAIN_FROST_PERIOD_TICKS=20
 TERRAIN_FROST_COST_FACTOR=1.4
@@ -476,13 +490,14 @@ The items that were left out of the earlier versions, plus one bug they depend o
   - **Frontend:** an Edit terrain mode on the Map tab: a brush palette (terrain types, sample, geyser toggle), a pending-edit preview, undo, and a two-step apply; palette command and shortcut.
   - **Tests:** validation rules, science recompute, an edit on an active route triggers a replan, API tests.
   - **Delivered as:** `SimulationService.edit_environment` (it owns the live environment) behind `PATCH /api/v1/missions/{id}/environment/cells` in the missions router (`CellEdit`, `EditCellsRequest` of 1–400 edits, `EditCellsResult`). All edits are validated before any is applied (409 with the reason): finished missions are refused; the base site, rover cells (live positions included) and objective cells cannot become crevasses; a crevasse cannot hold a sample; only geysers have an active/dormant state. Edits of one cell merge field by field. A new geyser starts active; a crevasse drops its sample. Science scores and the active-geyser lists are recomputed. While rovers drive, each edit also enters the live terrain-change log as `terrain.edited` with `blocks` set for a new crevasse or active vent, which the plan loop's path-blocked check now treats like a fracture or eruption; one `terrain.edited` event per request is stored as `mission_event` telemetry. Frontend: `lib/terrainEdit.ts` (brushes, merge, preview, the client-side passability check), `components/TerrainEditor.tsx` (brush palette, pending count, undo, discard, two-step apply), GridMap `editedCells` outlines, the Map-tab "Edit terrain" button (disabled for finished missions), `⇧T` and a palette command, `useEditEnvironment`. The preview shows uncharted terrain while editing. Screenshot `39.MissionTerrainEditor.png`; 03, 20, 21 and 37 re-captured for the new toolbar button.
-- [ ] **Stage 7: physics-based terrain**
+- [x] **Stage 7: physics-based terrain**
   - **Slopes:** movement cost and battery use from the elevation difference between cells, so uphill costs more than downhill. This replaces today's `|elevation|` term in A*, RL and the battery model.
   - **Geyser pressure:** each vent builds pressure per tick, erupts above a threshold for a set duration, then vents and goes dormant, so cycles become predictable (`TERRAIN_GEYSER_MODEL=pressure`, with `random` keeping today's coin flips). The next eruption tick is forecast per vent and planners avoid vents due to erupt while a rover passes.
   - **Wind:** a mission wind vector that drifts each sol; plume fallout reaches downwind cells, raising `geyser_proximity` risk and camera wear there; 3D plumes lean with the wind.
   - **Momentum:** a battery cost for changes of direction, so plans prefer straighter routes.
   - **Storage:** new cell fields live in the grid JSON; the wind state needs an `environments` column (Alembic migration).
   - **Tests:** directional cost, the pressure cycle and forecast, downwind fallout, turn cost.
+  - **Delivered as:** pure `core/models/physics.py` shared by every planner, the battery model and the terrain engine: `slope_factor` (`PHYSICS_UPHILL_COST`, `PHYSICS_DOWNHILL_RELIEF`, `PHYSICS_DOWNHILL_FLOOR`), `turn_units` (`PHYSICS_TURN_COST`), `drive_units` / `drive_battery` (terrain × slope + turn, frost at night) and `planning_cost` (plus fallout × `PHYSICS_FALLOUT_COST`, and vents priced by whether they erupt on arrival). `Cell.movement_cost` became `Cell.terrain_cost` (no slope). A* searches over (cell, heading), takes the cell the rover arrived from and how far into the future a leg starts, and keeps an admissible heuristic (Manhattan × the cheapest step); every battery estimate (A*, manual, RL, AEGIS, FPS, opportunistic detours, hazard reroutes, the sol scheduler and the executor) uses the same rule. Geysers: `TERRAIN_GEYSER_MODEL=pressure` (default; per-vent rate and phase seeded from position, `TERRAIN_GEYSER_PRESSURE_RATE`, `TERRAIN_GEYSER_ERUPTION_TICKS`) or `random`; `Cell.geyser_pressure`, computed `Environment.geyser_forecast` (`GeyserForecast`), `TERRAIN_GEYSER_FORECAST_MARGIN`; the plan loop's path-blocked check (`SimulationService._blocks_route`) ignores an eruption the rover will outlive before it arrives. Wind: `Environment.wind` (`Wind`, new `environments.wind` JSON column, Alembic `d1e2f3a4b5c6`), drift every `TERRAIN_WIND_DRIFT_TICKS` by up to `TERRAIN_WIND_DRIFT_DEG` (`terrain.wind_changed`, `mission_event` telemetry), `Cell.fallout` from `compute_fallout` (`TERRAIN_FALLOUT_RANGE` × speed, fading, half either side), fallout `geyser_proximity` anomalies (`TERRAIN_FALLOUT_HAZARD_PROB`) and camera wear (`TERRAIN_FALLOUT_CAMERA_WEAR`). Older environments get their seeded wind and vent phases when first read. `GET /missions/{id}/environment` now serves the shared live environment while rovers drive. Plans record `metadata.physics` (turns, climb, descent, fallout steps, vent crossings), returned by `GET /explain/plan/{id}` and given to Claude with the wind and vent forecasts. Frontend: `lib/physics.ts`, fallout dots and vent pressure rings on the 2D map with forecast and fallout lines in the hover card, Wind and Next eruption stats on the Map tab, plumes that lean and drift with the wind in 3D plus a wind chip in the scene HUD, a Terrain physics row in the Explain tab. Also fixed: a plan loop whose last activity was a sample at an already-reached objective never committed the final rover save, so the rover stayed `sampling` with the old sample count. Screenshots `40.MissionTerrainPhysics.png`, `41.Mission3DWindPlumes.png`; 03, 04, 06–15, 20, 21 and 37–39 re-captured.
 - [ ] **Stage 8: trained RL policy and planner benchmark**
   - **Benchmark:** `make benchmark` (`backend/tools/benchmark.py`) runs A*, the heuristic RL policy and the trained policy on a fixed set of seeded environments and objective sets, without the database, and reports success rate, steps, battery and hazard exposure as a Markdown table.
   - **Training:** `make train-rl` fits a small model with NumPy only (no new ML dependency): per-cell features such as distance to the objective, movement cost, slope, hazard and geyser proximity, trained to imitate A*'s cost-to-go on generated environments. The weights are committed as JSON under `services/planning_service/policies/`.

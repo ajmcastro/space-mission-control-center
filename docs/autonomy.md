@@ -44,7 +44,7 @@ Recovery state is tracked per rover so repeated failures can escalate rather tha
 | `wheel_stuck` | Rocky/crater terrain; probability influenced by elevation/slope stress | Rover becomes `STUCK` | Retry, then reverse, then safe mode. On a steep slope (\|elevation\| ≥ `FPS_STEEP_SLOPE`) the first one reverses at once and replans from the previous cell |
 | `comm_loss` | Probabilistic | Rover becomes `COMM_LOST` | Wait/retry, then safe mode |
 | `energy_spike` | Probabilistic; more likely below 60 K | Battery drain | Continue after drain |
-| `geyser_proximity` | Probabilistic on an active geyser cell | Rover becomes `STUCK` | Replan around the hazard, or safe mode if no route exists |
+| `geyser_proximity` | Probabilistic on an active geyser cell (high severity), or under plume fallout downwind of an erupting vent (medium, `TERRAIN_FALLOUT_HAZARD_PROB` × fallout) | Rover becomes `STUCK` | Replan around the hazard, or safe mode if no route exists |
 | `low_battery` | Battery below `FPS_SAFE_MODE_BATTERY_PCT` (15 %) | Critical alert | Safe mode |
 | `path_blocked` | Terrain event blocks planned path | Route invalidated | Replan or safe mode |
 | `sensor_fault` | A degraded instrument in use (see [Instrument Health](digital-twin.md#instrument-health)) | Instrument wears further; analysis may be provisional | Continue |
@@ -201,7 +201,7 @@ Each mission keeps one **hazard map** shared by its whole fleet, so terrain that
 
 `services/hazard_service/` subscribes to `anomaly.detected` on the anomaly stream. It never receives a direct call from the simulation. Each terrain-caused anomaly becomes a `HazardMark` at the rover's cell, with a penalty set by type and scaled by severity (×0.75 low … ×1.5 critical):
 
-Penalties are in A* cost units: a flat cell costs 1, rocky 2.5 and a crater 3, up to ×1.5 on slopes. A stuck wheel therefore outweighs a short detour over rough ground.
+Penalties are in A* cost units: a flat cell costs 1, rocky 2.5 and a crater 3, times the slope factor of the step (up to about ×2 on a steep climb, down to ×0.7 on a descent). A stuck wheel therefore outweighs a short detour over rough ground.
 
 | Anomaly | Base penalty |
 |---|---|
@@ -253,9 +253,10 @@ Examples:
 
 - geyser activation/dormancy;
 - ice-fracture propagation;
-- night frost increasing movement cost.
+- night frost increasing movement cost;
+- the wind moving plume fallout.
 
-When a terrain change invalidates the current route, the rover can autonomously replan.
+When a terrain change invalidates the current route, the rover can autonomously replan. A fracture, or an edit that adds a crevasse or active vent, on the remaining route always does. With pressure-model geysers an eruption only counts if the vent will still be erupting (within the forecast margin) when the rover reaches it, judged from its position along the route; a vent far ahead has usually gone dormant again by then, and planners already timed the crossing for a dormant spell.
 
 This creates a closed-loop autonomy pattern:
 
