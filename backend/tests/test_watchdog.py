@@ -17,6 +17,9 @@ from services.metrics_service.kpis import Interval, paired_intervals
 @pytest.fixture
 async def client():
     async with app.router.lifespan_context(app):
+        # These tests drive check_once(now=...) themselves; the app's own once-a-second pass
+        # against the real clock would otherwise run between their steps and change state.
+        await app.state.watchdog.stop_polling()
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
             yield ac
 

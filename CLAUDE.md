@@ -141,6 +141,7 @@ make test-verbose   # with full output
 - Terrain is generated from the environment id, so pass a fixed `environment_id` when a test needs particular terrain. Objective cells are never crevasses (`generate_env(keep_passable=…)`), but other fixed cells can be.
 - Database start-up (fresh, behind, unversioned databases) is tested in `tests/test_schema.py` against temporary SQLite files via `init_schema(url)`.
 - Tests run against a throwaway SQLite **file** (`tests/conftest.py`), not `:memory:`; SQLite file databases use `NullPool` (`core/database.py`) because an aiosqlite connection is bound to the event loop that opened it and pytest-asyncio gives each test its own loop.
+- A test that drives a background loop's step by hand (for example `ContactWatchdog.check_once(now=...)`) must stop that loop first, or the real one runs between the test's steps: the watchdog tests call `app.state.watchdog.stop_polling()` in their `client` fixture (bus listeners keep running).
 - Background tasks must shut down cleanly inside the lifespan: cancel **and await** them (see `lifespan` in `main.py` and `SimulationService.shutdown()`), and never let a cancellation interrupt a DB write. A task left pending at loop teardown hangs the whole test run.
 
 ---

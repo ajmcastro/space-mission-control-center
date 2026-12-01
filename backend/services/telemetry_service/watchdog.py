@@ -102,6 +102,14 @@ class ContactWatchdog:
             task.cancel()
         await asyncio.gather(*self._tasks, return_exceptions=True)
 
+    async def stop_polling(self) -> None:
+        """Stop the once-a-second check and keep the bus listeners. Tests that drive
+        `check_once(now=...)` themselves call this so a real-clock pass cannot run between
+        their steps; `shutdown` still cancels and awaits everything."""
+        for task in [t for t in self._tasks if t.get_name() == "watchdog-poll"]:
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+
     async def _listen(self, stream: str) -> None:
         async for event in self._bus.subscribe(stream, group="watchdog", consumer="watchdog"):
             if event.type in _ONBOARD and event.rover_id:
