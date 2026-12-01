@@ -375,8 +375,8 @@ CLAUDE_MODEL=claude-sonnet-4-6   # default
 | Subject | Id | Used by | System prompt |
 |---|---|---|---|
 | `plan` | plan id | **Analyze plan** in the Explain tab | Mission analyst |
-| `mission` | mission id | — | Mission analyst |
-| `anomaly` | anomaly id | — | Mission analyst |
+| `mission` | mission id | **Mission briefing** in the Explain tab | Flight director (objectives, rovers, samples by state, the vents near each remaining objective and where their fallout drifts) |
+| `anomaly` | anomaly id | **Explain** on an anomaly in the Anomalies tab | Fault protection engineer (the rover's telemetry around detection, its state now and its anomaly history) |
 | `samples` | mission id | **Science brief** in the Samples tab | Planetary scientist |
 | `instruments` | rover id | **Maintenance brief** in the Instruments tab | Instrument engineer (the context labels every figure with its unit, lists the rover's pending anomalies and what a recalibration requires) |
 
@@ -454,6 +454,7 @@ Extend those functions to feed Claude more context. The LLM is an explanation la
 - [x] Physics-based terrain — elevation map (multi-octave noise), slope-adjusted movement cost, temperature-aware anomaly probability
 - [x] 3D visualization — React Three Fiber terrain canvas, per-cell meshes with elevation extrusion, location-pin rover markers with bob animation and shadow ring, hover tooltips (lazy-loaded in "3D" tab)
 - [x] Anomalies tab — full anomaly history with sort (newest / oldest / severity) and filter (status / type / severity) controls; sidebar shows only active anomalies newest-first with direct dismiss actions; Anomalies tab button shows live badge count
+- [x] **Claude mission briefing and anomaly explanations in the UI** — the Explain tab's Claude panel switches between **Plan analysis** and **Mission briefing**; each anomaly row has **Explain**, streamed beside the list; `I` and palette commands for both; shared `components/ClaudeBrief.tsx`, and `useLLMExplain().trigger(id)` starts a brief for a subject picked in the same click. Screenshots 07 and 08 re-captured
 
 ### V4 (complete)
 - [x] **Fog of War / terrain discovery** — cells start unknown until a rover enters sensor range (Chebyshev radius, default 2); map fills in progressively in both 2D and 3D views; fogged cells hide terrain type, elevation, and samples; objectives remain visible as uncharted markers; set `FOG_OF_WAR=false` to disable

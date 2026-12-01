@@ -167,7 +167,7 @@ export function InstrumentsTab({ missionId, rovers, roverColors, anomalies }: {
           <span style={{ marginLeft: 'auto' }}>
             {brief.loading
               ? <Button size="sm" tone="warn" icon={Square} onClick={brief.reset}>Stop</Button>
-              : <Button size="sm" variant="primary" icon={brief.text ? RefreshCw : Sparkles} onClick={brief.trigger}>{brief.text ? 'Regenerate' : 'Ask Claude'}</Button>}
+              : <Button size="sm" variant="primary" icon={brief.text ? RefreshCw : Sparkles} onClick={() => brief.trigger()}>{brief.text ? 'Regenerate' : 'Ask Claude'}</Button>}
           </span>
         </div>
         <div style={{ overflow: 'auto', flex: 1, padding: 14, display: 'flex', flexDirection: 'column', gap: 14 }}>

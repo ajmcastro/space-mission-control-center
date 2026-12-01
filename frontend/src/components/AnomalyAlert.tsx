@@ -1,5 +1,5 @@
 import { formatDistanceToNowStrict } from 'date-fns';
-import { ShieldCheck } from 'lucide-react';
+import { ShieldCheck, Sparkles } from 'lucide-react';
 import type { Anomaly, Rover } from '@/types';
 import {
   ANOMALY_ICON, RESOLUTION_LABEL, SEVERITY_TONE, humanize, resolveActionLabel, tone, toneVar,
@@ -14,8 +14,9 @@ interface Props {
   compact?: boolean;
 }
 
-export function AnomalyRow({ a, onResolve, roverName, compact }: {
-  a: Anomaly; onResolve?: (id: string) => void; roverName?: string; compact?: boolean;
+export function AnomalyRow({ a, onResolve, onExplain, selected, roverName, compact }: {
+  a: Anomaly; onResolve?: (id: string) => void; onExplain?: (id: string) => void; selected?: boolean;
+  roverName?: string; compact?: boolean;
 }) {
   const t = SEVERITY_TONE[a.severity] ?? 'neutral';
   const resolved = a.resolution !== 'pending';
@@ -27,7 +28,8 @@ export function AnomalyRow({ a, onResolve, roverName, compact }: {
         ...tone(t),
         display: 'flex', gap: 10, alignItems: 'flex-start',
         borderLeft: `3px solid ${resolved ? 'var(--border-strong)' : toneVar(t)}`,
-        opacity: resolved ? 0.62 : 1,
+        opacity: resolved && !selected ? 0.62 : 1,
+        ...(selected ? { outline: '1px solid var(--accent)', outlineOffset: -1 } : {}),
       }}
     >
       <div style={{
@@ -48,6 +50,12 @@ export function AnomalyRow({ a, onResolve, roverName, compact }: {
           {a.resolved_at && <> · resolved {new Date(a.resolved_at).toLocaleTimeString()}</>}
         </div>
       </div>
+      {onExplain && (
+        <Button size="sm" variant="ghost" icon={Sparkles} onClick={() => onExplain(a.id)} style={{ flexShrink: 0 }}
+          title="Ask Claude what happened and how to recover">
+          Explain
+        </Button>
+      )}
       {!resolved && onResolve && (
         <Button size="sm" onClick={() => onResolve(a.id)} style={{ flexShrink: 0 }}>
           {resolveActionLabel(a.type)}

@@ -215,7 +215,7 @@ export function SamplesTab({ missionId, samples, rovers, roverColors }: {
             <span style={{ marginLeft: 'auto' }}>
               {brief.loading
                 ? <Button size="sm" tone="warn" icon={Square} onClick={brief.reset}>Stop</Button>
-                : <Button size="sm" variant="primary" icon={brief.text ? RefreshCw : Sparkles} onClick={brief.trigger}>{brief.text ? 'Regenerate' : 'Brief me'}</Button>}
+                : <Button size="sm" variant="primary" icon={brief.text ? RefreshCw : Sparkles} onClick={() => brief.trigger()}>{brief.text ? 'Regenerate' : 'Brief me'}</Button>}
             </span>
           )}
         </div>

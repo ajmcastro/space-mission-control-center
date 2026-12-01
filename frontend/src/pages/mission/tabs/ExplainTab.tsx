@@ -1,17 +1,22 @@
 import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { ClaudeMarkdown } from '@/components/ClaudeMarkdown';
-import { Sparkles, Square, RefreshCw, Route, CircleCheck, GitBranch, Construction, Moon, Mountain } from 'lucide-react';
+import { ClaudeBrief } from '@/components/ClaudeBrief';
+import { ClipboardList, Sparkles, Route, GitBranch, Construction, Moon, Mountain } from 'lucide-react';
 import { useLLMExplain } from '@/hooks/useExplain';
+import { useCommandSet } from '@/hooks/useCommandSet';
+import { useHotkeys } from '@/hooks/useHotkeys';
 import { explainApi } from '@/services/api';
-import { Badge, Button, EmptyState, Pagination, Select, Stat } from '@/components/ui/primitives';
+import { Badge, EmptyState, Pagination, Segmented, Select, Stat } from '@/components/ui/primitives';
 import { humanize } from '@/theme/semantic';
 import { plannerLabel } from '@/lib/planner';
 import type { HazardAvoidance, HazardReroute, OpportunisticDeviation, Plan, Rover, RoutePhysics, SolPlan } from '@/types';
 
 const PAGE_SIZE = 30;
 
-export function ExplainTab({ rovers, plansByRover, roverId, setRoverId }: {
+type BriefMode = 'plan' | 'mission';
+
+export function ExplainTab({ missionId, rovers, plansByRover, roverId, setRoverId }: {
+  missionId: string;
   rovers: Rover[];
   plansByRover: Record<string, Plan>;
   roverId: string | null;
@@ -19,7 +24,21 @@ export function ExplainTab({ rovers, plansByRover, roverId, setRoverId }: {
 }) {
   const rover = rovers.find(r => r.id === roverId) ?? rovers[0];
   const plan = rover ? plansByRover[rover.id] ?? null : null;
-  const llm = useLLMExplain('plan', plan?.id ?? null);
+  const planBrief = useLLMExplain('plan', plan?.id ?? null);
+  const missionBrief = useLLMExplain('mission', missionId);
+  const [chosenMode, setMode] = useState<BriefMode>('plan');
+  const mode: BriefMode = plan ? chosenMode : 'mission';
+  const llm = mode === 'plan' ? planBrief : missionBrief;
+  const brief = (m: BriefMode) => {
+    setMode(m);
+    const target = m === 'plan' ? planBrief : missionBrief;
+    if (!target.loading) target.trigger();
+  };
+  useHotkeys({ i: () => { if (!llm.loading) llm.trigger(); } });
+  useCommandSet('explain', [
+    { id: 'explain-plan', group: 'Explain', label: `Plan analysis for ${rover?.name ?? 'the rover'} from Claude`, icon: Sparkles, shortcut: ['I'], disabled: !plan, run: () => brief('plan') },
+    { id: 'explain-mission', group: 'Explain', label: 'Mission briefing from Claude', icon: ClipboardList, run: () => brief('mission') },
+  ]);
   const { data: explained } = useQuery({
     queryKey: ['explain-plan', plan?.id],
     queryFn: () => explainApi.plan(plan!.id) as Promise<{
@@ -65,19 +84,45 @@ export function ExplainTab({ rovers, plansByRover, roverId, setRoverId }: {
     </div>
   );
 
+  const claude = (
+    <ClaudeBrief
+      llm={llm}
+      title="Claude"
+      extra={
+        <Segmented<BriefMode>
+          value={mode}
+          onChange={setMode}
+          options={[
+            ...(plan ? [{ value: 'plan' as const, label: 'Plan analysis', title: `Review ${rover?.name ?? 'the rover'}'s plan` }] : []),
+            { value: 'mission' as const, label: 'Mission briefing', title: 'Where the whole mission stands' },
+          ]}
+        />
+      }
+      action={mode === 'plan' ? 'Analyze plan' : 'Brief me'}
+      emptyTitle={mode === 'plan' ? 'Ask Claude to review this plan' : 'Ask Claude for a mission briefing'}
+      emptyText={mode === 'plan'
+        ? 'Claude reads the full step sequence, objectives, terrain state and any onboard detours, then explains the route, why the rover deviated, its risks and its battery budget.'
+        : 'Claude reads the objectives, every rover\'s state, the anomalies, the sample registry, the hazard map and the vents near the remaining objectives, then says where the mission stands and what ground should do next.'}
+      doneLabel={mode === 'plan' ? 'Analysis complete' : 'Briefing complete'}
+    />
+  );
+
   if (!plan) {
     return (
-      <>
-        {rovers.length > 1 && header}
-        <EmptyState icon={Route} title={`No plan for ${rover?.name ?? 'this rover'} yet`}>
-          Generate a route from the rover card to see each step and why the planner chose it.
-        </EmptyState>
-      </>
+      <div className="explain-layout">
+        <div style={{ display: 'flex', flexDirection: 'column', minHeight: 0, borderRight: '1px solid var(--border)' }}>
+          {rovers.length > 1 && header}
+          <EmptyState icon={Route} title={`No plan for ${rover?.name ?? 'this rover'} yet`}>
+            Generate a route from the rover card to see each step and why the planner chose it.
+          </EmptyState>
+        </div>
+        {claude}
+      </div>
     );
   }
 
   return (
-    <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1.3fr) minmax(320px, 1fr)', minHeight: 0, height: '100%' }}>
+    <div className="explain-layout">
       <div style={{ display: 'flex', flexDirection: 'column', minHeight: 0, borderRight: '1px solid var(--border)' }}>
         {header}
         <div style={{ display: 'flex', gap: 24, padding: '12px 14px', borderBottom: '1px solid var(--border)' }}>
@@ -199,35 +244,7 @@ export function ExplainTab({ rovers, plansByRover, roverId, setRoverId }: {
         <Pagination page={safe} pageCount={pageCount} onChange={setPage} />
       </div>
 
-      <div style={{ display: 'flex', flexDirection: 'column', minHeight: 0 }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '10px 14px', borderBottom: '1px solid var(--border)' }}>
-          <Sparkles size={15} style={{ color: 'var(--accent)' }} />
-          <span style={{ fontWeight: 650 }}>Claude analysis</span>
-          <span style={{ marginLeft: 'auto' }}>
-            {llm.loading
-              ? <Button size="sm" tone="warn" icon={Square} onClick={llm.reset}>Stop</Button>
-              : <Button size="sm" variant="primary" icon={llm.text ? RefreshCw : Sparkles} onClick={llm.trigger}>{llm.text ? 'Regenerate' : 'Analyze plan'}</Button>}
-          </span>
-        </div>
-        <div style={{ padding: 14, overflow: 'auto', flex: 1 }}>
-          {llm.error && <p style={{ color: 'var(--c-danger)', margin: 0, fontSize: 12 }}>{llm.error}</p>}
-          {!llm.text && !llm.loading && !llm.error && (
-            <EmptyState icon={Sparkles} title="Ask Claude to review this plan">
-              Claude reads the full step sequence, objectives, terrain state and any onboard detours, then explains the route, why the rover deviated, its risks and its battery budget.
-            </EmptyState>
-          )}
-          {llm.text && (
-            <div className="prose">
-              <ClaudeMarkdown>{llm.text}</ClaudeMarkdown>
-              {llm.loading
-                ? <span style={{ color: 'var(--accent)' }}>▌</span>
-                : <div className="muted" style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 11, borderTop: '1px solid var(--border)', paddingTop: 8, marginTop: 10 }}>
-                    <CircleCheck size={13} style={{ color: 'var(--c-ok)' }} /> Analysis complete
-                  </div>}
-            </div>
-          )}
-        </div>
-      </div>
+      {claude}
     </div>
   );
 }

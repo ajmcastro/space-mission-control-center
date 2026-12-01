@@ -56,7 +56,7 @@ The interface is designed as an operations console: realistic and data-dense, wi
 - **Global status bar** — live uplink-window countdown, DSN link health, UTC clock and the command palette are always visible.
 - **Mission workspace** — mission header with actions, a full-height tabbed view (Map, 3D, Telemetry, Charts, Timeline, Explain, Anomalies, Samples, Instruments) and a resizable, collapsible side panel with rover cards, active anomalies and objectives. The active tab is part of the URL (`?tab=3d`), so views can be bookmarked and shared.
 - **Command palette (⌘K)** — jump to any mission, switch tabs, deploy rovers, plan or execute routes, toggle the theme.
-- **Keyboard shortcuts** — press `?` for the full list (`1`–`9` switch tabs, `O` / `T` / `V` / `C` / `M` switch 3D cameras, `X` sends a rover to a clicked cell, `B` replays in 3D, `R` / `H` / `Z` / `E` / `F` toggle the 3D routes, heatmap, hazard, exploration and fog layers, `Esc` leaves a rover camera, `J` / `K` / `A` / `I` browse, analyse and brief in the Samples tab, `I` asks for a maintenance brief in the Instruments tab, `S` / `Z` / `E` toggle the science, hazard and exploration overlays on the 2D map, `⇧T` opens the terrain editor, `\` toggles the side panel, `G D` / `G F` / `G P` navigate, `⇧L` toggles the theme, `Space` / `←` `→` / `Home` `End` drive timeline playback).
+- **Keyboard shortcuts** — press `?` for the full list (`1`–`9` switch tabs, `O` / `T` / `V` / `C` / `M` switch 3D cameras, `X` sends a rover to a clicked cell, `B` replays in 3D, `R` / `H` / `Z` / `E` / `F` toggle the 3D routes, heatmap, hazard, exploration and fog layers, `Esc` leaves a rover camera, `J` / `K` / `A` / `I` browse, analyse and brief in the Samples tab, `I` asks Claude for the plan analysis or mission briefing in the Explain tab, an anomaly explanation in the Anomalies tab and a maintenance brief in the Instruments tab, `S` / `Z` / `E` toggle the science, hazard and exploration overlays on the 2D map, `⇧T` opens the terrain editor, `\` toggles the side panel, `G D` / `G F` / `G P` navigate, `⇧L` toggles the theme, `Space` / `←` `→` / `Home` `End` drive timeline playback).
 - **Notifications** — toasts for new anomalies, rovers entering safe mode, opportunistic detours, new hazards and reroutes, instrument status changes, refused activities, completed objectives, mission completion and commands queued behind a closed uplink window.
 
 ### Dashboard
@@ -204,7 +204,7 @@ A real-time Three.js / React Three Fiber scene of the operating area:
 
 ### Anomaly History
 
-Every detected fault with its autonomous or ground resolution, filterable by status, severity, type and rover.
+Every detected fault with its autonomous or ground resolution, filterable by status, severity, type and rover. **Explain** on any anomaly (or `I` for the newest active one) streams Claude's account beside the list: what happened, what fault protection did, the rover's state now and the recovery steps, from the anomaly, the rover's telemetry around it and its anomaly history.
 
 <p align="center">
   <img src="images/07.MissionAnomaliesHistory.png" alt="Mission anomaly history" width="950">
@@ -236,7 +236,7 @@ Per-rover health of the camera, drill and spectrometer: the health %, the recove
 
 ### Plan Explanation and Claude Analysis
 
-The full command sequence with per-step rationale and battery cost, side by side with a streamed Claude analysis of the plan (requires `ANTHROPIC_API_KEY`).
+The full command sequence with per-step rationale and battery cost, side by side with a streamed Claude panel (requires `ANTHROPIC_API_KEY`). Its switch picks **Plan analysis** (the selected rover's route, detours, hazards and sols) or **Mission briefing** (where the whole mission stands: objectives, every rover's readiness, anomalies, samples and the vents near the remaining objectives); `I` starts the selected one.
 
 <p align="center">
   <img src="images/08.MissionExplain.png" alt="Plan explanation and Claude analysis" width="950">
@@ -711,7 +711,7 @@ The system produces structured decision information independently of any LLM.
 When an Anthropic API key is configured, Claude can use that structured context to generate human-readable explanations for:
 
 - mission plans, including the detours, hazard reroutes and sol forecast behind them (**Analyze plan** in the Explain tab);
-- mission outcomes and anomalies (API only);
+- where the whole mission stands (**Mission briefing** in the Explain tab) and what happened in an anomaly and how to recover (**Explain** in the Anomalies tab);
 - the scientific significance of the collected sample set (**Science brief** in the Samples tab);
 - instrument maintenance recommendations for a rover (**Maintenance brief** in the Instruments tab).
 

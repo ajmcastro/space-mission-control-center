@@ -52,6 +52,18 @@ const SHORTCUTS: { group: string; items: { keys: string[]; label: string }[] }[]
     ],
   },
   {
+    group: 'Explain tab',
+    items: [
+      { keys: ['I'], label: 'Ask Claude for the plan analysis or mission briefing (whichever is selected)' },
+    ],
+  },
+  {
+    group: 'Anomalies tab',
+    items: [
+      { keys: ['I'], label: 'Ask Claude to explain the selected anomaly, or the newest active one' },
+    ],
+  },
+  {
     group: 'Samples tab',
     items: [
       { keys: ['J'], label: 'Select next sample' },

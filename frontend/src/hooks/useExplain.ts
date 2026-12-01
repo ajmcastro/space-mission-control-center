@@ -1,4 +1,4 @@
-import { useState, useCallback, useRef } from 'react';
+import { useState, useCallback, useEffect, useRef } from 'react';
 import { explainApi, type ExplainSubject } from '@/services/api';
 
 export function useLLMExplain(
@@ -10,8 +10,10 @@ export function useLLMExplain(
   const [error, setError] = useState<string | null>(null);
   const esRef = useRef<EventSource | null>(null);
 
-  const trigger = useCallback(() => {
-    if (!id) return;
+  // `forId` starts a brief for a subject chosen in the same click, before `id` re-renders.
+  const trigger = useCallback((forId?: string) => {
+    const target = forId ?? id;
+    if (!target) return;
 
     // Close any previous stream.
     if (esRef.current) {
@@ -22,7 +24,7 @@ export function useLLMExplain(
     setError(null);
     setLoading(true);
 
-    const es = explainApi.llmStream(subject, id);
+    const es = explainApi.llmStream(subject, target);
     esRef.current = es;
 
     es.onmessage = (ev) => {
@@ -45,6 +47,8 @@ export function useLLMExplain(
       es.close();
     };
   }, [subject, id]);
+
+  useEffect(() => () => esRef.current?.close(), []);
 
   const reset = useCallback(() => {
     if (esRef.current) esRef.current.close();

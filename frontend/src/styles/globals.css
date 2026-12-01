@@ -958,6 +958,13 @@ h1, h2, h3, h4 { margin: 0; letter-spacing: -0.01em; }
 /* Mission replay & what-if (V5) */
 .timeline-layout { padding: 14px; display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 14px; align-items: start; }
 @media (max-width: 1100px) { .timeline-layout { grid-template-columns: 1fr; } }
+.explain-layout,
+.anomalies-layout { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(320px, 1fr); min-height: 0; height: 100%; }
+.anomalies-layout > :first-child { border-right: 1px solid var(--border); }
+@media (max-width: 1100px) {
+  .explain-layout, .anomalies-layout { grid-template-columns: 1fr; height: auto; }
+  .explain-layout > :first-child, .anomalies-layout > :first-child { border-right: 0; border-bottom: 1px solid var(--border); }
+}
 .checkpoint-track .checkpoint-marker { --rover: var(--c-violet); }
 .checkpoint-card { display: flex; flex-direction: column; gap: 6px; padding: 10px; border-radius: var(--radius-sm); border: 1px solid color-mix(in srgb, var(--c-violet) 35%, var(--border)); background: color-mix(in srgb, var(--c-violet) 6%, transparent); }
 .checkpoint-rover { display: grid; grid-template-columns: minmax(0, 1fr) auto auto auto 36px; gap: 8px; font-size: 11px; align-items: center; }

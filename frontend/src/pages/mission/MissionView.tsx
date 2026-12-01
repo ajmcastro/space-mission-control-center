@@ -291,7 +291,7 @@ function MissionWorkspace({ missionId }: { missionId: string }) {
                 </div>
               )}
               {tab === 'explain' && (
-                <ExplainTab rovers={rovers} plansByRover={plansByRover} roverId={selectedRoverId} setRoverId={setSelectedRoverId} />
+                <ExplainTab missionId={missionId} rovers={rovers} plansByRover={plansByRover} roverId={selectedRoverId} setRoverId={setSelectedRoverId} />
               )}
               {tab === 'samples' && <SamplesTab missionId={missionId} samples={samples} rovers={rovers} roverColors={roverColors} />}
               {tab === 'instruments' && <InstrumentsTab missionId={missionId} rovers={rovers} roverColors={roverColors} anomalies={anomalies} />}
