@@ -24,7 +24,10 @@ from .aegis import select_target, AegisTarget
 from .opportunistic import find_opportunity, Opportunity
 from .hazard_reroute import find_reroute, Reroute
 from .instruments import fault_probability, maintain, recommend, uses_until_degraded
-from .scheduling import MAX_RESTS_PER_ACTIVITY, activity_cost, apply_rest, can_ever_afford, rest_reason
+from .scheduling import (
+    MAX_RESTS_PER_ACTIVITY, activity_cost, apply_rest, can_ever_afford, needs_rest_for, rest_reason,
+    unaffordable_reason,
+)
 from core.models.instrument import InstrumentKind, InstrumentReport
 
 log = structlog.get_logger(__name__)
@@ -79,6 +82,15 @@ class SimulationService:
 
     def release_rover(self, rover_id: str) -> None:
         self._held.discard(rover_id)
+
+    async def rest_before(self, session: AsyncSession, rover: Rover, cost: float) -> bool:
+        """Rest (rest/charge phases, as before plan activities) until `cost` fits above the
+        rover's battery reserve. Returns False if it still does not after the usual cap."""
+        rests = 0
+        while needs_rest_for(rover, cost) and rests < MAX_RESTS_PER_ACTIVITY:
+            await self._rest(session, rover.mission_id or "", rover, "battery reserve")
+            rests += 1
+        return not needs_rest_for(rover, cost)
 
     async def _reveal(
         self,
@@ -243,9 +255,7 @@ class SimulationService:
             return "Rover is busy; recalibration needs it parked"
         if rover.state in (RoverState.SAFE_MODE, RoverState.ERROR, RoverState.COMM_LOST, RoverState.STUCK):
             return f"Rover is {rover.state.value.replace('_', ' ')}; recover it first"
-        if rover.battery < settings.instrument_maintenance_cost:
-            return f"Rover needs {settings.instrument_maintenance_cost:.0f} battery units to recalibrate"
-        return None
+        return unaffordable_reason(rover, settings.instrument_maintenance_cost, "Recalibration")
 
     async def maintain_instrument(
         self, session: AsyncSession, rover_id: str, kind: InstrumentKind
@@ -256,6 +266,17 @@ class SimulationService:
             return {"maintained": False, "instrument": kind.value, "reason": reason}
         rover = await self._rovers.get(session, rover_id)
         assert rover is not None
+        # Like any activity, a recalibration never takes the battery below the reserve:
+        # the parked rover rests first if it has to (held, so no plan starts meanwhile).
+        if needs_rest_for(rover, settings.instrument_maintenance_cost):
+            self.hold_rover(rover_id)
+            try:
+                rested = await self.rest_before(session, rover, settings.instrument_maintenance_cost)
+            finally:
+                self.release_rover(rover_id)
+            if not rested:
+                return {"maintained": False, "instrument": kind.value,
+                        "reason": "Battery still below the reserve after resting"}
         before, after, change = maintain(rover, kind)
         await self._rovers.save(session, rover)
         await session.commit()

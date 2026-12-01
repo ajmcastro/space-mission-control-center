@@ -48,6 +48,19 @@ def can_ever_afford(rover: Rover, cost: float) -> bool:
     return cost <= rover.spec.max_battery - reserve_units(rover)
 
 
+def needs_rest_for(rover: Rover, cost: float) -> bool:
+    """Whether a ground-commanded activity (analysis, recalibration) would take the battery
+    below the reserve; the rover rests first, as it does before plan activities."""
+    return cost > 0 and rover.battery - cost < reserve_units(rover)
+
+
+def unaffordable_reason(rover: Rover, cost: float, activity: str) -> str | None:
+    if can_ever_afford(rover, cost):
+        return None
+    return (f"{activity} costs {cost:.0f} battery units, more than the rover can hold above its "
+            f"{rover.budget.battery_reserve_pct:.0f}% reserve")
+
+
 def apply_rest(rover: Rover) -> float:
     """Close the current sol with a rest/charge phase. Returns the battery gained."""
     before = rover.battery

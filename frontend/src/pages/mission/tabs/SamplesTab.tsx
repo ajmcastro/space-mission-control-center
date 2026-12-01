@@ -10,6 +10,7 @@ import { UplinkEta } from '@/components/UplinkEta';
 import { queuedToastBody } from '@/lib/uplink';
 import { useHotkeys } from '@/hooks/useHotkeys';
 import { useAnalyseSample, useArchiveSample, useSampleSummary } from '@/hooks/useSamples';
+import { neverAffordable, restsFirst } from '@/lib/battery';
 import { toast } from '@/store/uiStore';
 import { useCommandSet } from '@/hooks/useCommandSet';
 import { Badge, Button, Callout, Dot, EmptyState, Input, Meter, Segmented, Select, Stat } from '@/components/ui/primitives';
@@ -75,7 +76,8 @@ export function SamplesTab({ missionId, samples, rovers, roverColors }: {
     const r = rovers.find(x => x.id === s.rover_id);
     if (!r) return 'The rover holding this sample is gone';
     if (['safe_mode', 'error', 'comm_lost', 'stuck'].includes(r.state)) return `${r.name} is ${humanize(r.state).toLowerCase()}`;
-    if (r.battery < cost) return `${r.name} needs ${cost.toFixed(0)} battery`;
+    const never = neverAffordable(r, cost, 'An analysis');
+    if (never) return never;
     return null;
   };
   const awaitingPark = (s: Sample) =>
@@ -83,7 +85,12 @@ export function SamplesTab({ missionId, samples, rovers, roverColors }: {
 
   const runAnalyse = (s: Sample) => analyse.mutate(s.id, {
     onSuccess: r => r.delivered
-      ? toast({ tone: 'violet', icon: Microscope, title: `${s.code} analysis commanded`, body: `Runs once ${s.rover_name} is parked.` })
+      ? toast({
+        tone: 'violet', icon: Microscope, title: `${s.code} analysis commanded`,
+        body: `Runs once ${s.rover_name} is parked`
+          + (rovers.find(x => x.id === s.rover_id) && restsFirst(rovers.find(x => x.id === s.rover_id)!, cost)
+            ? ', after a rest to keep its battery reserve.' : '.'),
+      })
       : toast({ tone: 'warn', icon: SatelliteDish, title: `${s.code} analysis queued`, body: queuedToastBody(r.uplink) }),
     onError: (e: unknown) => toast({ tone: 'danger', icon: TriangleAlert, title: 'Analysis refused', body: (e as { response?: { data?: { detail?: string } } }).response?.data?.detail ?? 'Check the backend connection.' }),
   });

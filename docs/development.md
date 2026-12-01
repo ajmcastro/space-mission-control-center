@@ -409,9 +409,9 @@ For plans, `_build_llm_context()` and `explain_plan()` assemble the user message
 The other subjects send structured JSON. The mission explanation carries:
 - the objectives list, and every rover through the same `rover_summary` as the plan context;
 - anomalies split into pending and resolved;
-- samples by state, and the number of hazard-map cells.
+- samples by state, the number of hazard-map cells, and the environment through the same `environment_summary` as the plan context (vents and forecasts, wind, fallout cells).
 
-The anomaly explanation adds the rover's current state, and notes that readings in the description date from detection. The science brief explains the sample lifecycle (an archived sample is already analysed) and what a null spectrometer health means.
+The anomaly explanation adds the rover's current state and its last ten anomalies, so Claude can see what led up to this one, and notes that readings in the description date from detection. The science brief explains the sample lifecycle (an archived sample is already analysed) and what a null spectrometer health means.
 
 Extend those functions to feed Claude more context. The LLM is an explanation layer only; it never changes operational state.
 

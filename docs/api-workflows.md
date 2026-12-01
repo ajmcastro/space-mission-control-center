@@ -217,7 +217,7 @@ curl -s $BASE/samples/mission/$MISSION_ID/summary | python3 -m json.tool
 SAMPLE_ID=$(curl -s $BASE/samples/mission/$MISSION_ID | python3 -c "import json,sys; print(json.load(sys.stdin)[0]['id'])")
 ```
 
-Command an onboard analysis. It is uplink-gated (`UplinkResult`, kind `analyse_sample`) and validated first (`409` with a reason if the sample is not `collected`, the rover is disabled, or it lacks battery). Results arrive after `SAMPLE_ANALYSIS_SECONDS` once the rover is parked:
+Command an onboard analysis. It is uplink-gated (`UplinkResult`, kind `analyse_sample`) and validated first (`409` with a reason if the sample is not `collected` or the rover is disabled). Results arrive after `SAMPLE_ANALYSIS_SECONDS` once the rover is parked; a rover whose battery would dip below its reserve rests first (a `sol.ended` / `sol.started` pair):
 
 ```bash
 curl -s -X POST $BASE/samples/$SAMPLE_ID/analyse | python3 -m json.tool

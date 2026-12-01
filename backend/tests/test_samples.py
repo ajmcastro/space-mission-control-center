@@ -256,3 +256,42 @@ class TestSignificanceScale:
         full = [a for a in scores if len(a.flags) == 5]
         assert full, "expected some vent-adjacent samples to carry every flag"
         assert all(a.significance >= 7.0 for a in full)
+
+
+class TestAnalysisKeepsTheReserve:
+    """An analysis on a parked rover never takes the battery below its reserve: it rests first."""
+
+    async def _set_battery(self, rover_id: str, units: float) -> None:
+        async with AsyncSessionLocal() as session:
+            repo = RoverRepository()
+            rover = await repo.get(session, rover_id)
+            rover.battery = units
+            await repo.save(session, rover)
+            await session.commit()
+
+    async def test_low_rover_rests_before_analysing(self, client: AsyncClient, monkeypatch):
+        monkeypatch.setattr(settings, "comm_window_duration_seconds", settings.comm_slot_seconds)
+        monkeypatch.setattr(settings, "sample_analysis_seconds", 0.02)
+        monkeypatch.setattr(settings, "sol_rest_seconds", 0.02)
+        mission_id, rover_id, sample_id = await _mission_with_sample(client)
+        await self._set_battery(rover_id, 210.0)      # reserve 200: a 40-unit analysis would breach it
+
+        r = await client.post(f"/api/v1/samples/{sample_id}/analyse")
+        assert r.status_code == 200 and r.json()["delivered"] is True
+        await _wait_for_state(client, sample_id, "analysed")
+        rover = (await client.get(f"/api/v1/simulation/rovers/{rover_id}")).json()
+        reserve = rover["spec"]["max_battery"] * rover["budget"]["battery_reserve_pct"] / 100
+        assert rover["battery"] == pytest.approx(210.0 + settings.sol_recharge - settings.sample_analysis_cost)
+        assert rover["battery"] >= reserve and rover["sol_state"]["rests"] == 1 and rover["sol_state"]["sol"] == 2
+        events = (await client.get(f"/api/v1/telemetry/events/{mission_id}", params={"types": "sol_event"})).json()
+        assert any(e["payload"]["event_type"] == "sol.ended" and e["payload"]["reason"] == "battery reserve" for e in events)
+
+    async def test_rover_with_enough_margin_does_not_rest(self, client: AsyncClient, monkeypatch):
+        monkeypatch.setattr(settings, "comm_window_duration_seconds", settings.comm_slot_seconds)
+        monkeypatch.setattr(settings, "sample_analysis_seconds", 0.02)
+        _, rover_id, sample_id = await _mission_with_sample(client)
+        await self._set_battery(rover_id, 300.0)
+        await client.post(f"/api/v1/samples/{sample_id}/analyse")
+        await _wait_for_state(client, sample_id, "analysed")
+        rover = (await client.get(f"/api/v1/simulation/rovers/{rover_id}")).json()
+        assert rover["battery"] == pytest.approx(300.0 - settings.sample_analysis_cost) and rover["sol_state"]["rests"] == 0

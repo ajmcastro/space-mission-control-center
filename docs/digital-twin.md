@@ -91,7 +91,7 @@ Each rover carries a **resource budget** (`Rover.budget`, persisted as JSON):
 
 It also tracks where it is in its working day (`Rover.sol_state`): the current sol, drive steps taken this sol, rests, deferrals and refusals, and the anomalies counted towards the Fault Protection rate limit (see [Autonomy](autonomy.md#anomaly-behavior)).
 
-Before every activity the plan loop checks the budget (`services/simulation_service/scheduling.py`):
+Before every activity the rover checks the budget (`services/simulation_service/scheduling.py`). That covers plan steps, and also the ground-commanded onboard analyses and recalibrations of a parked rover (`SimulationService.rest_before`):
 
 | Situation | What the rover does |
 |---|---|
@@ -100,7 +100,7 @@ Before every activity the plan loop checks the budget (`services/simulation_serv
 | The sample cache is full | **Refuses** the sample (no amount of rest frees a slot), and carries on with the plan |
 | The activity costs more than the battery can hold above the reserve | **Refuses** it |
 
-So a rover no longer fails mid-drive for lack of battery, and its battery stays above the reserve, short of the critical low-battery safe-mode threshold.
+So a rover no longer fails mid-drive for lack of battery, and its battery stays above the reserve, short of the critical low-battery safe-mode threshold. The one exception is an energy-spike anomaly, which drains 10% of capacity at once after the check. Analyses and recalibrations follow the same rule: before V7 they only checked that the battery covered their cost, so a parked rover could be analysed down to almost nothing without entering safe mode.
 
 While resting, the rover is in the `charging` state. The plan loop publishes these events, all stored as `sol_event` telemetry:
 - `sol.ended`: the sol number, drive steps, the reason for resting and the battery level;
@@ -274,7 +274,7 @@ Crossing into degraded or offline publishes `instrument.status_changed`, stored 
 Ground recalibrates one instrument at a time:
 
 - **Command:** `POST /api/v1/simulation/rovers/{id}/instruments/{kind}/maintain`, which goes through the uplink gate as `instrument_maintenance`. The rover must be parked and not disabled.
-- **Cost:** it draws `INSTRUMENT_MAINTENANCE_COST` battery.
+- **Cost:** it draws `INSTRUMENT_MAINTENANCE_COST` battery; if that would take the battery below the reserve, the rover rests first.
 - **Effect:** it restores `INSTRUMENT_MAINTENANCE_RESTORE` health, but never above the instrument's ceiling. The ceiling then drops by `INSTRUMENT_CEILING_LOSS`, with a floor at the degraded threshold, so instruments age over a mission.
 - **Event:** it publishes `instrument.maintained`.
 

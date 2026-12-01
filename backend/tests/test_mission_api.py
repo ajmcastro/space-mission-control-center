@@ -1073,12 +1073,13 @@ class TestClaudeContext:
         assert system.startswith("Prompt.") and "RTG, not solar panels" in system
         assert "cannot uplink MOVE, CHARGE or WAIT" in system and "y grows to the south" in system
         assert "resolving a low_battery anomaly recharges the rover to full (1000 units)" in system
-        assert "Safe mode is not an anomaly of its own" in system and "An idle or safe-mode rover does not rest" in system
+        assert "Safe mode is not an anomaly of its own" in system and "A rover with nothing to do, or in safe mode, does not rest" in system
         assert "neither changes fallout" in system
         assert "does not drain while the rover is idle" in system and "battery % are unrelated" in system
         assert "Dismissing and resolving an anomaly are the same ground action" in system
         assert "no ground checkpoints" in system and "not a number of detours" in system
         assert "Generating or executing a plan, editing the terrain and clearing the hazard map take effect at once" in system
+        assert "an archived sample has already been analysed" in system and "Energy spikes drain 10% of capacity" in system
         assert "low_battery and comm_loss never do" in system and "it never triggers safe mode" in system
 
     async def test_instrument_brief_context_labels_units_and_lists_anomalies(self, client: AsyncClient):
@@ -1099,7 +1100,7 @@ class TestClaudeContext:
         assert set(data["instrument_health_thresholds_pct"]) == {"degraded_below", "offline_at_or_below"}
         assert data["battery_units"] == 1000.0 and "requires" in data["recalibration"]
         assert "not battery" in data["field_notes"]["health"]
-        assert "one COLLECT_SAMPLE" in data["field_notes"]["use"] and "no reserve applies" in data["recalibration"]["requires"]
+        assert "one COLLECT_SAMPLE" in data["field_notes"]["use"] and "the rover rests first" in data["recalibration"]["requires"]
 
 
 class TestExplainContexts:
@@ -1141,6 +1142,9 @@ class TestExplainContexts:
         assert mission["rovers"][0].startswith("Rover Cx: state idle") and "low_battery (critical)" in mission["rovers"][0]
         assert anomaly["rover_now"].startswith("Rover Cx: state idle, at (0,0), battery 1000/1000")
         assert anomaly["recommended_actions"][0].startswith("Resolve this anomaly: it recharges the rover to full")
+        assert mission["environment"].startswith("Grid: ") and "Wind: blowing toward the" in mission["environment"]
+        history = anomaly["rover_anomaly_history"]
+        assert len(history) == 2 and "energy_spike (low, ignored)" in history[0] and "low_battery (critical, pending)" in history[1]
 
     async def test_samples_context_explains_the_lifecycle(self, client: AsyncClient):
         from core.database import AsyncSessionLocal
@@ -1158,3 +1162,37 @@ class TestExplainContexts:
         assert "An archived sample has already been analysed" in notes["state"]
         assert "null for analyses made before instrument health was tracked" in notes["analysis.spectrometer_health"]
         assert data["samples"][0]["state"] == "collected"
+
+
+class TestRecalibrationKeepsTheReserve:
+    async def test_low_rover_rests_before_recalibrating(self, client: AsyncClient, monkeypatch):
+        from core.config import settings
+        from core.database import AsyncSessionLocal
+        from core.repositories import RoverRepository
+        monkeypatch.setattr(settings, "comm_window_duration_seconds", settings.comm_slot_seconds)
+        monkeypatch.setattr(settings, "sol_rest_seconds", 0.02)
+        m = (await client.post("/api/v1/missions/", json={"name": "Recal reserve", "objectives": []})).json()
+        await client.post(f"/api/v1/missions/{m['id']}/start")
+        rover = (await client.post("/api/v1/simulation/rovers", json={"mission_id": m["id"], "name": "Rc"})).json()
+        async with AsyncSessionLocal() as session:
+            repo = RoverRepository()
+            r = await repo.get(session, rover["id"])
+            r.battery = 210.0                              # reserve 200: a 30-unit recalibration would breach it
+            r.instrument(r.instruments[0].kind).health = 50.0
+            await repo.save(session, r)
+            await session.commit()
+        res = await client.post(f"/api/v1/simulation/rovers/{rover['id']}/instruments/camera/maintain")
+        assert res.status_code == 200 and res.json()["delivered"] is True
+        assert res.json()["result"]["maintained"] is True
+        after = (await client.get(f"/api/v1/simulation/rovers/{rover['id']}")).json()
+        assert after["battery"] == 210.0 + settings.sol_recharge - settings.instrument_maintenance_cost
+        assert after["state"] == "idle" and after["sol_state"]["rests"] == 1
+
+    async def test_cost_above_what_the_reserve_allows_is_refused(self, client: AsyncClient, monkeypatch):
+        from core.config import settings
+        monkeypatch.setattr(settings, "instrument_maintenance_cost", 900.0)   # more than capacity minus the 20% reserve
+        m = (await client.post("/api/v1/missions/", json={"name": "Recal refuse", "objectives": []})).json()
+        await client.post(f"/api/v1/missions/{m['id']}/start")
+        rover = (await client.post("/api/v1/simulation/rovers", json={"mission_id": m["id"], "name": "Rf"})).json()
+        res = await client.post(f"/api/v1/simulation/rovers/{rover['id']}/instruments/camera/maintain")
+        assert res.status_code == 409 and "more than the rover can hold above its 20% reserve" in res.json()["detail"]

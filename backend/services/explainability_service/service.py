@@ -36,8 +36,9 @@ _OPERATIONS_FACTS = (
     "Safe mode is not an anomaly of its own: it ends when ground resolves the anomaly that caused it (see the "
     "safe-mode reason and the rover's pending anomalies). "
     "Plans contain only MOVE and COLLECT_SAMPLE steps; rest/charge phases are not plan steps. The rover inserts them "
-    "itself while executing a plan, before any activity that would exceed its drive steps per sol or take its battery "
-    "below the reserve, so a plan never runs the battery under the reserve. An idle or safe-mode rover does not rest. "
+    "itself before any activity (a plan step, an onboard analysis or a recalibration) that would exceed its drive "
+    "steps per sol or take its battery below the reserve, so activities never run the battery under the reserve. "
+    "A rover with nothing to do, or in safe mode, does not rest. "
     "Battery changes only when the rover acts (driving, sampling, an onboard analysis, a recalibration) or "
     "recharges; it does not drain while the rover is idle, waiting or in safe mode (there are no heater or comms draws). "
     "Instrument health % and battery % are unrelated: the instrument thresholds (degraded, offline) apply to "
@@ -47,7 +48,11 @@ _OPERATIONS_FACTS = (
     "Recommend approving an AEGIS target only if the context lists a pending proposal. "
     "Dismissing and resolving an anomaly are the same ground action with the same effect; the anomaly stays in the "
     "history, marked resolved, and nothing is deleted. "
-    "Sample analysis is onboard only, by the rover's spectrometer; there is no lab. "
+    "Sample analysis is onboard only, by the rover's spectrometer; there is no lab. A sample goes collected -> "
+    "analysing -> analysed -> archived: an archived sample has already been analysed, and only collected samples "
+    "can still be analysed. "
+    "Energy spikes drain 10% of capacity at once, after the rover's budget check, so they can take a rover below "
+    "its reserve. "
     "The autonomy level only decides what a rover does once its plan's objectives run out (supervised: "
     "propose an AEGIS target and wait; semi or fully autonomous: pick one itself); every rover executes its "
     "plan the same way, with no ground checkpoints. "
@@ -118,6 +123,30 @@ def _route_battery(plan, env) -> float | None:
     total = settings.rover_move_cost * (first.terrain_cost if first else 1.0)
     total += sum(physics.path_battery(settings.rover_move_cost, env, route))
     return total
+
+
+def environment_summary(env) -> list[str]:
+    """The terrain state Claude needs: vents and their forecasts, wind as a map direction,
+    and which cells are under plume fallout."""
+    lines = [f"Grid: {env.grid.width}x{env.grid.height}"]
+    vents = [c for row in env.grid.cells for c in row if c.terrain.value == "geyser"]
+    lines.append(f"Geyser vents: {len(vents)} ({sum(c.geyser_active for c in vents)} erupting now)")
+    lines.append(f"Temperature: {env.temperature_k:.0f} K")
+    lines.append(f"Night cycle active: {env.is_night}")
+    fallout = [c for row in env.grid.cells for c in row if c.fallout > 0]
+    lines.append(
+        f"Wind: blowing toward the {physics.compass_toward(env.wind.direction_deg)} of the map, strength "
+        f"{env.wind.speed:.2f} of 1; fallout lands downwind of erupting vents; {len(fallout)} cell(s) under plume fallout"
+    )
+    if fallout:
+        lines.append("  Fallout cells (x,y:density): " + ", ".join(
+            f"({c.x},{c.y}):{c.fallout:.2f}" for c in sorted(fallout, key=lambda c: -c.fallout)[:40]))
+    for f in env.geyser_forecast:
+        lines.append(
+            f"  vent ({f.x},{f.y}) {'erupting' if f.active else 'dormant'}, "
+            f"{'goes dormant' if f.active else 'erupts'} in {f.ticks_until} tick(s)"
+        )
+    return lines
 
 
 def rover_summary(rover, pending_anomalies=()) -> list[str]:
@@ -290,6 +319,7 @@ class ExplainabilityService:
         rovers = await self._rovers.list_for_mission(session, mission_id)
         samples = await self._samples.list_for_mission(session, mission_id)
         marks = await HazardRepository().list_for_mission(session, mission_id)
+        env = await self._environments.get(session, mission.environment_id)
 
         return {
             "mission_id": mission_id,
@@ -322,6 +352,7 @@ class ExplainabilityService:
                 "by_state": self._count_by(samples, "state"),
             },
             "shared_hazard_map_marked_cells": len({(m.x, m.y) for m in marks}),
+            "environment": "\n".join(environment_summary(env)) if env else None,
             "telemetry_events": len(telemetry),
             "rover_count": len(rovers),
             "decision_log": await self._build_decision_log(session, mission_id),
@@ -332,10 +363,9 @@ class ExplainabilityService:
         if a is None:
             return {"error": "Anomaly not found"}
         rover = await self._rovers.get(session, a.rover_id) if a.rover_id else None
-        others = [
-            o for o in await self._anomalies.get_for_mission(session, a.mission_id)
-            if o.rover_id == a.rover_id and o.resolution.value == "pending"
-        ] if rover else []
+        history = [o for o in await self._anomalies.get_for_mission(session, a.mission_id)
+                   if o.rover_id == a.rover_id] if rover else []
+        others = [o for o in history if o.resolution.value == "pending"]
         return {
             "anomaly_id": anomaly_id,
             "type": a.type.value,
@@ -348,6 +378,10 @@ class ExplainabilityService:
             "impact_analysis": self._anomaly_impact(a),
             "recommended_actions": self._anomaly_recommendations(a),
             "rover_now": "\n".join(rover_summary(rover, others)) if rover else None,
+            "rover_anomaly_history": [
+                f"{o.detected_at.isoformat()} {o.type.value} ({o.severity.value}, {o.resolution.value}): {o.description}"
+                for o in history[-10:]
+            ],
         }
 
     async def explain_samples(self, session: AsyncSession, mission_id: str) -> dict:
@@ -429,9 +463,9 @@ class ExplainabilityService:
             "recalibration": {"battery_cost_units": settings.instrument_maintenance_cost,
                               "restores_health_pct": settings.instrument_maintenance_restore,
                               "ceiling_loss_pct": settings.instrument_ceiling_loss,
-                              "requires": f"the rover parked (no plan running), not in safe mode, stuck or comm-lost, "
-                                          f"and at least {settings.instrument_maintenance_cost:.0f} battery units "
-                                          "(no reserve applies); checked again when the uplink delivers it"},
+                              "requires": "the rover parked (no plan running) and not in safe mode, stuck or comm-lost; "
+                                          "if the cost would take the battery below the reserve, the rover rests first; "
+                                          "checked again when the uplink delivers it"},
             "rule_based_recommendations": [r.model_dump() for r in recommend(rover)],
             "recent_sensor_faults": [
                 {"at": a.detected_at.isoformat(), "instrument": a.instrument, "description": a.description}
@@ -531,25 +565,7 @@ class ExplainabilityService:
                     f" priority={o.priority}"
                 )
         if env:
-            lines.append(f"Grid: {env.grid.width}x{env.grid.height}")
-            vents = [c for row in env.grid.cells for c in row if c.terrain.value == "geyser"]
-            lines.append(f"Geyser vents: {len(vents)} ({sum(c.geyser_active for c in vents)} erupting now)")
-            lines.append(f"Temperature: {env.temperature_k:.0f} K")
-            lines.append(f"Night cycle active: {env.is_night}")
-            lines.append(
-                f"Wind: blowing toward the {physics.compass_toward(env.wind.direction_deg)} of the map, strength "
-                f"{env.wind.speed:.2f} of 1; fallout lands downwind of erupting vents; "
-                f"{sum(c.fallout > 0 for row in env.grid.cells for c in row)} cell(s) under plume fallout"
-            )
-            fallout = [c for row in env.grid.cells for c in row if c.fallout > 0]
-            if fallout:
-                lines.append("  Fallout cells (x,y:density): " + ", ".join(
-                    f"({c.x},{c.y}):{c.fallout:.2f}" for c in sorted(fallout, key=lambda c: -c.fallout)[:40]))
-            for f in env.geyser_forecast:
-                lines.append(
-                    f"  vent ({f.x},{f.y}) {'erupting' if f.active else 'dormant'}, "
-                    f"{'goes dormant' if f.active else 'erupts'} in {f.ticks_until} tick(s)"
-                )
+            lines.extend(environment_summary(env))
 
         if hazard_marks:
             by_cell: dict[tuple[int, int], list[str]] = {}

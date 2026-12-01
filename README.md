@@ -600,7 +600,7 @@ Every queued command shows when it will be delivered: a live countdown on the mi
 
 Real missions track every sample from collection through analysis. Each `COLLECT_SAMPLE` command registers a `Sample` (catalogue code `ENC-001`, `ENC-002`, …) with its collection context. Its lifecycle is `collected → analysing → analysed → archived`:
 
-- **Analyse** is a ground command gated by the uplink window. Onboard, it waits until the rover is parked (no plan executing), holds the rover so no new plan starts mid-run, draws `SAMPLE_ANALYSIS_COST` battery and reports after `SAMPLE_ANALYSIS_SECONDS`. One analysis runs per rover at a time.
+- **Analyse** is a ground command gated by the uplink window. Onboard, it waits until the rover is parked (no plan executing), holds the rover so no new plan starts mid-run, rests first if the analysis would take the battery below the reserve, draws `SAMPLE_ANALYSIS_COST` battery and reports after `SAMPLE_ANALYSIS_SECONDS`. One analysis runs per rover at a time.
 - **Results** are deterministic per sample and shaped by vent proximity, following the plume chemistry Cassini measured at Enceladus: ocean-sourced salts, hydrothermal silica, molecular hydrogen, organics and phosphate.
 - **Archive** is a ground-side curation step with an optional note.
 - Every transition is appended to the sample's chain of custody and published on the bus (`sample.analysis_started`, `sample.analysed`, `sample.archived`), so it also appears as a `science_event` in telemetry.
@@ -616,7 +616,7 @@ Each rover carries a camera, a drill and a spectrometer, each with its own healt
 - **Wear:** health drops with use. Drive steps wear the camera, sample bores wear the drill (more on rocky and crater ground), and analyses and feature surveys wear the spectrometer. Anomalies wear instruments too: geyser fallout coats the optics and power spikes stress the electronics.
 - **Degraded** (below `INSTRUMENT_DEGRADED_THRESHOLD`): each use can raise a `sensor_fault` naming the instrument, and analyses become provisional.
 - **Offline** (at or below `INSTRUMENT_CRITICAL_THRESHOLD`): the instrument is not used. A rover with an offline drill cannot sample, and one with an offline spectrometer cannot analyse.
-- **Maintenance:** ground recalibrates an instrument with an uplink-gated command while the rover is parked. It costs battery and restores health up to a ceiling that drops with every recalibration.
+- **Maintenance:** ground recalibrates an instrument with an uplink-gated command while the rover is parked. It costs battery (the rover rests first rather than dip below its reserve) and restores health up to a ceiling that drops with every recalibration.
 - **Advice and telemetry:** recommendations come from rules and from a Claude maintenance brief. Status changes and recalibrations are `instrument_event` telemetry.
 
 See [Digital Twin](docs/digital-twin.md#instrument-health).

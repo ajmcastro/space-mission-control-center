@@ -25,6 +25,7 @@ from core.repositories import AnomalyRepository, RoverRepository, SampleReposito
 from services.simulation_service.instruments import (
     StatusChange, fault_probability, wear_for_analysis, wear_for_anomaly,
 )
+from services.simulation_service.scheduling import needs_rest_for, unaffordable_reason
 from .analysis import analyse
 
 log = structlog.get_logger(__name__)
@@ -37,6 +38,7 @@ class RoverCoordinator(Protocol):
     def is_executing(self, rover_id: str) -> bool: ...
     def hold_rover(self, rover_id: str) -> None: ...
     def release_rover(self, rover_id: str) -> None: ...
+    async def rest_before(self, session: AsyncSession, rover: Rover, cost: float) -> bool: ...
 
 
 class SampleService:
@@ -77,8 +79,8 @@ class SampleService:
             return "The rover holding this sample no longer exists"
         if rover.state in _DISABLED_STATES:
             return f"Rover is {rover.state.value.replace('_', ' ')}; recover it first"
-        if rover.battery < settings.sample_analysis_cost:
-            return f"Rover needs {settings.sample_analysis_cost:.0f} battery units to run the instruments"
+        if reason := unaffordable_reason(rover, settings.sample_analysis_cost, "An analysis"):
+            return reason
         spectrometer = rover.instrument(InstrumentKind.SPECTROMETER)
         if spectrometer.status == InstrumentStatus.OFFLINE:
             return f"Spectrometer is offline ({spectrometer.health:.0f} %); recalibrate it first"
@@ -176,6 +178,7 @@ class SampleService:
 
         self._coordinator.hold_rover(rover_id)
         try:
+            await self._rest_if_needed(rover_id)
             started = await asyncio.shield(self._begin(sample_id))
             if not started:
                 return
@@ -189,16 +192,25 @@ class SampleService:
             self._coordinator.release_rover(rover_id)
             self._analysing_rovers.discard(rover_id)
 
+    async def _rest_if_needed(self, rover_id: str) -> None:
+        """An analysis never takes the battery below the reserve: the parked, held rover
+        rests first, as it does before plan activities. `_begin` re-checks afterwards."""
+        assert self._coordinator is not None
+        async with self._session_factory() as session:
+            rover = await self._rovers.get(session, rover_id)
+            if rover and needs_rest_for(rover, settings.sample_analysis_cost):
+                await self._coordinator.rest_before(session, rover, settings.sample_analysis_cost)
+
     async def _begin(self, sample_id: str) -> bool:
         async with self._session_factory() as session:
             sample = await self._samples.get(session, sample_id)
             rover = await self._rovers.get(session, sample.rover_id) if sample else None
             if not sample or not rover or sample.state != SampleState.COLLECTED:
                 return False
-            if rover.battery < settings.sample_analysis_cost:
+            if needs_rest_for(rover, settings.sample_analysis_cost):
                 sample.custody.append(CustodyEntry(
                     state=SampleState.COLLECTED, actor=rover.name,
-                    note="Analysis aborted onboard: insufficient battery",
+                    note="Analysis aborted onboard: battery still below the reserve after resting",
                 ))
                 await self._samples.save(session, sample)
                 await session.commit()

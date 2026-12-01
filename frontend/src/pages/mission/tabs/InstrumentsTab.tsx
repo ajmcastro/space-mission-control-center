@@ -9,6 +9,7 @@ import { UplinkEta } from '@/components/UplinkEta';
 import { queuedToastBody } from '@/lib/uplink';
 import { useHotkeys } from '@/hooks/useHotkeys';
 import { useInstrumentReport, useMaintainInstrument } from '@/hooks/useInstruments';
+import { neverAffordable } from '@/lib/battery';
 import { toast } from '@/store/uiStore';
 import { useCommandSet } from '@/hooks/useCommandSet';
 import { Badge, Button, Callout, EmptyState, Kbd, Meter, Select, Stat } from '@/components/ui/primitives';
@@ -51,7 +52,8 @@ export function InstrumentsTab({ missionId, rovers, roverColors, anomalies }: {
     if (queued.has(inst.kind)) return 'Already queued for the next uplink window';
     if (DISABLED.has(rover.state)) return `Rover is ${rover.state.replace('_', ' ')}; recover it first`;
     if (BUSY.has(rover.state)) return 'Rover must be parked; wait until it is idle';
-    if (rover.battery < report.maintenance_cost) return `Needs ${report.maintenance_cost} battery units`;
+    const never = neverAffordable(rover, report.maintenance_cost, 'A recalibration');
+    if (never) return never;
     if (inst.health >= inst.ceiling) return 'Already at its recoverable ceiling';
     return null;
   };
