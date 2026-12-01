@@ -5,6 +5,8 @@ import { AnomalyAlert } from '@/components/AnomalyAlert';
 import { Badge, Button, Count, EmptyState, Section, Segmented } from '@/components/ui/primitives';
 import { OBJECTIVE_ICON, humanize } from '@/theme/semantic';
 import type { Anomaly, Mission, Plan, Rover } from '@/types';
+import { useRlPolicies } from '@/hooks/useMissions';
+import { plannerLabel } from '@/lib/planner';
 
 type PlannerChoice = 'astar' | 'rl';
 const EXECUTING = ['moving', 'sampling', 'stuck', 'safe_mode'];
@@ -15,6 +17,8 @@ function PlanControls({ rover, mission, plan, onPlan, onRun, planPending, runPen
   planPending: boolean; runPending: boolean;
 }) {
   const [planner, setPlanner] = useState<PlannerChoice>('astar');
+  const { data: policies } = useRlPolicies();
+  const rlPolicy = policies?.policies.find(p => p.id === policies.default);
   const executing = EXECUTING.includes(rover.state);
   const canPlan = mission.status === 'active' && !executing;
   const canRun = mission.status === 'active' && !!plan && !executing;
@@ -30,7 +34,13 @@ function PlanControls({ rover, mission, plan, onPlan, onRun, planPending, runPen
             disabled={!canPlan || planPending}
             options={[
               { value: 'astar', label: 'A*', title: 'Optimal path search with slope-aware costs' },
-              { value: 'rl', label: 'RL', tone: 'violet', title: 'Learned value-function planner' },
+              {
+                value: 'rl', label: 'RL', tone: 'violet',
+                title: rlPolicy
+                  ? `RL planner, ${rlPolicy.label.toLowerCase()} policy (RL_POLICY): ${rlPolicy.description}`
+                    + (rlPolicy.model ? ` · fitted on ${rlPolicy.model.environments} maps, R² ${rlPolicy.model.fit.r2}` : '')
+                  : 'Greedy value-function planner',
+              },
             ]}
           />
         </span>
@@ -45,7 +55,7 @@ function PlanControls({ rover, mission, plan, onPlan, onRun, planPending, runPen
       </div>
       {plan && (
         <div className="mono muted" style={{ fontSize: 10.5, display: 'flex', gap: 8, alignItems: 'center' }}>
-          <Badge tone={plan.planner === 'rl' ? 'violet' : 'accent'}>{plan.planner}</Badge>
+          <Badge tone={plan.planner === 'rl' ? 'violet' : 'accent'}>{plannerLabel(plan)}</Badge>
           <span><b className="sec">{plan.total_commands}</b> cmds</span>
           <span>battery <b style={{ color: 'var(--c-warn)' }}>{plan.estimated_total_battery.toFixed(1)}</b></span>
         </div>

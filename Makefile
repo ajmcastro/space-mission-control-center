@@ -13,7 +13,8 @@
         docker-up docker-down docker-logs docker-ps docker-rebuild \
         clean clean-backend clean-frontend clean-all \
         env-check openapi-dump \
-        migrate migrate-create migrate-rollback migrate-history
+        migrate migrate-create migrate-rollback migrate-history \
+        benchmark train-rl
 
 # ── Ports ─────────────────────────────────────────────────────────────────────
 BACKEND_PORT  := 8000
@@ -131,6 +132,12 @@ test-astar: ## Run A* pathfinding tests only
 
 test-sim: ## Run simulation + anomaly engine tests
 	cd $(BACKEND) && uv run pytest tests/test_simulation.py -v
+
+benchmark: ## Compare A*, heuristic RL and trained RL on seeded maps (Markdown table)
+	cd $(BACKEND) && uv run python -m tools.benchmark
+
+train-rl: ## Refit the RL value model to A* cost-to-go (NumPy; writes policies/value_v1.json)
+	cd $(BACKEND) && uv run python -m tools.train_rl
 
 test-watch: ## Re-run tests on file change (requires pytest-watch)
 	cd $(BACKEND) && uv run ptw -- -v

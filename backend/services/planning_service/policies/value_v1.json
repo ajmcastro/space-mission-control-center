@@ -1,0 +1,50 @@
+{
+  "name": "value_v1",
+  "features": [
+    "distance",
+    "corridor_cost",
+    "corridor_blocked",
+    "blocked_neighbours",
+    "climb",
+    "terrain"
+  ],
+  "weights": [
+    0.62036,
+    6.963269,
+    0.16167,
+    0.115623,
+    0.704014,
+    -0.149563
+  ],
+  "bias": 16.820503,
+  "mean": [
+    13.273458,
+    19.76188,
+    0.247239,
+    0.276833,
+    0.178917,
+    1.488583
+  ],
+  "std": [
+    6.683014,
+    10.043666,
+    0.283758,
+    0.495173,
+    0.25663,
+    0.658419
+  ],
+  "meta": {
+    "name": "value_v1",
+    "target": "A* cost-to-go (planning cost, no turns)",
+    "environments": 40,
+    "seed": 0,
+    "fit": {
+      "samples": 24000,
+      "mae": 1.2018,
+      "r2": 0.962
+    },
+    "l2": 1.0,
+    "goals_per_env": 4,
+    "cells_per_goal": 150
+  }
+}

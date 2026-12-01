@@ -998,3 +998,29 @@ class TestPlanLoopFinalState:
         final = (await client.get(f"/api/v1/simulation/rovers/{rover['id']}")).json()
         assert final["state"] == "idle" and final["samples_collected"] == 1
         assert (await client.get(f"/api/v1/missions/{mid}")).json()["status"] == "active"
+
+
+class TestRlPolicyApi:
+    """Trained RL policy (V7 stage 8): GET /planning/policies and per-request rl_policy."""
+
+    async def test_policies_endpoint_lists_both_and_the_default(self, client: AsyncClient):
+        from core.config import settings
+        body = (await client.get("/api/v1/planning/policies")).json()
+        assert body["default"] == settings.rl_policy
+        trained = next(p for p in body["policies"] if p["id"] == "trained")
+        assert [p["id"] for p in body["policies"]] == ["heuristic", "trained"]
+        assert trained["model"]["name"] == "value_v1" and trained["model"]["fit"]["r2"] > 0.9
+
+    async def test_auto_plan_with_each_policy(self, client: AsyncClient):
+        m = await TestEnvironmentEditing._flat_mission(
+            client, [{"type": "reach_waypoint", "target_x": 6, "target_y": 4, "priority": 1}], name="RL policies")
+        rover = (await client.post("/api/v1/simulation/rovers", json={"mission_id": m["id"], "name": "Q"})).json()
+        for policy in ("heuristic", "trained"):
+            r = await client.post("/api/v1/planning/auto", json={
+                "mission_id": m["id"], "rover_id": rover["id"], "planner": "rl", "rl_policy": policy})
+            assert r.status_code == 201, r.text
+            plan = r.json()
+            assert plan["metadata"]["policy_kind"] == policy and plan["waypoints"][-1] == [6, 4]
+        bad = await client.post("/api/v1/planning/auto", json={
+            "mission_id": m["id"], "rover_id": rover["id"], "planner": "rl", "rl_policy": "random"})
+        assert bad.status_code == 422

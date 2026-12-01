@@ -3,8 +3,7 @@ import type {
   HazardMap, InstrumentKind, InstrumentReport, MissionMetrics, FleetOverview, ContactStatus, ExplorationMap, CellEdit, EditCellsResult,
   CheckpointSummary, BranchRequest, BranchResult, BranchInfo, CompareResult,
   Mission, Rover, Environment, Plan, Anomaly, TelemetryEvent,
-  AutonomyLevel, AegisProposal, CommStatus, UplinkCommand, UplinkResult, Sample, SampleSummary,
-} from '@/types';
+  AutonomyLevel, AegisProposal, CommStatus, UplinkCommand, UplinkResult, Sample, SampleSummary, RlPolicies, RlPolicyId } from '@/types';
 
 const http = axios.create({
   baseURL: '/api/v1',
@@ -47,7 +46,7 @@ export const missionsApi = {
 // ─── Planning ────────────────────────────────────────────────────────────────
 
 export const planningApi = {
-  autoPlan: (payload: { mission_id: string; rover_id: string; start_x?: number; start_y?: number; planner?: string }) =>
+  autoPlan: (payload: { mission_id: string; rover_id: string; start_x?: number; start_y?: number; planner?: string; rl_policy?: RlPolicyId }) =>
     http.post<Plan>('/planning/auto', payload).then(r => r.data),
   manualPlan: (payload: { mission_id: string; rover_id: string; waypoints: [number, number][] }) =>
     http.post<Plan>('/planning/manual', payload).then(r => r.data),
@@ -58,6 +57,7 @@ export const planningApi = {
     http.get<Plan>(`/planning/mission/${missionId}`).then(r => r.data),
   listMissionPlans: (missionId: string) =>
     http.get<Plan[]>(`/planning/mission/${missionId}/all`).then(r => r.data),
+  policies: () => http.get<RlPolicies>('/planning/policies').then(r => r.data),
 };
 
 // ─── Simulation ──────────────────────────────────────────────────────────────

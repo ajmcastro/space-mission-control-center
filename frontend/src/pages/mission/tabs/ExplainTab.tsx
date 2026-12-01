@@ -6,6 +6,7 @@ import { useLLMExplain } from '@/hooks/useExplain';
 import { explainApi } from '@/services/api';
 import { Badge, Button, EmptyState, Pagination, Select, Stat } from '@/components/ui/primitives';
 import { humanize } from '@/theme/semantic';
+import { plannerLabel } from '@/lib/planner';
 import type { HazardAvoidance, HazardReroute, OpportunisticDeviation, Plan, Rover, RoutePhysics, SolPlan } from '@/types';
 
 const PAGE_SIZE = 30;
@@ -80,7 +81,7 @@ export function ExplainTab({ rovers, plansByRover, roverId, setRoverId }: {
       <div style={{ display: 'flex', flexDirection: 'column', minHeight: 0, borderRight: '1px solid var(--border)' }}>
         {header}
         <div style={{ display: 'flex', gap: 24, padding: '12px 14px', borderBottom: '1px solid var(--border)' }}>
-          <Stat label="Planner" value={<Badge tone={plan.planner === 'rl' ? 'violet' : 'accent'}>{plan.planner}</Badge>} />
+          <Stat label="Planner" value={<Badge tone={plan.planner === 'rl' ? 'violet' : 'accent'}>{plannerLabel(plan)}</Badge>} />
           <Stat label="Commands" value={plan.total_commands} />
           <Stat label="Est. battery" value={plan.estimated_total_battery.toFixed(1)} tone="warn" />
           <Stat label="Waypoints" value={plan.waypoints.length} />

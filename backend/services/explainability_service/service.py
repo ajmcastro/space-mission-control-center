@@ -340,7 +340,10 @@ class ExplainabilityService:
     def _build_llm_context(self, plan, mission, env) -> str:
         lines = [
             f"Mission: {mission.name if mission else 'unknown'}",
-            f"Planner: {plan.planner.value}",
+            f"Planner: {plan.planner.value}" + (
+                f" ({plan.metadata['policy_kind']} policy {plan.metadata.get('policy')})"
+                if plan.metadata.get("policy_kind") else ""
+            ),
             f"Total commands: {plan.total_commands}",
             f"Estimated battery: {plan.estimated_total_battery:.1f} units",
         ]

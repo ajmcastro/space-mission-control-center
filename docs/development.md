@@ -60,10 +60,12 @@ Swagger:  http://localhost:8000/docs
 | `make restart` | `stop`, then `dev` |
 | `make test` | Run all backend tests |
 | `make test-verbose` | Run all tests with full output |
-| `make test-unit` | Unit tests (A\*, simulation, AEGIS, comm windows, samples, opportunistic science, hazard maps, instrument health, operations metrics and exploration, scheduling, fleet view, replay, contact watchdog) |
+| `make test-unit` | Unit tests (A\*, simulation, AEGIS, comm windows, samples, opportunistic science, hazard maps, instrument health, operations metrics and exploration, scheduling, fleet view, replay, contact watchdog, terrain physics, RL policy and benchmark) |
 | `make test-api` | API integration tests (`tests/test_mission_api.py`) |
 | `make test-astar` | A\* pathfinding tests only |
 | `make test-sim` | Simulation and anomaly-engine tests only |
+| `make benchmark` | Compare A\*, the heuristic RL policy and the trained one on 20 seeded maps; prints a Markdown table (`backend/tools/benchmark.py`) |
+| `make train-rl` | Refit the RL value model to A\* cost-to-go (NumPy, deterministic) and write `services/planning_service/policies/value_v1.json` |
 | `make test-watch` | Re-run tests on file change (needs `pytest-watch`: `cd backend && uv add --dev pytest-watch`) |
 | `make lint` | Lint the backend with Ruff and the frontend with ESLint (`lint-backend` / `lint-frontend` for one side; Ruff needs `cd backend && uv add --dev ruff`, and its findings do not fail the target) |
 | `make typecheck` | Type-check the backend with mypy (needs `cd backend && uv add --dev mypy`) |
@@ -184,6 +186,7 @@ RL_EPISODE_BUDGET=500
 RL_WEIGHT_TARGET=2.0
 RL_WEIGHT_TERRAIN=1.0
 RL_WEIGHT_GEYSER=3.0
+RL_POLICY=trained                      # heuristic | trained (policies/value_v1.json, rebuilt by make train-rl)
 ```
 
 ### Fog of war and autonomy
@@ -453,7 +456,7 @@ Delivered in stages, each reviewed before the next starts.
   - **Delivered as:** `Rover3D` (rest-phase pose and RTG glow, `StatusLight`s, `Sparks` driven by a `lastFault` prop for sensor faults under 15 s old), `RoverHud` and the replay bar in `TerrainScene` (reusing `SolLanes` / `CheckpointMarkers` from `TimelinePlayer`), `DecisionMarks` and `GhostTracks` in `Overlays.tsx`, mast-cam static and offline card. Live decisions come from `GET /telemetry/events/{id}?types=opportunistic_science,hazard_event` (the newest matching events, returned oldest first). Also fixed: collecting a sample now returns the rover to idle (a plan ending on a sample left it 'sampling' and refusing new commands), and layer chips go icon-only in narrow scenes.
   - **Constraints:** everything goes through `TerrainField` (`heightAt`, `cellToWorld`) and the existing layer toggles, respects the Low / Medium / High quality presets (instanced meshes, no extra shadow casters on Low), uses no GLSL reserved words, and is verified in both themes with re-captured 3D screenshots.
 
-### V7 — Autonomy depth, exploration and simulation fidelity (in progress)
+### V7 — Autonomy depth, exploration and simulation fidelity (complete)
 
 The items that were left out of the earlier versions, plus one bug they depend on. Staged like V6: stop after each stage for testing, and commit and push only when asked. Each stage follows the documentation rule in `CLAUDE.md`, adds unit and API tests, and re-captures screenshots in both themes when the UI changes. Order and rationale are in the V7 Priority Summary below.
 
@@ -498,17 +501,18 @@ The items that were left out of the earlier versions, plus one bug they depend o
   - **Storage:** new cell fields live in the grid JSON; the wind state needs an `environments` column (Alembic migration).
   - **Tests:** directional cost, the pressure cycle and forecast, downwind fallout, turn cost.
   - **Delivered as:** pure `core/models/physics.py` shared by every planner, the battery model and the terrain engine: `slope_factor` (`PHYSICS_UPHILL_COST`, `PHYSICS_DOWNHILL_RELIEF`, `PHYSICS_DOWNHILL_FLOOR`), `turn_units` (`PHYSICS_TURN_COST`), `drive_units` / `drive_battery` (terrain × slope + turn, frost at night) and `planning_cost` (plus fallout × `PHYSICS_FALLOUT_COST`, and vents priced by whether they erupt on arrival). `Cell.movement_cost` became `Cell.terrain_cost` (no slope). A* searches over (cell, heading), takes the cell the rover arrived from and how far into the future a leg starts, and keeps an admissible heuristic (Manhattan × the cheapest step); every battery estimate (A*, manual, RL, AEGIS, FPS, opportunistic detours, hazard reroutes, the sol scheduler and the executor) uses the same rule. Geysers: `TERRAIN_GEYSER_MODEL=pressure` (default; per-vent rate and phase seeded from position, `TERRAIN_GEYSER_PRESSURE_RATE`, `TERRAIN_GEYSER_ERUPTION_TICKS`) or `random`; `Cell.geyser_pressure`, computed `Environment.geyser_forecast` (`GeyserForecast`), `TERRAIN_GEYSER_FORECAST_MARGIN`; the plan loop's path-blocked check (`SimulationService._blocks_route`) ignores an eruption the rover will outlive before it arrives. Wind: `Environment.wind` (`Wind`, new `environments.wind` JSON column, Alembic `d1e2f3a4b5c6`), drift every `TERRAIN_WIND_DRIFT_TICKS` by up to `TERRAIN_WIND_DRIFT_DEG` (`terrain.wind_changed`, `mission_event` telemetry), `Cell.fallout` from `compute_fallout` (`TERRAIN_FALLOUT_RANGE` × speed, fading, half either side), fallout `geyser_proximity` anomalies (`TERRAIN_FALLOUT_HAZARD_PROB`) and camera wear (`TERRAIN_FALLOUT_CAMERA_WEAR`). Older environments get their seeded wind and vent phases when first read. `GET /missions/{id}/environment` now serves the shared live environment while rovers drive. Plans record `metadata.physics` (turns, climb, descent, fallout steps, vent crossings), returned by `GET /explain/plan/{id}` and given to Claude with the wind and vent forecasts. Frontend: `lib/physics.ts`, fallout dots and vent pressure rings on the 2D map with forecast and fallout lines in the hover card, Wind and Next eruption stats on the Map tab, plumes that lean and drift with the wind in 3D plus a wind chip in the scene HUD, a Terrain physics row in the Explain tab. Also fixed: a plan loop whose last activity was a sample at an already-reached objective never committed the final rover save, so the rover stayed `sampling` with the old sample count. Screenshots `40.MissionTerrainPhysics.png`, `41.Mission3DWindPlumes.png`; 03, 04, 06–15, 20, 21 and 37–39 re-captured.
-- [ ] **Stage 8: trained RL policy and planner benchmark**
+- [x] **Stage 8: trained RL policy and planner benchmark**
   - **Benchmark:** `make benchmark` (`backend/tools/benchmark.py`) runs A*, the heuristic RL policy and the trained policy on a fixed set of seeded environments and objective sets, without the database, and reports success rate, steps, battery and hazard exposure as a Markdown table.
   - **Training:** `make train-rl` fits a small model with NumPy only (no new ML dependency): per-cell features such as distance to the objective, movement cost, slope, hazard and geyser proximity, trained to imitate A*'s cost-to-go on generated environments. The weights are committed as JSON under `services/planning_service/policies/`.
   - **Planner:** `RLPlanner._value()` uses the trained model when `RL_POLICY=trained`, otherwise the heuristic. `plan.metadata.policy` records which one ran, and the planner selector labels it.
   - **Tests:** deterministic training on a tiny set; the trained policy's success rate on the benchmark seeds is at least the heuristic's.
+  - **Delivered as:** `services/planning_service/policy.py` (`FeatureField`: six features from 2D prefix sums — distance, distance × corridor terrain cost, distance × corridor blocked share, impassable neighbours, climb to the goal, own terrain cost; `cost_to_go`, a reverse Dijkstra over A*'s planning cost without turns; `fit`, closed-form ridge on standardised features; `ValueModel` JSON with the fit's MAE and R²; `train`), weights in `policies/value_v1.json` (40 maps `train-NN`, 24 000 cells, R² 0.962, MAE 1.2), `tools/train_rl.py` (`make train-rl`, byte-identical reruns) and `tools/benchmark.py` (`make benchmark`: 20 maps `bench-NN`, 3 objectives, 8 synthetic hazard marks each; success, steps, battery, hazard exposure, plan ms). `RLPlanner` takes `RL_POLICY` (default `trained`) or `PlanRequest.rl_policy`; the trained policy steps to the neighbour with the lowest planning cost + hazard + ĥ. Plans record `metadata.policy` / `policy_kind`, step rationales name the policy and Claude's context includes it. `GET /api/v1/planning/policies` (declared before `/{plan_id}`). Frontend: `useRlPolicies`, `lib/planner.ts::plannerLabel` (`rl · trained` badges on the rover card and Explain tab), the RL option's tooltip names the default policy and the model's fit; the segment itself still reads "RL", so no existing screenshot changes. Result with the defaults: A* 100 % / 606 battery / 0.39 exposure, heuristic RL 90 % / 2112 / 11.25, trained RL 100 % / 604 / 1.28 (see [Mission Planning → Benchmark](mission-planning.md#benchmark)).
 
 ---
 
 ## Features Backlog
 
-Features grounded in real planetary rover operations software (MER, MSL Curiosity, Mars 2020 Perseverance and proposed ocean-world mission concepts). All fourteen are implemented: the six marked ★ in V4, the other eight in V5 (see the Roadmap above). Each entry describes what was built. Ideas from the original proposals that were not built are planned in [V7](#v7--autonomy-depth-exploration-and-simulation-fidelity-in-progress).
+Features grounded in real planetary rover operations software (MER, MSL Curiosity, Mars 2020 Perseverance and proposed ocean-world mission concepts). All fourteen are implemented: the six marked ★ in V4, the other eight in V5 (see the Roadmap above). Each entry describes what was built. Ideas from the original proposals that were not built then were delivered in [V7](#v7--autonomy-depth-exploration-and-simulation-fidelity-complete).
 
 ---
 
@@ -657,7 +661,7 @@ All eight items are implemented. They were ordered by a mix of implementation co
 
 ### Not yet built
 
-Everything previously listed here is planned in V7 above. Other candidates:
+Everything previously listed here was delivered in V7 above. Other candidates:
 
 - **React hooks dependency review:** the 19 `react-hooks/exhaustive-deps` lint warnings, some deliberate and some possibly stale closures (command-palette registrations in `MissionView`, `SamplesTab` and `InstrumentsTab`).
 - Larger directions (CI, richer communication models, ROS 2 integration and others) are in the README's [Potential Future Work](../README.md#potential-future-work).

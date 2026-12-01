@@ -80,12 +80,17 @@ ROVER_ID_2=$(spawn Enc-Rover-Gamma)
 
 ### RL planning for one rover
 
+`RL_POLICY` (default `trained`) picks the policy; `rl_policy` overrides it for one request (`422` for anything other than `heuristic` or `trained`). The plan records it in `metadata.policy_kind`.
+
 ```bash
+curl -s $BASE/planning/policies | python3 -m json.tool   # default policy, both policies, the model's fit
+
 curl -s -X POST $BASE/planning/auto -H "Content-Type: application/json" -d "{
   \"mission_id\": \"$MISSION_ID\",
   \"rover_id\": \"$ROVER_ID\",
-  \"planner\": \"rl\"
-}" | python3 -m json.tool
+  \"planner\": \"rl\",
+  \"rl_policy\": \"trained\"
+}" | python3 -c "import json,sys; p=json.load(sys.stdin); print(p['metadata']['policy_kind'], len(p['steps']), 'steps')"
 ```
 
 ### Multi-agent coordination
@@ -398,7 +403,8 @@ curl -s "$BASE/replay/compare?a=$MISSION_ID&b=$BRANCH" \
 | Method / group | Purpose |
 |---|---|
 | `/api/v1/missions` | Mission CRUD; `POST …/{id}/start` and `…/complete`; `GET …/{id}/environment` (live while rovers drive; wind, fallout, vent forecasts); `PATCH …/{id}/environment/cells` (terrain editor) |
-| `/api/v1/planning/auto` | A* or RL plan for one rover |
+| `/api/v1/planning/auto` | A* or RL plan for one rover (`rl_policy`: heuristic or trained) |
+| `/api/v1/planning/policies` | The RL policies, the default (`RL_POLICY`) and the trained model's fit |
 | `/api/v1/planning/manual` | Plan through given waypoints |
 | `/api/v1/planning/multi-agent` | Distribute objectives across rovers and plan each (`optimize_science` for science ROI) |
 | `/api/v1/planning/mission/{mission_id}` | A mission's current plan (`/all` for every plan) |

@@ -1,3 +1,5 @@
+from typing import Literal
+
 from pydantic import BaseModel
 from core.models.plan import PlannerType
 
@@ -9,6 +11,7 @@ class PlanRequest(BaseModel):
     start_y: int = 0
     planner: PlannerType = PlannerType.ASTAR
     came_from: tuple[int, int] | None = None   # the cell the rover arrived from, for the first turn cost
+    rl_policy: Literal["heuristic", "trained"] | None = None               # RL planner only: heuristic | trained (default RL_POLICY)
 
 
 class WaypointRequest(BaseModel):

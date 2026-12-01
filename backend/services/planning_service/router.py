@@ -9,6 +9,26 @@ from .schemas import PlanRequest, WaypointRequest, MultiAgentPlanRequest
 router = APIRouter(prefix="/planning", tags=["planning"])
 
 
+@router.get("/policies")
+async def rl_policies() -> dict:
+    """The RL planner's policies, which one `RL_POLICY` selects by default, and the
+    trained model's provenance (declared before `/{plan_id}` so it is not taken for an id)."""
+    from core.config import settings
+    from .policy import load_model
+    model = load_model()
+    return {
+        "default": settings.rl_policy,
+        "policies": [
+            {"id": "heuristic", "label": "Heuristic",
+             "description": "Hand-tuned reward: objective attraction minus terrain, hazard and eruption penalties"},
+            {"id": "trained", "label": "Trained",
+             "description": "Linear value model imitating A*'s cost-to-go; steps to the lowest step + hazard + remaining cost",
+             "model": {"name": model.meta.get("name"), "features": list(model.features),
+                       "fit": model.meta.get("fit"), "environments": model.meta.get("environments")}},
+        ],
+    }
+
+
 @router.post("/auto", response_model=Plan, status_code=201)
 async def auto_plan(
     request: PlanRequest,

@@ -12,7 +12,7 @@ const STRATEGIES: { value: BranchStrategy; label: string; title: string }[] = [
   { value: 'multi_agent', label: 'Coordinator', title: 'Distribute the remaining objectives across rovers by travel cost' },
   { value: 'multi_agent_science', label: 'Science ROI', title: 'Distribute objectives by science return per battery' },
   { value: 'astar', label: 'A* each', title: 'Every rover plans all remaining objectives with A*' },
-  { value: 'rl', label: 'RL each', title: 'Every rover plans with the greedy RL value function' },
+  { value: 'rl', label: 'RL each', title: 'Every rover plans with the RL planner (its default policy, RL_POLICY)' },
 ];
 
 function clock(iso: string): string {

@@ -1,9 +1,14 @@
 """
 RL-inspired greedy value planner.
 
-Uses a reward-function heuristic at inference time (epsilon=0 greedy policy).
-The architecture matches PlannerInterface so a trained neural policy can be
-hot-swapped by overriding _value() without changing any other code.
+Two policies share the same greedy loop (epsilon = 0, no revisits, forced step when
+trapped), chosen by `RL_POLICY` or per request:
+
+- `heuristic`: a hand-tuned reward (objective attraction minus terrain, hazard and
+  forecast-eruption penalties);
+- `trained` (V7): a linear value model fitted to imitate A*'s cost-to-go
+  (`policy.py`, weights in `policies/value_v1.json`); it steps to the neighbour with the
+  lowest step cost + hazard + estimated remaining cost.
 """
 import structlog
 from core.models.plan import Plan, PlanStep, PlannerType
@@ -11,7 +16,10 @@ from core.models.command import Command, CommandType
 from core.models.environment import Grid, Cell, TerrainType
 from core.models import physics
 from core.config import settings
+from .policy import FeatureField, ValueModel, load_model
 from .schemas import PlanRequest
+
+POLICIES = ("heuristic", "trained")
 
 log = structlog.get_logger(__name__)
 
@@ -25,25 +33,46 @@ class RLPlanner:
         w_target: float | None = None,
         w_terrain: float | None = None,
         w_geyser: float | None = None,
+        policy: str | None = None,
+        model: ValueModel | None = None,
     ) -> None:
+        self._policy = policy
+        self._model = model
+        self._scorer: _TrainedScorer | None = None
         self._budget = episode_budget or settings.rl_episode_budget
         self._w_target  = w_target  or settings.rl_weight_target
         self._w_terrain = w_terrain or settings.rl_weight_terrain
         self._w_geyser  = w_geyser  or settings.rl_weight_geyser
 
+    def policy_for(self, request: PlanRequest) -> str:
+        policy = request.rl_policy or self._policy or settings.rl_policy
+        if policy not in POLICIES:
+            raise ValueError(f"unknown RL policy {policy!r} (expected one of {', '.join(POLICIES)})")
+        return policy
+
     async def plan(self, request: PlanRequest, grid: Grid, objectives: list) -> Plan:
-        plan = Plan(
-            mission_id=request.mission_id,
-            rover_id=request.rover_id,
-            planner=PlannerType.RL,
-            metadata={
+        policy = self.policy_for(request)
+        if policy == "trained":
+            model = self._model or load_model()
+            self._scorer = _TrainedScorer(model, FeatureField(grid))
+            metadata: dict = {"policy": model.meta.get("name") or "value_v1", "policy_kind": "trained",
+                              "model_fit": model.meta.get("fit")}
+        else:
+            self._scorer = None
+            metadata = {
                 "policy": "greedy_value",
+                "policy_kind": "heuristic",
                 "weights": {
                     "target": self._w_target,
                     "terrain": self._w_terrain,
                     "geyser": self._w_geyser,
                 },
-            },
+            }
+        plan = Plan(
+            mission_id=request.mission_id,
+            rover_id=request.rover_id,
+            planner=PlannerType.RL,
+            metadata=metadata,
         )
 
         pending = [o for o in sorted(objectives, key=lambda o: o.priority) if not o.completed]
@@ -83,7 +112,7 @@ class RLPlanner:
             plan.add_step(
                 cmd,
                 cost=cell_cost,
-                rationale=f"RL greedy step → obj {nearest_obj.id[:8] if nearest_obj else '?'}",
+                rationale=f"RL {policy} step → obj {nearest_obj.id[:8] if nearest_obj else '?'}",
             )
             plan.waypoints.append(next_pos)
             prev, pos = pos, next_pos
@@ -139,8 +168,13 @@ class RLPlanner:
         if cell is None or not cell.passable:
             return float("-inf")
 
-        # Proximity reward: 1 / (1 + dist_to_nearest_obj)
         nearest = self._nearest_objective(pos, objectives)
+        if self._scorer is not None and nearest is not None:
+            # Trained policy: minimise step + hazard + estimated cost-to-go.
+            step = physics.planning_cost(grid, frm or pos, pos, prev, ticks_ahead)
+            return -(step + grid.hazard_at(*pos) + self._scorer.remaining(pos, (nearest.target_x, nearest.target_y)))
+
+        # Proximity reward: 1 / (1 + dist_to_nearest_obj)
         dist = self._manhattan(pos, (nearest.target_x, nearest.target_y)) if nearest else 100
         target_reward = self._w_target / (1.0 + dist)
 
@@ -205,3 +239,14 @@ class RLPlanner:
         if not objectives:
             return None
         return min(objectives, key=lambda o: abs(o.target_x - pos[0]) + abs(o.target_y - pos[1]))
+
+
+class _TrainedScorer:
+    def __init__(self, model: ValueModel, field: FeatureField) -> None:
+        self._model = model
+        self._field = field
+
+    def remaining(self, cell: tuple[int, int], goal: tuple[int, int]) -> float:
+        if cell == goal:
+            return 0.0
+        return self._model.predict(self._field.features(cell, goal))

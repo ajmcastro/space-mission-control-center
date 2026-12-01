@@ -70,6 +70,11 @@ export function useRovers(missionId?: string) {
 
 // ─── Mutations ───────────────────────────────────────────────────────────────
 
+/** The RL planner's policies; they only change when the backend restarts. */
+export function useRlPolicies() {
+  return useQuery({ queryKey: ['rl-policies'], queryFn: planningApi.policies, staleTime: Infinity });
+}
+
 export function useCreateMission() {
   const qc = useQueryClient();
   return useMutation({

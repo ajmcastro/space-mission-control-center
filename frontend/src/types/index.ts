@@ -144,6 +144,18 @@ export interface GeyserForecast {
   next_eruption_tick: number;
 }
 
+/** GET /planning/policies (V7): the RL planner's policies and which one is the default. */
+export type RlPolicyId = 'heuristic' | 'trained';
+export interface RlPolicies {
+  default: RlPolicyId;
+  policies: {
+    id: RlPolicyId;
+    label: string;
+    description: string;
+    model?: { name: string; features: string[]; fit: { samples: number; mae: number; r2: number }; environments: number };
+  }[];
+}
+
 /** plan.metadata.physics (V7): what slope, turns and fallout did to the planned route. */
 export interface RoutePhysics {
   turns: number;

@@ -57,6 +57,7 @@ class Settings(BaseSettings):
     rl_weight_target: float = 2.0
     rl_weight_terrain: float = 1.0
     rl_weight_geyser: float = 3.0
+    rl_policy: str = "trained"            # heuristic (hand-tuned reward) | trained (value model in policies/value_v1.json)
 
     # Physics (V3)
     physics_elevation_cost_factor: float = 0.5

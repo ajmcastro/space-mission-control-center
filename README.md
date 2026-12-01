@@ -23,7 +23,7 @@ It is designed as an educational and portfolio project exploring how software ar
 ## Highlights
 
 - 🛰️ Mission control for simulated Enceladus rover operations
-- 🤖 Autonomous rover planning using **A\*** and **reinforcement learning**
+- 🤖 Autonomous rover planning using **A\*** and **reinforcement learning**, with a value model trained (NumPy only) to imitate A\* and a benchmark that compares the planners
 - 🧠 **Multi-agent coordination** for distributing mission objectives across multiple rovers, by travel cost or by science return
 - 🌐 Physics-aware **digital twin** simulation
 - 🌋 Dynamic terrain with geysers, ice fractures, frost cycles and fog of war, editable from the map even while rovers drive
@@ -429,7 +429,9 @@ A\* provides a deterministic planning baseline that is useful for:
 
 ### Reinforcement-Learning Planning
 
-The system also includes a reinforcement-learning-style planner: a greedy policy over a hand-tuned value function (objective attraction against the same directional step cost as A\*, hazard and forecast-eruption penalties), structured so a trained policy can replace the value function later.
+The system also includes a reinforcement-learning-style planner: a greedy policy over a value function, with two policies selected by `RL_POLICY` or per request. The **trained** policy (default) uses a small linear model fitted with NumPy to imitate A\*'s cost-to-go on generated maps (weights committed as JSON, rebuilt by `make train-rl`); the **heuristic** one uses a hand-tuned reward (objective attraction against the same directional step cost as A\*, hazard and forecast-eruption penalties).
+
+`make benchmark` compares the planners on 20 seeded maps. With the defaults, the trained policy reaches every objective (the heuristic 18 of 20) for about the same battery as A\* at a tenth of its planning time, while A\* keeps the lowest hazard exposure. See [Mission Planning → Benchmark](docs/mission-planning.md#benchmark).
 
 This provides an alternative to purely deterministic graph search and allows the project to explore how value functions can influence autonomous mission planning.
 
@@ -959,6 +961,7 @@ space-missions-control-center/
 │   │   ├── mission_service/  planning_service/  simulation_service/  telemetry_service/
 │   │   ├── explainability_service/  comm_service/  sample_service/  hazard_service/
 │   │   └── metrics_service/  fleet_service/  replay_service/
+│   ├── tools/               benchmark.py (make benchmark), train_rl.py (make train-rl)
 │   ├── alembic/             schema migrations
 │   ├── tests/               pytest suite (unit tests per subsystem + API integration)
 │   ├── .env.example         every setting with its default
@@ -1019,6 +1022,8 @@ The repository exposes common development tasks through `make`.
 | `make docker-up-d` | Start the Docker stack |
 | `make docker-down` | Stop the Docker stack |
 | `make migrate` | Apply Alembic migrations |
+| `make benchmark` | Compare A\*, heuristic RL and trained RL on seeded maps |
+| `make train-rl` | Refit the trained RL policy (NumPy) |
 | `make openapi-dump` | Export the OpenAPI specification |
 
 Run:
@@ -1081,7 +1086,7 @@ Everything is exposed through versioned FastAPI endpoints under `/api/v1`, group
 | Prefix | Covers |
 |---|---|
 | `/missions` | Mission CRUD, start and complete, environment and the terrain editor |
-| `/planning` | A* / RL plans, manual waypoints, multi-agent coordination, science heatmap |
+| `/planning` | A* / RL plans (heuristic or trained policy), the RL policies, manual waypoints, multi-agent coordination, science heatmap |
 | `/simulation` | Rovers, plan execution, autonomy and AEGIS proposals, ground targets, deviation and resource budgets, instruments |
 | `/telemetry` | Event history, the live WebSocket, anomalies and their resolution, contact status |
 | `/explain` | Structured explanations and Claude streaming |

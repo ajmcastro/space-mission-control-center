@@ -52,7 +52,21 @@ A* is useful for:
 
 ## RL Value-Function Planner
 
-The RL planner uses a greedy value function rather than a trained neural network.
+The RL planner walks greedily: from where it stands it steps to the best-scoring passable neighbour it has not visited yet (a forced step towards the nearest objective when it is boxed in), until every objective is reached or `RL_EPISODE_BUDGET` steps are used. Two **policies** score the neighbours. `RL_POLICY` picks the default (`trained`), a plan request can override it (`"rl_policy": "heuristic" | "trained"`), `GET /api/v1/planning/policies` lists both, and each plan records which one ran in `metadata.policy_kind` (the UI badge reads `rl · trained`).
+
+### Trained policy (default)
+
+A linear value model estimates the remaining cost from a cell to the nearest objective, ĥ(cell), and the planner steps to the neighbour with the lowest
+
+```text
+planning_cost(here → cell) + hazard_penalty(cell) + ĥ(cell)
+```
+
+`services/planning_service/policy.py` holds the model. Its features, computed in O(1) from 2D prefix sums built once per plan, are the Manhattan distance to the goal, the distance × the mean terrain cost and × the share of impassable cells in the bounding box between cell and goal, the cell's impassable neighbours, the climb to the goal and the cell's own terrain cost. It is fitted (ridge regression in closed form, NumPy only) to **A*'s exact cost-to-go**: a reverse Dijkstra from sampled goals over the same planning cost A* uses, without turns, on 40 generated maps (`train-00` … `train-39`, 24 000 cells; R² ≈ 0.96, mean error ≈ 1.2 cost units). The weights are committed as `services/planning_service/policies/value_v1.json`; `make train-rl` rebuilds them byte for byte (`uv run python -m tools.train_rl --envs … --l2 …` to experiment). Retrain after changing the physics defaults, since the training targets use them.
+
+### Heuristic policy
+
+A hand-tuned reward.
 
 Conceptually:
 
@@ -89,7 +103,17 @@ Interpretation:
 - increase `RL_WEIGHT_GEYSER` to strengthen geyser avoidance;
 - `RL_EPISODE_BUDGET` caps the number of steps the greedy policy may take; objectives not reached by then are left out of the plan.
 
-The implementation is intentionally structured so that `_value()` can later be replaced by a trained policy while keeping the surrounding planning/execution interfaces.
+### Benchmark
+
+`make benchmark` (`backend/tools/benchmark.py`) plans with A\*, the heuristic policy and the trained policy on the same 20 seeded maps (`bench-00` … `bench-19`, never used in training), each with three objectives and eight synthetic hazard marks, without the database or the simulation loop, and prints a Markdown table (`--out FILE` also writes it; `--envs`, `--objectives`, `--seed` change the set). With the default settings:
+
+| Planner | Success | Steps | Battery | Hazard exposure | Plan ms |
+|---|---:|---:|---:|---:|---:|
+| A* | 100% (20/20) | 44.6 | 606 | 0.39 | 12.8 |
+| RL (heuristic) | 90% (18/20) | 140.9 | 2112 | 11.25 | 2.9 |
+| RL (trained) | 100% (20/20) | 40.5 | 604 | 1.28 | 1.5 |
+
+Success is reaching every objective; steps, battery (the executor's rule, without frost) and hazard exposure (hazard penalties entered + fallout + 1 per vent entered while forecast to erupt) are means over successful episodes; plan ms is wall time and varies by machine. A\* visits objectives in priority order while the RL policies head for the nearest one, which is why the trained policy can take fewer steps than A\*; A\* still keeps the lowest hazard exposure. The tests require the trained policy to succeed at least as often as the heuristic on these seeds.
 
 ## Multi-Agent Coordination
 
