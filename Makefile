@@ -207,8 +207,8 @@ docker-logs-backend: ## Tail backend logs only
 docker-ps: ## Show running container status
 	docker compose -f $(INFRA)/docker-compose.yml ps
 
-docker-rebuild: ## Rebuild images from scratch then start
-	docker compose -f $(INFRA)/docker-compose.yml up --build --force-recreate
+docker-rebuild: ## Rebuild images and dependency volumes from scratch, then start
+	docker compose -f $(INFRA)/docker-compose.yml up --build --force-recreate --renew-anon-volumes
 
 docker-shell-backend: ## Open a shell in the running backend container
 	docker compose -f $(INFRA)/docker-compose.yml exec backend /bin/sh

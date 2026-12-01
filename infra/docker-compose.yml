@@ -73,8 +73,7 @@ services:
     networks:
       - mission-net
     volumes:
-      - ../backend:/app
-      - /app/.venv            # keep the image's Linux virtualenv; never use the host's
+      - ../backend:/app       # source only; the image's virtualenv is in /opt/venv
     restart: unless-stopped
 
   # ── Frontend (dev server via Vite) ──────────────────────────────────────────
@@ -82,7 +81,9 @@ services:
     image: node:20-alpine
     container_name: mc-frontend
     working_dir: /app
-    command: sh -c "npm install && npm run dev -- --host 0.0.0.0"
+    # npm ci installs exactly what package-lock.json says and never rewrites it (the source
+    # is mounted); it runs only when the node_modules volume is empty.
+    command: sh -c "[ -x node_modules/.bin/vite ] || npm ci; npm run dev -- --host 0.0.0.0"
     environment:
       VITE_API_BASE: "http://backend:8000"
     volumes:

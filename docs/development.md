@@ -78,7 +78,7 @@ The first start creates the SQLite database (`backend/mission_control.db`); see 
 | `make docker-down-v` | Stop containers and delete volumes (destructive) |
 | `make docker-logs` | Tail all container logs (`docker-logs-backend` for the backend only) |
 | `make docker-ps` | Show container status |
-| `make docker-rebuild` | Rebuild images from scratch, then start |
+| `make docker-rebuild` | Rebuild images and dependency volumes from scratch, then start (after dependency changes) |
 | `make docker-shell-backend` | Open a shell in the running backend container |
 | `make openapi-dump` | Save the OpenAPI spec to `openapi.json` (server must be running) |
 | `make add-backend-dep PKG=x` | Add a backend package through uv |
@@ -101,8 +101,8 @@ The Docker Compose stack (`infra/docker-compose.yml`) contains:
 
 - **PostgreSQL 16** (`mission` / `mission`, database `mission_control`, port 5432, data in the `postgres-data` volume);
 - **Redis 7** (port 6379), used as the event bus: the backend runs with `USE_REDIS=true`;
-- **the FastAPI backend** (port 8000), built from `backend/Dockerfile` with `uv sync --frozen --no-dev`; it creates or migrates the PostgreSQL schema on startup. The source is mounted, so code changes need only a restart (`docker compose -f infra/docker-compose.yml restart backend`), while the image keeps its own virtualenv;
-- **the frontend** Vite dev server (port 5173), whose `/api` proxy points at the backend container (`VITE_API_BASE`).
+- **the FastAPI backend** (port 8000), built from `backend/Dockerfile` with `uv sync --frozen --no-dev` into `/opt/venv` on the image's Python 3.12 (the container ignores `backend/.python-version`, which pins the local dev version); it creates or migrates the PostgreSQL schema on startup. The source is mounted, so code changes need only a restart (`docker compose -f infra/docker-compose.yml restart backend`); dependency changes need `make docker-rebuild`;
+- **the frontend** Vite dev server (port 5173), whose `/api` proxy points at the backend container (`VITE_API_BASE`). Its packages are installed once with `npm ci` into a container volume, so `package-lock.json` is never rewritten; after a dependency change, run `make docker-rebuild`.
 
 The container environment overrides `DATABASE_URL`, `REDIS_URL` and `USE_REDIS`; other settings come from `backend/.env` when present (for example `ANTHROPIC_API_KEY`). The first start builds the image and installs the frontend packages, so it takes a few minutes.
 
