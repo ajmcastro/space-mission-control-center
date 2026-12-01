@@ -1074,13 +1074,17 @@ class TestClaudeContext:
         assert "cannot uplink MOVE, CHARGE or WAIT" in system and "y grows to the south" in system
         assert "resolving a low_battery anomaly recharges the rover to full (1000 units)" in system
         assert "Safe mode is not an anomaly of its own" in system and "A rover with nothing to do, or in safe mode, does not rest" in system
-        assert "neither changes fallout" in system
+        assert "Neither changes fallout" in system and "there is no manual hazard marking" in system
+        assert "A rest uses no drive steps" in system and "raises a critical low_battery anomaly instead of acting" in system
+        assert "rests back up when it is next tasked and raises no anomaly" in system
+        assert "A flat drive step costs about 10 units" in system and "a sample 25" in system
+        assert "not caused by the terrain, slope or vents" in system and "do not invent a cause" in system
         assert "does not drain while the rover is idle" in system and "battery % are unrelated" in system
         assert "Dismissing and resolving an anomaly are the same ground action" in system
         assert "no ground checkpoints" in system and "not a number of detours" in system
         assert "Generating or executing a plan, editing the terrain and clearing the hazard map take effect at once" in system
-        assert "an archived sample has already been analysed" in system and "Energy spikes drain 10% of capacity" in system
-        assert "low_battery and comm_loss never do" in system and "it never triggers safe mode" in system
+        assert "an archived sample has already been analysed" in system and "It drains 10% of capacity at once" in system
+        assert "low_battery and comm_loss none" in system and "it never triggers safe mode" in system
 
     async def test_instrument_brief_context_labels_units_and_lists_anomalies(self, client: AsyncClient):
         from core.database import AsyncSessionLocal
@@ -1144,7 +1148,56 @@ class TestExplainContexts:
         assert anomaly["recommended_actions"][0].startswith("Resolve this anomaly: it recharges the rover to full")
         assert mission["environment"].startswith("Grid: ") and "Wind: blowing toward the" in mission["environment"]
         history = anomaly["rover_anomaly_history"]
-        assert len(history) == 2 and "energy_spike (low, ignored)" in history[0] and "low_battery (critical, pending)" in history[1]
+        assert len(history) == 2 and "energy_spike (low, ignored) at (0,0)" in history[0] and "low_battery (critical, pending)" in history[1]
+        assert "0 rest phase(s), 0 opportunistic detour(s), 0 hazard reroute(s)" in anomaly["rover_now"]
+        assert "all nominal" in anomaly["rover_now"] and "side of erupting vents (downwind)" in mission["environment"]
+        assert anomaly["rover_samples"] == {"by_state": {}, "can_be_analysed_now": 0}
+        assert mission["samples"]["can_be_analysed_now"] == 0
+
+    async def test_mission_and_anomaly_use_their_own_prompts(self, client: AsyncClient, monkeypatch):
+        import anthropic
+        from core.config import settings
+        from core.database import AsyncSessionLocal
+        from core.models.anomaly import Anomaly, AnomalySeverity, AnomalyType
+        from core.repositories import AnomalyRepository
+        from services.explainability_service import service as explain
+        systems: list[str] = []
+
+        class _Stream:
+            text_stream = None
+
+            async def __aenter__(self):
+                async def chunks():
+                    yield "ok"
+                self.text_stream = chunks()
+                return self
+
+            async def __aexit__(self, *exc):
+                return False
+
+        class _Client:
+            def __init__(self, **kwargs):
+                self.messages = self
+
+            def stream(self, **kwargs):
+                systems.append(kwargs["system"])
+                return _Stream()
+
+        monkeypatch.setattr(settings, "anthropic_api_key", "test-key")
+        monkeypatch.setattr(anthropic, "AsyncAnthropic", _Client)
+        m = (await client.post("/api/v1/missions/", json={"name": "Prompts", "objectives": []})).json()
+        rover = (await client.post("/api/v1/simulation/rovers", json={"mission_id": m["id"], "name": "Pr"})).json()
+        async with AsyncSessionLocal() as session:
+            low = Anomaly(type=AnomalyType.LOW_BATTERY, severity=AnomalySeverity.CRITICAL, mission_id=m["id"],
+                          rover_id=rover["id"], x=0, y=0, description="Battery critically low: 12.0%")
+            await AnomalyRepository().append(session, low)
+            await session.commit()
+            svc = explain.ExplainabilityService()
+            assert [c async for c in svc.explain_with_claude(session, "mission", m["id"])] == ["ok"]
+            assert [c async for c in svc.explain_with_claude(session, "anomaly", low.id)] == ["ok"]
+        assert systems[0].startswith(explain._MISSION_SYSTEM_PROMPT)
+        assert systems[1].startswith(explain._ANOMALY_SYSTEM_PROMPT)
+        assert "planner strategy" not in systems[0] + systems[1] and "Operating facts" in systems[1]
 
     async def test_samples_context_explains_the_lifecycle(self, client: AsyncClient):
         from core.database import AsyncSessionLocal

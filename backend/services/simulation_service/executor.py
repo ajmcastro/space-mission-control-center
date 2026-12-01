@@ -5,7 +5,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from core.models.rover import Rover, RoverState
 from core.models.command import Command, CommandType, CommandStatus
 from core.models.telemetry import TelemetryEvent, TelemetryType
-from core.models.anomaly import Anomaly, AnomalyResolution
+from core.models.anomaly import Anomaly, AnomalyResolution, AnomalyType
 from core.models.environment import Environment
 from core.models import physics
 from core.events import EventBus, MissionEvent, EventType
@@ -41,7 +41,10 @@ class CommandExecutor:
         if anomaly:
             self._anomaly_engine.apply(rover, anomaly)
             await self.publish_instrument_changes(rover, wear_for_anomaly(rover, anomaly))
-            if rover.state in (RoverState.STUCK, RoverState.COMM_LOST, RoverState.ERROR):
+            # A rover below the low-battery threshold does not start the activity: fault protection
+            # puts it in safe mode where it stands.
+            if (rover.state in (RoverState.STUCK, RoverState.COMM_LOST, RoverState.ERROR)
+                    or anomaly.type == AnomalyType.LOW_BATTERY):
                 command.mark_failed(anomaly.description)
                 await self._emit_anomaly(anomaly, rover)
                 return command, anomaly

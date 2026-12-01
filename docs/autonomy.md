@@ -46,7 +46,7 @@ Recovery state is tracked per rover so repeated failures can escalate rather tha
 | `comm_loss` | Probabilistic | Rover becomes `COMM_LOST` | Wait/retry, then safe mode |
 | `energy_spike` | Probabilistic; more likely below 60 K | Battery drain | Continue after drain |
 | `geyser_proximity` | Probabilistic on an active geyser cell (high severity), or under plume fallout downwind of an erupting vent (medium, `TERRAIN_FALLOUT_HAZARD_PROB` × fallout) | Rover becomes `STUCK` | Replan around the hazard, or safe mode if no route exists |
-| `low_battery` | Battery below `FPS_SAFE_MODE_BATTERY_PCT` (15 %) | Critical alert | Safe mode |
+| `low_battery` | Battery below `FPS_SAFE_MODE_BATTERY_PCT` (15 %) when the rover starts an activity (an idle rover raises none) | Critical alert; the activity does not run, so the rover stays where it is | Safe mode |
 | `path_blocked` | Terrain event blocks planned path | Route invalidated | Replan or safe mode |
 | `sensor_fault` | A degraded instrument in use (see [Instrument Health](digital-twin.md#instrument-health)) | Instrument wears further; analysis may be provisional | Continue |
 | `unknown` | Generic fallback | — | Retry, then safe mode |

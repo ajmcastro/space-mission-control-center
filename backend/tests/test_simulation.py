@@ -440,3 +440,26 @@ class TestFaultProtectionV7:
         dumped = make_rover().model_dump(mode="json")["sol_state"]
         assert dumped["anomalies_this_sol"] == 0 and dumped["anomaly_limit"] == 4
         assert Rover.model_validate(make_rover().model_dump(mode="json")).sol_state.anomaly_limit == 4
+
+
+class TestLowBatteryStopsTheActivity:
+    async def test_rover_below_the_threshold_does_not_move(self):
+        from core.events.memory_bus import InMemoryEventBus
+        from core.models.anomaly import AnomalyType
+        from core.models.command import Command, CommandStatus, CommandType
+        from core.models.rover import Rover
+        from services.simulation_service.executor import CommandExecutor
+
+        cells = [[Cell(x=x, y=y, terrain=TerrainType.FLAT, revealed=True) for x in range(4)] for y in range(4)]
+        env = Environment(id="low-env", grid=Grid(width=4, height=4, cells=cells))
+        rover = Rover(name="Low", mission_id="m", x=0, y=0)
+        rover.battery = rover.spec.max_battery * 0.10
+        executor = CommandExecutor(InMemoryEventBus())
+        executor._anomaly_engine = AnomalyEngine(
+            wheel_stuck_prob=0.0, energy_spike_prob=0.0, comm_loss_prob=0.0, geyser_hazard_prob=0.0)
+        cmd = Command(type=CommandType.MOVE, mission_id="m", rover_id=rover.id, target_x=1, target_y=0)
+        done, anomaly = await executor.execute(cmd, rover, env, session=None)
+        assert anomaly is not None and anomaly.type == AnomalyType.LOW_BATTERY
+        assert done.status == CommandStatus.FAILED and (rover.x, rover.y) == (0, 0)
+        assert rover.battery == rover.spec.max_battery * 0.10
+

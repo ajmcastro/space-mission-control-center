@@ -31,28 +31,40 @@ _OPERATIONS_FACTS = (
     "Operating facts (do not contradict them): "
     "Rovers are powered by an RTG, not solar panels. Battery comes back in two ways only: an automatic rest/charge "
     "phase restores {recharge:.0f} units, and resolving a low_battery anomaly recharges the rover to full "
-    "({capacity:.0f} units) and returns it to idle. Below {safe_pct:.0f}% battery a rover raises a critical "
-    "low_battery anomaly and enters safe mode. "
+    "({capacity:.0f} units) and returns it to idle. Before each activity the rover first rests as many times as "
+    "the activity needs to fit above its battery reserve; only then does it check its battery, and below "
+    "{safe_pct:.0f}% it raises a critical low_battery anomaly instead of acting and enters safe mode. So a parked "
+    "rover with a low battery rests back up when it is next tasked and raises no anomaly; low_battery comes from "
+    "energy spikes (or a reserve set below the threshold). An idle rover raises nothing until it next acts. "
     "Safe mode is not an anomaly of its own: it ends when ground resolves the anomaly that caused it (see the "
     "safe-mode reason and the rover's pending anomalies). "
     "Plans contain only MOVE and COLLECT_SAMPLE steps; rest/charge phases are not plan steps. The rover inserts them "
     "itself before any activity (a plan step, an onboard analysis or a recalibration) that would exceed its drive "
     "steps per sol or take its battery below the reserve, so activities never run the battery under the reserve. "
-    "A rover with nothing to do, or in safe mode, does not rest. "
+    "A rover with nothing to do, or in safe mode, does not rest. A rest uses no drive steps: it ends the sol, and the "
+    "next sol starts with the full drive-step budget. A flat drive step costs about {move:.0f} units (more uphill, on "
+    "rough ground or when turning) and a sample {sample:.0f}, so one rest covers many steps; a rover just above its "
+    "reserve rests once and then carries on. "
     "Battery changes only when the rover acts (driving, sampling, an onboard analysis, a recalibration) or "
     "recharges; it does not drain while the rover is idle, waiting or in safe mode (there are no heater or comms draws). "
     "Instrument health % and battery % are unrelated: the instrument thresholds (degraded, offline) apply to "
     "instrument health only. "
-    "Plume fallout follows the wind and the erupting vents and is recomputed automatically; editing the terrain "
-    "changes terrain types and samples, and clearing the shared hazard map removes anomaly marks, so neither changes fallout. "
+    "Plume fallout follows the wind and the erupting vents and is recomputed automatically. A rover acting on a "
+    "fallout cell may raise a medium geyser_proximity anomaly (more likely at higher density) and wears its camera; "
+    "a parked rover is unaffected. "
+    "Editing the terrain is scenario authoring (terrain types, samples, vent state), not an operational fix: it "
+    "cannot mark or flag hazards, and there is no manual hazard marking; clearing the shared hazard map removes "
+    "anomaly marks. Neither changes fallout. "
     "Recommend approving an AEGIS target only if the context lists a pending proposal. "
     "Dismissing and resolving an anomaly are the same ground action with the same effect; the anomaly stays in the "
     "history, marked resolved, and nothing is deleted. "
     "Sample analysis is onboard only, by the rover's spectrometer; there is no lab. A sample goes collected -> "
     "analysing -> analysed -> archived: an archived sample has already been analysed, and only collected samples "
     "can still be analysed. "
-    "Energy spikes drain 10% of capacity at once, after the rover's budget check, so they can take a rover below "
-    "its reserve. "
+    "An energy spike is a random thermal power fault (about a 3% chance per drive or sampling step, doubled below 60 K); it is "
+    "not caused by the terrain, slope or vents, does not cluster at a place, and predicts nothing about the cells "
+    "around it. It drains 10% of capacity at once, after the rover's budget check, so it can take a rover below "
+    "its reserve, and the rover carries on. "
     "The autonomy level only decides what a rover does once its plan's objectives run out (supervised: "
     "propose an AEGIS target and wait; semi or fully autonomous: pick one itself); every rover executes its "
     "plan the same way, with no ground checkpoints. "
@@ -60,8 +72,9 @@ _OPERATIONS_FACTS = (
     "not a number of detours; it does not limit hazard reroutes, which are separate. "
     "The battery reserve is a floor the rover keeps by resting before activities; it never triggers safe mode, "
     "only the low-battery threshold does. "
-    "Only terrain-caused anomalies (wheel_stuck, path_blocked, geyser_proximity and, slightly, energy_spike or "
-    "sensor_fault) mark the shared hazard map; low_battery and comm_loss never do. "
+    "The shared hazard map is marked automatically from anomalies: wheel_stuck, path_blocked and geyser_proximity "
+    "add strong marks, energy_spike and sensor_fault only a token one, and low_battery and comm_loss none. Marks "
+    "are listed in the context when they exist; do not tell ground to review or add them. "
     "Ground cannot uplink MOVE, CHARGE or WAIT commands. The only ground actions are: resolve or dismiss "
     "anomalies (which returns a stuck, comm-lost or safe-mode rover to service), generate a new plan (A*, RL or "
     "multi-rover coordination) and execute it, send a rover to a target cell, approve or reject an AEGIS target, "
@@ -73,7 +86,9 @@ _OPERATIONS_FACTS = (
     "Coordinates are (x, y) cells: x grows to the east, y grows to the south (down the map). "
     "Battery figures are in battery units, not watts. "
     "A plan's battery figure is what its steps are estimated to use, not the rover's charge; use the "
-    "rover's own battery line for its state of charge."
+    "rover's own battery line for its state of charge. "
+    "If a figure contradicts these facts (older missions were recorded before some rules existed), say it is "
+    "inconsistent with current rules and do not invent a cause or a mechanism for it."
 )
 
 _SYSTEM_PROMPT = (
@@ -86,6 +101,27 @@ _SYSTEM_PROMPT = (
     "battery budget risks, terrain or geyser hazards, objective completion status, and "
     "recommended next actions, choosing only from the ground actions listed in the operating facts. "
     "Use bullet points for clarity. Be technically precise."
+)
+
+_MISSION_SYSTEM_PROMPT = (
+    "You are the flight director for the Enceladus rover program on Saturn's moon. You receive the current "
+    "state of one mission: objectives, each rover's state, the anomaly counts, the sample registry by state, "
+    "the shared hazard map and the terrain (vents, wind, fallout). Brief the ground team on where the mission "
+    "stands: progress and what is left, each rover's condition and readiness, the risks that matter for the "
+    "remaining objectives, and recommended next actions, choosing only from the ground actions listed in the "
+    "operating facts. Report only what the data shows; for anything it does not cover, say it is not in the "
+    "data rather than guessing. Use short sections and bullet points. Be technically precise."
+)
+
+_ANOMALY_SYSTEM_PROMPT = (
+    "You are the fault protection engineer for an Enceladus rover. You receive one anomaly: its type, "
+    "severity, description and where it was detected, the onboard impact and the rule-based ground "
+    "recommendations, the rover's state now and its recent anomaly history. Explain to the ground team what "
+    "happened and why (only causes the data and the operating facts support; events far apart in time or "
+    "place are not one cascade), what the onboard fault protection did, the rover's condition now, and the "
+    "recovery steps in order, choosing only from the ground actions listed in the operating facts. Keep it "
+    "focused on this anomaly: no planner, science or sol-budget review beyond what the recovery needs. Use "
+    "short sections and bullet points; be specific with numbers."
 )
 
 _SAMPLES_SYSTEM_PROMPT = (
@@ -136,7 +172,8 @@ def environment_summary(env) -> list[str]:
     fallout = [c for row in env.grid.cells for c in row if c.fallout > 0]
     lines.append(
         f"Wind: blowing toward the {physics.compass_toward(env.wind.direction_deg)} of the map, strength "
-        f"{env.wind.speed:.2f} of 1; fallout lands downwind of erupting vents; {len(fallout)} cell(s) under plume fallout"
+        f"{env.wind.speed:.2f} of 1; fallout lands on the {physics.compass_toward(env.wind.direction_deg)} side of "
+        f"erupting vents (downwind); {len(fallout)} cell(s) under plume fallout"
     )
     if fallout:
         lines.append("  Fallout cells (x,y:density): " + ", ".join(
@@ -159,13 +196,15 @@ def rover_summary(rover, pending_anomalies=()) -> list[str]:
         f"RTG-powered; sol {sol.sol}, {sol.steps_this_sol}/{budget.max_steps_per_sol} drive steps this sol, "
         f"battery reserve {budget.battery_reserve_pct:.0f}% (low-battery safe mode below "
         f"{settings.fps_safe_mode_battery_pct:.0f}%), autonomy {rover.autonomy_level.value}, "
-        f"deviation budget {rover.deviation_budget} cell(s) off the route, {rover.samples_collected} sample(s) collected"
+        f"deviation budget {rover.deviation_budget} cell(s) off the route, {rover.samples_collected} sample(s) collected; "
+        f"so far {sol.rests} rest phase(s), {rover.opportunistic_detours} opportunistic detour(s), "
+        f"{rover.hazard_reroutes} hazard reroute(s)"
     ]
     if rover.safe_mode_reason:
         lines.append(f"  Safe-mode reason: {rover.safe_mode_reason} (ground resolves the anomaly to restore it)")
     worn = [f"{i.kind.value} {i.status.value} ({i.health:.0f}%)" for i in rover.instruments if i.status.value != "nominal"]
-    if worn:
-        lines.append("  Instruments not nominal: " + ", ".join(worn))
+    lines.append("  Instruments not nominal: " + ", ".join(worn) if worn
+                 else "  Instruments: camera, drill and spectrometer all nominal")
     lines.append(
         "  Pending anomalies (ground resolves these): " + "; ".join(
             f"{a.type.value} ({a.severity.value}) at ({a.x},{a.y}): {a.description}" for a in pending_anomalies
@@ -177,7 +216,8 @@ def rover_summary(rover, pending_anomalies=()) -> list[str]:
 def with_operating_facts(system: str) -> str:
     facts = _OPERATIONS_FACTS.format(
         recharge=settings.sol_recharge, capacity=settings.rover_battery_capacity,
-        safe_pct=settings.fps_safe_mode_battery_pct,
+        safe_pct=settings.fps_safe_mode_battery_pct, move=settings.rover_move_cost,
+        sample=settings.rover_sample_cost,
     )
     return f"{system}\n\n{facts}"
 
@@ -350,6 +390,7 @@ class ExplainabilityService:
             "samples": {
                 "total": len(samples),
                 "by_state": self._count_by(samples, "state"),
+                "can_be_analysed_now": sum(s.state.value == "collected" for s in samples),
             },
             "shared_hazard_map_marked_cells": len({(m.x, m.y) for m in marks}),
             "environment": "\n".join(environment_summary(env)) if env else None,
@@ -366,6 +407,8 @@ class ExplainabilityService:
         history = [o for o in await self._anomalies.get_for_mission(session, a.mission_id)
                    if o.rover_id == a.rover_id] if rover else []
         others = [o for o in history if o.resolution.value == "pending"]
+        samples = [s for s in await self._samples.list_for_mission(session, a.mission_id)
+                   if s.rover_id == a.rover_id] if rover else []
         return {
             "anomaly_id": anomaly_id,
             "type": a.type.value,
@@ -379,9 +422,14 @@ class ExplainabilityService:
             "recommended_actions": self._anomaly_recommendations(a),
             "rover_now": "\n".join(rover_summary(rover, others)) if rover else None,
             "rover_anomaly_history": [
-                f"{o.detected_at.isoformat()} {o.type.value} ({o.severity.value}, {o.resolution.value}): {o.description}"
+                f"{o.detected_at.isoformat()} {o.type.value} ({o.severity.value}, {o.resolution.value}) "
+                f"at ({o.x},{o.y}): {o.description}"
                 for o in history[-10:]
             ],
+            "rover_samples": {
+                "by_state": self._count_by(samples, "state"),
+                "can_be_analysed_now": sum(s.state.value == "collected" for s in samples),
+            },
         }
 
     async def explain_samples(self, session: AsyncSession, mission_id: str) -> dict:
@@ -503,9 +551,11 @@ class ExplainabilityService:
             context = data.get("llm_context", json.dumps(data, default=str))
         elif subject == "mission":
             data = await self.explain_mission(session, subject_id)
+            system = _MISSION_SYSTEM_PROMPT
             context = json.dumps({k: v for k, v in data.items() if k != "decision_log"}, default=str)
         else:
             data = await self.explain_anomaly(session, subject_id)
+            system = _ANOMALY_SYSTEM_PROMPT
             context = json.dumps(data, default=str)
 
         if "error" in data:
