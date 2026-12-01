@@ -356,7 +356,7 @@ class MyPlanner:
 3. Give it a Fault Protection rule in `simulation_service/fault_protection.py::_decide` (anything unhandled falls through to retry-once-then-safe-mode).
 4. Set its hazard-map penalty in `HAZARD_PENALTY` (`core/models/hazard.py`); use `0` if it is not caused by the terrain.
 5. Add instrument wear in `simulation_service/instruments.py` if it should wear an instrument.
-6. Add impact and recommendation text in `explainability_service/service.py` (`_anomaly_impact`, `_anomaly_recommendations`).
+6. Add impact and recommendation text in `explainability_service/service.py` (`_anomaly_impact`, `_anomaly_recommendations`). Recommend only real ground actions (the list in `_OPERATIONS_FACTS`), never commands ground cannot send; a test checks the texts for invented ones.
 7. Add an icon in `ANOMALY_ICON` (`frontend/src/theme/semantic.ts`).
 8. Add tests, and a row in the Anomaly Behavior table of [Autonomy](autonomy.md#anomaly-behavior).
 
@@ -405,6 +405,13 @@ For plans, `_build_llm_context()` and `explain_plan()` assemble the user message
 - the shared hazard map's marked cells, with the anomaly type and reporting rover (or that there are none);
 - the planner metadata (coordinator, assigned objectives, hazard avoidance, sol forecast, route physics: turns, climb, descent, fallout steps, vent crossings);
 - opportunistic detours and hazard reroutes recorded while the plan ran.
+
+The other subjects send structured JSON. The mission explanation carries:
+- the objectives list, and every rover through the same `rover_summary` as the plan context;
+- anomalies split into pending and resolved;
+- samples by state, and the number of hazard-map cells.
+
+The anomaly explanation adds the rover's current state, and notes that readings in the description date from detection. The science brief explains the sample lifecycle (an archived sample is already analysed) and what a null spectrometer health means.
 
 Extend those functions to feed Claude more context. The LLM is an explanation layer only; it never changes operational state.
 

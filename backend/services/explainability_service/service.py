@@ -45,7 +45,9 @@ _OPERATIONS_FACTS = (
     "Plume fallout follows the wind and the erupting vents and is recomputed automatically; editing the terrain "
     "changes terrain types and samples, and clearing the shared hazard map removes anomaly marks, so neither changes fallout. "
     "Recommend approving an AEGIS target only if the context lists a pending proposal. "
-    "Dismissing and resolving an anomaly are the same ground action with the same effect. "
+    "Dismissing and resolving an anomaly are the same ground action with the same effect; the anomaly stays in the "
+    "history, marked resolved, and nothing is deleted. "
+    "Sample analysis is onboard only, by the rover's spectrometer; there is no lab. "
     "The autonomy level only decides what a rover does once its plan's objectives run out (supervised: "
     "propose an AEGIS target and wait; semi or fully autonomous: pick one itself); every rover executes its "
     "plan the same way, with no ground checkpoints. "
@@ -116,6 +118,31 @@ def _route_battery(plan, env) -> float | None:
     total = settings.rover_move_cost * (first.terrain_cost if first else 1.0)
     total += sum(physics.path_battery(settings.rover_move_cost, env, route))
     return total
+
+
+def rover_summary(rover, pending_anomalies=()) -> list[str]:
+    """The rover as Claude should see it now: state, charge against capacity and thresholds,
+    budgets, safe-mode reason, worn instruments and the anomalies ground still has to resolve."""
+    sol, budget = rover.sol_state, rover.budget
+    lines = [
+        f"Rover {rover.name}: state {rover.state.value}, at ({rover.x},{rover.y}), "
+        f"battery {rover.battery:.0f}/{rover.spec.max_battery:.0f} units ({rover.battery_pct:.1f}%), "
+        f"RTG-powered; sol {sol.sol}, {sol.steps_this_sol}/{budget.max_steps_per_sol} drive steps this sol, "
+        f"battery reserve {budget.battery_reserve_pct:.0f}% (low-battery safe mode below "
+        f"{settings.fps_safe_mode_battery_pct:.0f}%), autonomy {rover.autonomy_level.value}, "
+        f"deviation budget {rover.deviation_budget} cell(s) off the route, {rover.samples_collected} sample(s) collected"
+    ]
+    if rover.safe_mode_reason:
+        lines.append(f"  Safe-mode reason: {rover.safe_mode_reason} (ground resolves the anomaly to restore it)")
+    worn = [f"{i.kind.value} {i.status.value} ({i.health:.0f}%)" for i in rover.instruments if i.status.value != "nominal"]
+    if worn:
+        lines.append("  Instruments not nominal: " + ", ".join(worn))
+    lines.append(
+        "  Pending anomalies (ground resolves these): " + "; ".join(
+            f"{a.type.value} ({a.severity.value}) at ({a.x},{a.y}): {a.description}" for a in pending_anomalies
+        ) if pending_anomalies else "  Pending anomalies: none"
+    )
+    return lines
 
 
 def with_operating_facts(system: str) -> str:
@@ -259,6 +286,10 @@ class ExplainabilityService:
 
         completed_objs = [o for o in mission.objectives if o.completed]
         pending_objs = [o for o in mission.objectives if not o.completed]
+        open_anomalies = [a for a in anomalies if a.resolution.value == "pending"]
+        rovers = await self._rovers.list_for_mission(session, mission_id)
+        samples = await self._samples.list_for_mission(session, mission_id)
+        marks = await HazardRepository().list_for_mission(session, mission_id)
 
         return {
             "mission_id": mission_id,
@@ -269,33 +300,55 @@ class ExplainabilityService:
                 "total": len(mission.objectives),
                 "completed": len(completed_objs),
                 "pending": len(pending_objs),
+                "list": [
+                    {"type": o.type.value, "target": [o.target_x, o.target_y], "priority": o.priority,
+                     "completed": o.completed}
+                    for o in sorted(mission.objectives, key=lambda o: o.priority)
+                ],
             },
+            "rovers": [
+                "\n".join(rover_summary(r, [a for a in open_anomalies if a.rover_id == r.id])) for r in rovers
+            ],
             "anomalies": {
                 "total": len(anomalies),
+                "pending": len(open_anomalies),
+                "resolved": len(anomalies) - len(open_anomalies),
+                "note": "only pending anomalies need ground action; resolved ones are history",
                 "by_severity": self._count_by(anomalies, "severity"),
                 "by_type": self._count_by(anomalies, "type"),
             },
+            "samples": {
+                "total": len(samples),
+                "by_state": self._count_by(samples, "state"),
+            },
+            "shared_hazard_map_marked_cells": len({(m.x, m.y) for m in marks}),
             "telemetry_events": len(telemetry),
-            "rover_count": len(mission.rover_ids),
+            "rover_count": len(rovers),
             "decision_log": await self._build_decision_log(session, mission_id),
         }
 
     async def explain_anomaly(self, session: AsyncSession, anomaly_id: str) -> dict:
-        anomalies = await self._anomalies.get_all(session)
-        for a in anomalies:
-            if a.id == anomaly_id:
-                return {
-                    "anomaly_id": anomaly_id,
-                    "type": a.type.value,
-                    "severity": a.severity.value,
-                    "description": a.description,
-                    "location": {"x": a.x, "y": a.y},
-                    "detected_at": a.detected_at.isoformat(),
-                    "resolution": a.resolution.value,
-                    "impact_analysis": self._anomaly_impact(a),
-                    "recommended_actions": self._anomaly_recommendations(a),
-                }
-        return {"error": "Anomaly not found"}
+        a = await self._anomalies.get(session, anomaly_id)
+        if a is None:
+            return {"error": "Anomaly not found"}
+        rover = await self._rovers.get(session, a.rover_id) if a.rover_id else None
+        others = [
+            o for o in await self._anomalies.get_for_mission(session, a.mission_id)
+            if o.rover_id == a.rover_id and o.resolution.value == "pending"
+        ] if rover else []
+        return {
+            "anomaly_id": anomaly_id,
+            "type": a.type.value,
+            "severity": a.severity.value,
+            "description": a.description,
+            "description_note": "readings in the description are from detection time; the rover's current state is below",
+            "location_at_detection": {"x": a.x, "y": a.y},
+            "detected_at": a.detected_at.isoformat(),
+            "resolution": a.resolution.value,
+            "impact_analysis": self._anomaly_impact(a),
+            "recommended_actions": self._anomaly_recommendations(a),
+            "rover_now": "\n".join(rover_summary(rover, others)) if rover else None,
+        }
 
     async def explain_samples(self, session: AsyncSession, mission_id: str) -> dict:
         mission = await self._missions.get(session, mission_id)
@@ -306,6 +359,15 @@ class ExplainabilityService:
             return {"error": "No samples have been collected on this mission yet."}
         return {
             "mission": mission.name,
+            "field_notes": {
+                "state": "lifecycle collected -> analysing -> analysed -> archived. An archived sample has already been "
+                         "analysed (its results are in 'analysis') and catalogued; it cannot be analysed again. Only "
+                         "'collected' samples can still be analysed, onboard, by the collecting rover's spectrometer",
+                "analysis.spectrometer_health": "the spectrometer's health when the analysis ran; null for analyses made "
+                                                "before instrument health was tracked, which are not provisional",
+                "analysis.provisional": "true when the spectrometer was degraded or faulted during the run",
+                "geyser_distance_cells": "Chebyshev distance in grid cells to the nearest vent at collection time",
+            },
             "samples": [
                 {
                     "code": s.code,
@@ -458,25 +520,7 @@ class ExplainabilityService:
             battery_line,
         ]
         if rover is not None:
-            sol, budget = rover.sol_state, rover.budget
-            lines.append(
-                f"Rover {rover.name}: state {rover.state.value}, at ({rover.x},{rover.y}), "
-                f"battery {rover.battery:.0f}/{rover.spec.max_battery:.0f} units ({rover.battery_pct:.1f}%), "
-                f"RTG-powered; sol {sol.sol}, {sol.steps_this_sol}/{budget.max_steps_per_sol} drive steps this sol, "
-                f"battery reserve {budget.battery_reserve_pct:.0f}% (low-battery safe mode below "
-                f"{settings.fps_safe_mode_battery_pct:.0f}%), autonomy {rover.autonomy_level.value}, "
-                f"deviation budget {rover.deviation_budget} cell(s) off the route"
-            )
-            if rover.safe_mode_reason:
-                lines.append(f"  Safe-mode reason: {rover.safe_mode_reason} (ground resolves the anomaly to restore it)")
-            worn = [f"{i.kind.value} {i.status.value} ({i.health:.0f}%)" for i in rover.instruments if i.status.value != "nominal"]
-            if worn:
-                lines.append("  Instruments not nominal: " + ", ".join(worn))
-            lines.append(
-                "  Pending anomalies (ground resolves these): " + "; ".join(
-                    f"{a.type.value} ({a.severity.value}) at ({a.x},{a.y}): {a.description}" for a in pending_anomalies
-                ) if pending_anomalies else "  Pending anomalies: none"
-            )
+            lines.extend(rover_summary(rover, pending_anomalies))
         if mission:
             completed = sum(1 for o in mission.objectives if o.completed)
             lines.append(f"Objectives: {len(mission.objectives)} ({completed} completed)")
@@ -595,9 +639,9 @@ class ExplainabilityService:
         impact_map = {
             AnomalyType.WHEEL_STUCK: "Rover halted. Mission progress paused until recovery.",
             AnomalyType.COMM_LOSS: "Command uplink interrupted. Rover operating on last known state.",
-            AnomalyType.ENERGY_SPIKE: "Battery reduced by ~10%. Remaining range decreased.",
-            AnomalyType.LOW_BATTERY: "Risk of power-down. Immediate charging or abort recommended.",
-            AnomalyType.GEYSER_PROXIMITY: "Thermal and pressure hazard. Rover halted for safety.",
+            AnomalyType.ENERGY_SPIKE: "Battery reduced by 10% of capacity. Remaining range decreased.",
+            AnomalyType.LOW_BATTERY: "Rover enters safe mode below the low-battery threshold and stays there until ground resolves this anomaly.",
+            AnomalyType.GEYSER_PROXIMITY: "Vent eruption or plume fallout. Rover halted for safety.",
             AnomalyType.SENSOR_FAULT: "Science data may be unreliable.",
             AnomalyType.PATH_BLOCKED: "Current route is impassable. Replanning required.",
             AnomalyType.UNKNOWN: "Unknown impact. Manual review required.",
@@ -606,14 +650,36 @@ class ExplainabilityService:
 
     def _anomaly_recommendations(self, anomaly) -> list[str]:
         from core.models.anomaly import AnomalyType
+        # Only real ground actions; the onboard Fault Protection response comes first.
         recs_map = {
-            AnomalyType.WHEEL_STUCK: ["Wait for auto-recovery", "Command WAIT then retry MOVE", "Replan route avoiding terrain"],
-            AnomalyType.COMM_LOSS: ["Wait for link recovery", "Rover will enter safe mode autonomously"],
-            AnomalyType.ENERGY_SPIKE: ["Continue with reduced range estimate", "Consider CHARGE command"],
-            AnomalyType.LOW_BATTERY: ["Issue CHARGE command immediately", "Abort non-critical objectives"],
-            AnomalyType.GEYSER_PROXIMITY: ["Replan route away from geyser zone", "Wait for geyser dormancy window"],
-            AnomalyType.PATH_BLOCKED: ["Replan with updated terrain map"],
-            AnomalyType.SENSOR_FAULT: ["Mark samples as provisional", "Run sensor self-test sequence"],
-            AnomalyType.UNKNOWN: ["Manual operator review required"],
+            AnomalyType.WHEEL_STUCK: [
+                "Fault protection retries, then reverses to the previous cell (at once, with a replan, on a steep slope)",
+                "If the rover ends in safe mode, resolve this anomaly, then generate and execute a new plan",
+                "The cell is now on the shared hazard map, so new plans avoid it",
+            ],
+            AnomalyType.COMM_LOSS: [
+                "Fault protection waits for the link; repeated losses put the rover in safe mode",
+                "Resolve this anomaly to return a comm-lost or safe-mode rover to idle",
+            ],
+            AnomalyType.ENERGY_SPIKE: [
+                "No action needed: the rover continues, and later rest phases recover the charge",
+            ],
+            AnomalyType.LOW_BATTERY: [
+                "Resolve this anomaly: it recharges the rover to full and returns it to idle",
+                "Then generate and execute a new plan for the remaining objectives",
+            ],
+            AnomalyType.GEYSER_PROXIMITY: [
+                "Fault protection replans around the vent, or enters safe mode if no route exists",
+                "If the rover is in safe mode, resolve this anomaly and replan; planners time vent crossings with the eruption forecasts",
+            ],
+            AnomalyType.PATH_BLOCKED: [
+                "Fault protection replans automatically; with no route the rover enters safe mode",
+                "Then change the objectives or edit the terrain, resolve this anomaly and replan",
+            ],
+            AnomalyType.SENSOR_FAULT: [
+                "Recalibrate the instrument from the Instruments tab once the rover is parked",
+                "Analyses run on a degraded spectrometer are marked provisional",
+            ],
+            AnomalyType.UNKNOWN: ["Review the telemetry, then resolve this anomaly to return the rover to idle"],
         }
         return recs_map.get(anomaly.type, ["Manual review required"])

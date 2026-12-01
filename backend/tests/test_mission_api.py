@@ -1100,3 +1100,61 @@ class TestClaudeContext:
         assert data["battery_units"] == 1000.0 and "requires" in data["recalibration"]
         assert "not battery" in data["field_notes"]["health"]
         assert "one COLLECT_SAMPLE" in data["field_notes"]["use"] and "no reserve applies" in data["recalibration"]["requires"]
+
+
+class TestExplainContexts:
+    """Mission, anomaly and samples explanations: only real ground actions, current rover state."""
+
+    def test_anomaly_recommendations_use_only_real_ground_actions(self):
+        from core.models.anomaly import Anomaly, AnomalySeverity, AnomalyType
+        from services.explainability_service.service import ExplainabilityService
+        svc = ExplainabilityService()
+        for t in AnomalyType:
+            recs = " ".join(svc._anomaly_recommendations(Anomaly(
+                type=t, severity=AnomalySeverity.MEDIUM, mission_id="m", rover_id="r", x=0, y=0, description="")))
+            for invented in ("CHARGE", "WAIT", "Abort", "self-test"):
+                assert invented not in recs, (t, recs)
+
+    async def test_mission_and_anomaly_contexts_show_status_and_rover(self, client: AsyncClient):
+        from core.database import AsyncSessionLocal
+        from core.models.anomaly import Anomaly, AnomalySeverity, AnomalyType
+        from core.repositories import AnomalyRepository
+        from services.explainability_service.service import ExplainabilityService
+        m = (await client.post("/api/v1/missions/", json={"name": "Contexts", "objectives": [
+            {"type": "reach_waypoint", "target_x": 2, "target_y": 1, "priority": 1}]})).json()
+        rover = (await client.post("/api/v1/simulation/rovers", json={"mission_id": m["id"], "name": "Cx"})).json()
+        async with AsyncSessionLocal() as session:
+            repo = AnomalyRepository()
+            spike = Anomaly(type=AnomalyType.ENERGY_SPIKE, severity=AnomalySeverity.LOW, mission_id=m["id"],
+                            rover_id=rover["id"], x=0, y=0, description="spike")
+            low = Anomaly(type=AnomalyType.LOW_BATTERY, severity=AnomalySeverity.CRITICAL, mission_id=m["id"],
+                          rover_id=rover["id"], x=0, y=0, description="Battery critically low: 12.0%")
+            await repo.append(session, spike)
+            await repo.append(session, low)
+            await repo.resolve(session, spike.id, "ignored")
+            await session.commit()
+            svc = ExplainabilityService()
+            mission = await svc.explain_mission(session, m["id"])
+            anomaly = await svc.explain_anomaly(session, low.id)
+        assert mission["anomalies"]["pending"] == 1 and mission["anomalies"]["resolved"] == 1
+        assert mission["objectives"]["list"][0]["target"] == [2, 1] and mission["rover_count"] == 1
+        assert mission["rovers"][0].startswith("Rover Cx: state idle") and "low_battery (critical)" in mission["rovers"][0]
+        assert anomaly["rover_now"].startswith("Rover Cx: state idle, at (0,0), battery 1000/1000")
+        assert anomaly["recommended_actions"][0].startswith("Resolve this anomaly: it recharges the rover to full")
+
+    async def test_samples_context_explains_the_lifecycle(self, client: AsyncClient):
+        from core.database import AsyncSessionLocal
+        from core.models.environment import TerrainType
+        from core.models.sample import Sample
+        from core.repositories import SampleRepository
+        from services.explainability_service.service import ExplainabilityService
+        m = (await client.post("/api/v1/missions/", json={"name": "Sample notes", "objectives": []})).json()
+        async with AsyncSessionLocal() as session:
+            await SampleRepository().save(session, Sample(
+                code="ENC-001", mission_id=m["id"], rover_id="r", rover_name="R", x=1, y=1, terrain=TerrainType.ROCKY))
+            await session.commit()
+            data = await ExplainabilityService().explain_samples(session, m["id"])
+        notes = data["field_notes"]
+        assert "An archived sample has already been analysed" in notes["state"]
+        assert "null for analyses made before instrument health was tracked" in notes["analysis.spectrometer_health"]
+        assert data["samples"][0]["state"] == "collected"
