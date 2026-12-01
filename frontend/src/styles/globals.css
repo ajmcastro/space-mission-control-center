@@ -649,6 +649,16 @@ h1, h2, h3, h4 { margin: 0; letter-spacing: -0.01em; }
 .prose li { margin-bottom: 3px; }
 .prose code { font-family: var(--font-mono); font-size: 11.5px; padding: 1px 5px; border-radius: 4px; background: var(--surface-2); border: 1px solid var(--border); color: var(--c-ok); }
 .prose blockquote { margin: 6px 0; padding-left: 10px; border-left: 2px solid var(--border-strong); color: var(--text-sec); }
+.prose h4 { font-size: 12px; color: var(--text-sec); margin: 8px 0 4px; }
+.prose strong { color: var(--text); font-weight: 650; }
+.prose hr { border: 0; border-top: 1px solid var(--border); margin: 12px 0; }
+.prose li > ul, .prose li > ol { margin: 3px 0 4px; }
+.prose-table { overflow-x: auto; margin: 6px 0 12px; border: 1px solid var(--border); border-radius: 6px; }
+.prose table { border-collapse: collapse; width: 100%; font-size: 11.5px; line-height: 1.5; }
+.prose th, .prose td { padding: 5px 9px; text-align: left; vertical-align: top; border-bottom: 1px solid var(--border); }
+.prose th { background: var(--surface-2); color: var(--text-sec); font-weight: 650; white-space: nowrap; }
+.prose tr:last-child td { border-bottom: 0; }
+.prose td code, .prose th code { white-space: nowrap; }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.001ms !important; transition-duration: 0.001ms !important; }

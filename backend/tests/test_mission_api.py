@@ -1026,3 +1026,24 @@ class TestRlPolicyApi:
         bad = await client.post("/api/v1/planning/auto", json={
             "mission_id": m["id"], "rover_id": rover["id"], "planner": "rl", "rl_policy": "random"})
         assert bad.status_code == 422
+
+
+class TestClaudeContext:
+    """What the plan analysis tells Claude: the rover's real state and the operating facts."""
+
+    async def test_plan_context_has_rover_state_and_labelled_battery(self, client: AsyncClient):
+        m = await TestEnvironmentEditing._flat_mission(
+            client, [{"type": "reach_waypoint", "target_x": 3, "target_y": 0, "priority": 1}], name="Claude context")
+        rover = (await client.post("/api/v1/simulation/rovers", json={"mission_id": m["id"], "name": "Ctx"})).json()
+        plan = (await client.post("/api/v1/planning/auto", json={"mission_id": m["id"], "rover_id": rover["id"]})).json()
+        context = (await client.get(f"/api/v1/explain/plan/{plan['id']}")).json()["llm_context"]
+        assert f"Rover Ctx: state idle, at (0,0), battery 1000/1000 units (100.0%), RTG-powered" in context
+        assert "Planned battery use (sum of this plan's step estimates, not the rover's charge): 30.0 units" in context
+        assert "unknown, not zero" not in context
+        assert "Wind: blowing toward the" in context and "Geyser vents:" in context
+
+    def test_operating_facts_rule_out_invented_capabilities(self):
+        from services.explainability_service.service import with_operating_facts
+        system = with_operating_facts("Prompt.")
+        assert system.startswith("Prompt.") and "RTG, not solar panels" in system
+        assert "cannot uplink MOVE, CHARGE or WAIT" in system and "y grows to the south" in system

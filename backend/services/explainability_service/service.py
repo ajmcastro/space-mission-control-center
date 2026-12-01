@@ -10,6 +10,7 @@ import structlog
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.config import settings
+from core.models import physics
 from services.simulation_service.instruments import fault_probability, recommend, uses_until_degraded
 from core.repositories import (
     MissionRepository,
@@ -23,15 +24,34 @@ from core.repositories import (
 
 log = structlog.get_logger(__name__)
 
+# Facts about the simulated rover and ground segment that every analysis must respect, so
+# Claude does not recommend capabilities the system does not have.
+_OPERATIONS_FACTS = (
+    "Operating facts (do not contradict them): "
+    "Rovers are powered by an RTG, not solar panels; battery is recovered only by resting between sols "
+    "(an automatic rest/charge phase restores {recharge:.0f} units) or when ground resolves a low_battery anomaly. "
+    "Ground cannot uplink MOVE, CHARGE or WAIT commands. The only ground actions are: resolve or dismiss "
+    "anomalies (which returns a stuck, comm-lost or safe-mode rover to service), generate a new plan (A*, RL or "
+    "multi-rover coordination) and execute it, send a rover to a target cell, approve or reject an AEGIS target, "
+    "change a rover's autonomy level, deviation budget, drive steps per sol or battery reserve, command an onboard "
+    "sample analysis, recalibrate an instrument, edit the terrain, and clear the shared hazard map. Every rover "
+    "command waits for the next uplink window; terrain edits and hazard-map clears do not. "
+    "Coordinates are (x, y) cells: x grows to the east, y grows to the south (down the map). "
+    "Battery figures are in battery units, not watts. "
+    "A plan's battery figure is what its steps are estimated to use, not the rover's charge; use the "
+    "rover's own battery line for its state of charge."
+)
+
 _SYSTEM_PROMPT = (
     "You are an expert mission controller for the Enceladus rover program on Saturn's moon. "
     "Explain the following mission data in clear, concise language for ground operators. "
-    "Cover: planner strategy, key non-MOVE operations (sample collection, charging, waits), "
+    "Cover: planner strategy, key non-MOVE operations (sample collection, analyses, rest phases), "
     "any opportunistic science deviations the rover made on its own and why, "
     "how the shared hazard map shaped the route and any hazard reroutes (which rover's anomaly it learned from), "
     "how the plan splits into sols under the rover's resource budget (rest/charge phases, refused samples), "
     "battery budget risks, terrain or geyser hazards, objective completion status, and "
-    "recommended next actions. Use bullet points for clarity. Be technically precise."
+    "recommended next actions, choosing only from the ground actions listed in the operating facts. "
+    "Use bullet points for clarity. Be technically precise."
 )
 
 _SAMPLES_SYSTEM_PROMPT = (
@@ -53,6 +73,10 @@ _INSTRUMENTS_SYSTEM_PROMPT = (
     "the ceiling each time), what to avoid until then, how the remaining objectives are affected, and "
     "the risk if nothing is done. Use short sections and bullet points; be specific with numbers."
 )
+
+
+def with_operating_facts(system: str) -> str:
+    return f"{system}\n\n{_OPERATIONS_FACTS.format(recharge=settings.sol_recharge)}"
 
 
 class ExplainabilityService:
@@ -88,7 +112,8 @@ class ExplainabilityService:
             })
 
         deviations = await self._opportunistic_deviations(session, plan.mission_id, plan.rover_id)
-        context = self._build_llm_context(plan, mission, env)
+        rover = await self._rovers.get(session, plan.rover_id)
+        context = self._build_llm_context(plan, mission, env, rover)
         if deviations:
             context += "\nOpportunistic deviations made onboard without a ground command " \
                        "(explain why the rover left its planned route each time):\n" + "\n".join(
@@ -318,6 +343,7 @@ class ExplainabilityService:
             yield data["error"]
             return
 
+        system = with_operating_facts(system)
         log.info("claude_explain_start", subject=subject, subject_id=subject_id)
 
         try:
@@ -337,7 +363,12 @@ class ExplainabilityService:
 
     # ── Internal helpers ────────────────────────────────────────────────────
 
-    def _build_llm_context(self, plan, mission, env) -> str:
+    def _build_llm_context(self, plan, mission, env, rover=None) -> str:
+        moves = sum(1 for s in plan.steps if s.command.type.value == "move")
+        planned = plan.estimated_total_battery
+        battery_line = f"Planned battery use (sum of this plan's step estimates, not the rover's charge): {planned:.1f} units"
+        if planned == 0 and moves:
+            battery_line += " — no estimates were recorded for this plan's steps, so this is unknown, not zero"
         lines = [
             f"Mission: {mission.name if mission else 'unknown'}",
             f"Planner: {plan.planner.value}" + (
@@ -345,8 +376,22 @@ class ExplainabilityService:
                 if plan.metadata.get("policy_kind") else ""
             ),
             f"Total commands: {plan.total_commands}",
-            f"Estimated battery: {plan.estimated_total_battery:.1f} units",
+            battery_line,
         ]
+        if rover is not None:
+            sol, budget = rover.sol_state, rover.budget
+            lines.append(
+                f"Rover {rover.name}: state {rover.state.value}, at ({rover.x},{rover.y}), "
+                f"battery {rover.battery:.0f}/{rover.spec.max_battery:.0f} units ({rover.battery_pct:.1f}%), "
+                f"RTG-powered; sol {sol.sol}, {sol.steps_this_sol}/{budget.max_steps_per_sol} drive steps this sol, "
+                f"battery reserve {budget.battery_reserve_pct:.0f}%, autonomy {rover.autonomy_level.value}, "
+                f"deviation budget {rover.deviation_budget}"
+            )
+            if rover.safe_mode_reason:
+                lines.append(f"  Safe-mode reason: {rover.safe_mode_reason} (ground resolves the anomaly to restore it)")
+            worn = [f"{i.kind.value} {i.status.value} ({i.health:.0f}%)" for i in rover.instruments if i.status.value != "nominal"]
+            if worn:
+                lines.append("  Instruments not nominal: " + ", ".join(worn))
         if mission:
             completed = sum(1 for o in mission.objectives if o.completed)
             lines.append(f"Objectives: {len(mission.objectives)} ({completed} completed)")
@@ -358,11 +403,16 @@ class ExplainabilityService:
                 )
         if env:
             lines.append(f"Grid: {env.grid.width}x{env.grid.height}")
-            lines.append(f"Active geysers: {len(env.active_geysers)}")
+            vents = [c for row in env.grid.cells for c in row if c.terrain.value == "geyser"]
+            lines.append(f"Geyser vents: {len(vents)} ({sum(c.geyser_active for c in vents)} erupting now)")
             lines.append(f"Temperature: {env.temperature_k:.0f} K")
             lines.append(f"Night cycle active: {env.is_night}")
-            lines.append(f"Wind: toward {env.wind.direction_deg:.0f}° (0° = +x) at {env.wind.speed:.2f}; "
-                         f"{sum(c.fallout > 0 for row in env.grid.cells for c in row)} cell(s) under plume fallout")
+            lines.append(
+                f"Wind: blowing toward the {physics.compass_toward(env.wind.direction_deg)} of the map "
+                f"({env.wind.direction_deg:.0f}°, where 0° is east/+x and 90° is south/+y), strength "
+                f"{env.wind.speed:.2f} of 1; fallout lands downwind of erupting vents; "
+                f"{sum(c.fallout > 0 for row in env.grid.cells for c in row)} cell(s) under plume fallout"
+            )
             for f in env.geyser_forecast:
                 lines.append(
                     f"  vent ({f.x},{f.y}) {'erupting' if f.active else 'dormant'}, "
@@ -399,7 +449,7 @@ class ExplainabilityService:
                     f"({cmd.target_x},{cmd.target_y})"
                     if cmd.target_x is not None else "—"
                 )
-                cost = f"{step.estimated_battery_cost:.1f}W"
+                cost = f"{step.estimated_battery_cost:.1f} units"
                 note = f" [{step.rationale}]" if step.rationale else ""
                 step_lines.append(
                     f"  #{step.sequence:>3} {t:<16} target={target:<12} cost={cost}{note}"

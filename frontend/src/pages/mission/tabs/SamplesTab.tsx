@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import Markdown from 'react-markdown';
+import { ClaudeMarkdown } from '@/components/ClaudeMarkdown';
 import {
   FlaskConical, Archive, FilterX, Sparkles, Square, RefreshCw, CircleCheck, SatelliteDish, Moon, Sun,
   Hourglass, TestTubes, TriangleAlert, Microscope, GitBranch,
@@ -383,7 +383,7 @@ function ScienceBrief({ brief, summary, onPick }: {
       )}
       {brief.text && (
         <div className="prose">
-          <Markdown>{brief.text}</Markdown>
+          <ClaudeMarkdown>{brief.text}</ClaudeMarkdown>
           {brief.loading
             ? <span style={{ color: 'var(--accent)' }}>▌</span>
             : <div className="muted" style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 11, borderTop: '1px solid var(--border)', paddingTop: 8, marginTop: 10 }}>

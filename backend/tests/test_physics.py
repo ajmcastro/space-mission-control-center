@@ -284,3 +284,10 @@ class TestEruptionsOnTheRoute:
         ahead = self.ahead([(1, 0), (2, 0)])
         assert SimulationService._blocks_route(TerrainChange(EventType.ICE_FRACTURE, 2, 0, "crack"), ahead, env)
         assert not SimulationService._blocks_route(TerrainChange(EventType.ICE_FRACTURE, 2, 1, "crack"), ahead, env)
+
+
+class TestCompass:
+    def test_grid_convention(self):
+        # +x is east and +y is south (down the map), so 216° points west and up the map.
+        assert [physics.compass_toward(d) for d in (0, 90, 180, 270, 216, 315, 359)] == [
+            "east", "south", "west", "north", "north-west", "north-east", "east"]

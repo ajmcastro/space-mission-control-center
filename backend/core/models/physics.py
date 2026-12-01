@@ -313,3 +313,12 @@ def merge_summary(total: dict, leg: dict) -> dict:
     for k, v in leg.items():
         total[k] = round(total.get(k, 0) + v, 3) if isinstance(v, float) else total.get(k, 0) + v
     return total
+
+
+_COMPASS = ("east", "south-east", "south", "south-west", "west", "north-west", "north", "north-east")
+
+
+def compass_toward(direction_deg: float) -> str:
+    """Map direction for an angle in the grid convention: 0° = east (+x), 90° = south (+y,
+    down the map). Matches `windCompass` in the frontend."""
+    return _COMPASS[round((direction_deg % 360) / 45) % 8]

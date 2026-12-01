@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import Markdown from 'react-markdown';
+import { ClaudeMarkdown } from '@/components/ClaudeMarkdown';
 import { Sparkles, Square, RefreshCw, Route, CircleCheck, GitBranch, Construction, Moon, Mountain } from 'lucide-react';
 import { useLLMExplain } from '@/hooks/useExplain';
 import { explainApi } from '@/services/api';
@@ -218,7 +218,7 @@ export function ExplainTab({ rovers, plansByRover, roverId, setRoverId }: {
           )}
           {llm.text && (
             <div className="prose">
-              <Markdown>{llm.text}</Markdown>
+              <ClaudeMarkdown>{llm.text}</ClaudeMarkdown>
               {llm.loading
                 ? <span style={{ color: 'var(--accent)' }}>▌</span>
                 : <div className="muted" style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 11, borderTop: '1px solid var(--border)', paddingTop: 8, marginTop: 10 }}>

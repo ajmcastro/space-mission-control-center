@@ -380,13 +380,16 @@ CLAUDE_MODEL=claude-sonnet-4-6   # default
 | `samples` | mission id | **Science brief** in the Samples tab | Planetary scientist |
 | `instruments` | rover id | **Maintenance brief** in the Instruments tab | Instrument engineer |
 
-The response is rendered as Markdown with `react-markdown`, styled by the `.prose` class in `styles/globals.css`.
+Every subject's system prompt ends with the same **operating facts** (`with_operating_facts`): the rovers are RTG-powered and recharge only by resting between sols, the exact list of ground actions (ground cannot uplink `MOVE`, `CHARGE` or `WAIT`), the coordinate convention (x east, y south) and that battery figures are units, with a plan's figure being an estimate rather than the rover's charge. Keep it in step with the system when you add a ground action, so Claude never recommends one that does not exist.
+
+The response is rendered as GitHub-flavoured Markdown (`components/ClaudeMarkdown.tsx`: `react-markdown` with `remark-gfm`, so tables, task lists and strikethrough work), styled by the `.prose` class in `styles/globals.css`; wide tables scroll inside their own box.
 
 For plans, `_build_llm_context()` and `explain_plan()` assemble the user message:
 
-- the mission, planner (and RL policy), command count and estimated battery;
+- the mission, planner (and RL policy), command count and the plan's estimated battery use (flagged as unknown when its steps carry no estimates);
+- the rover: state, position, battery against capacity, sol and drive steps against the budget, reserve, autonomy level, deviation budget, safe-mode reason and any instrument that is not nominal;
 - the objectives with type, target, priority and completion;
-- the environment (grid size, active geysers, temperature, night cycle, the wind and how many cells are under fallout, and each vent's forecast);
+- the environment (grid size, vents and how many are erupting, temperature, night cycle, the wind as a map direction and how many cells are under fallout, and each vent's forecast);
 - a command-type breakdown (for example `move×47, collect_sample×3`);
 - the step sequence, capped at 120 entries, with `MOVE` runs compressed and other steps shown with target, battery cost and rationale;
 - the planner metadata (coordinator, assigned objectives, hazard avoidance, sol forecast, route physics: turns, climb, descent, fallout steps, vent crossings);

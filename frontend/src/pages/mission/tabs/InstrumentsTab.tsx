@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import Markdown from 'react-markdown';
+import { ClaudeMarkdown } from '@/components/ClaudeMarkdown';
 import {
   Wrench, SatelliteDish, Sparkles, Square, RefreshCw, CircleCheck, Activity, ListChecks, CircleAlert,
 } from 'lucide-react';
@@ -198,7 +198,7 @@ export function InstrumentsTab({ missionId, rovers, roverColors, anomalies }: {
             )}
             {brief.text && (
               <div className="prose">
-                <Markdown>{brief.text}</Markdown>
+                <ClaudeMarkdown>{brief.text}</ClaudeMarkdown>
                 {brief.loading
                   ? <span style={{ color: 'var(--accent)' }}>▌</span>
                   : <div className="muted" style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 11, borderTop: '1px solid var(--border)', paddingTop: 8, marginTop: 10 }}>
