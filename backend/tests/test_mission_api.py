@@ -1044,6 +1044,7 @@ class TestClaudeContext:
         assert "unknown, not zero" not in context
         assert "Wind: blowing toward the" in context and "°" not in context.split("Wind:")[1].split("\n")[0]
         assert "Geyser vents:" in context and "Pending anomalies: none" in context
+        assert "Shared hazard map: no marked cells" in context
 
     async def test_old_plans_get_a_route_estimate_and_pending_anomalies_are_listed(self, client: AsyncClient):
         from core.database import AsyncSessionLocal
@@ -1077,6 +1078,8 @@ class TestClaudeContext:
         assert "does not drain while the rover is idle" in system and "battery % are unrelated" in system
         assert "Dismissing and resolving an anomaly are the same ground action" in system
         assert "no ground checkpoints" in system and "not a number of detours" in system
+        assert "Generating or executing a plan, editing the terrain and clearing the hazard map take effect at once" in system
+        assert "low_battery and comm_loss never do" in system and "it never triggers safe mode" in system
 
     async def test_instrument_brief_context_labels_units_and_lists_anomalies(self, client: AsyncClient):
         from core.database import AsyncSessionLocal

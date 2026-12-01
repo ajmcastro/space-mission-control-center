@@ -387,7 +387,9 @@ Every subject's system prompt ends with the same **operating facts** (`with_oper
 - fallout is recomputed automatically, so terrain edits and hazard-map clears do not change it;
 - battery changes only when the rover acts or recharges (no drain while idle or in safe mode), and instrument health % is unrelated to battery %;
 - the exact list of ground actions (ground cannot uplink `MOVE`, `CHARGE` or `WAIT`; AEGIS approvals only when a proposal is listed; dismissing and resolving an anomaly are the same action);
-- what the autonomy level governs (only what happens once a plan's objectives run out) and what the deviation budget counts (cells off the route, not detours);
+- which ground actions wait for an uplink window and which take effect at once (planning and executing, terrain edits, hazard-map clears);
+- what the autonomy level governs (only what happens once a plan's objectives run out) and what the deviation budget counts (cells off the route, not detours; hazard reroutes are separate);
+- that the battery reserve never triggers safe mode (the low-battery threshold does), and that only terrain-caused anomalies mark the hazard map;
 - the coordinate convention (x east, y south), and that battery figures are units, with a plan's figure an estimate rather than the rover's charge. Keep it in step with the system when you add a ground action, so Claude never recommends one that does not exist.
 
 The response is rendered as GitHub-flavoured Markdown (`components/ClaudeMarkdown.tsx`: `react-markdown` with `remark-gfm`, so tables, task lists and strikethrough work), styled by the `.prose` class in `styles/globals.css`; wide tables scroll inside their own box.
@@ -400,6 +402,7 @@ For plans, `_build_llm_context()` and `explain_plan()` assemble the user message
 - the environment (grid size, vents and how many are erupting, temperature, night cycle, the wind as a map direction only, since a raw angle reads as a compass bearing, how many cells are under fallout and which (with their density), and each vent's forecast);
 - a command-type breakdown (for example `move×47, collect_sample×3`);
 - the step sequence, capped at 120 entries, with each run of `MOVE`s compressed to its first and last cell and other steps shown with target, battery cost and rationale;
+- the shared hazard map's marked cells, with the anomaly type and reporting rover (or that there are none);
 - the planner metadata (coordinator, assigned objectives, hazard avoidance, sol forecast, route physics: turns, climb, descent, fallout steps, vent crossings);
 - opportunistic detours and hazard reroutes recorded while the plan ran.
 

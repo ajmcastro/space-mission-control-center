@@ -20,6 +20,7 @@ from core.repositories import (
     EnvironmentRepository,
     SampleRepository,
     RoverRepository,
+    HazardRepository,
 )
 
 log = structlog.get_logger(__name__)
@@ -49,13 +50,19 @@ _OPERATIONS_FACTS = (
     "propose an AEGIS target and wait; semi or fully autonomous: pick one itself); every rover executes its "
     "plan the same way, with no ground checkpoints. "
     "The deviation budget is how many cells an onboard science detour may stray from the planned route, "
-    "not a number of detours. "
+    "not a number of detours; it does not limit hazard reroutes, which are separate. "
+    "The battery reserve is a floor the rover keeps by resting before activities; it never triggers safe mode, "
+    "only the low-battery threshold does. "
+    "Only terrain-caused anomalies (wheel_stuck, path_blocked, geyser_proximity and, slightly, energy_spike or "
+    "sensor_fault) mark the shared hazard map; low_battery and comm_loss never do. "
     "Ground cannot uplink MOVE, CHARGE or WAIT commands. The only ground actions are: resolve or dismiss "
     "anomalies (which returns a stuck, comm-lost or safe-mode rover to service), generate a new plan (A*, RL or "
     "multi-rover coordination) and execute it, send a rover to a target cell, approve or reject an AEGIS target, "
     "change a rover's autonomy level, deviation budget, drive steps per sol or battery reserve, command an onboard "
-    "sample analysis, recalibrate an instrument, edit the terrain, and clear the shared hazard map. Every rover "
-    "command waits for the next uplink window; terrain edits and hazard-map clears do not. "
+    "sample analysis, recalibrate an instrument, edit the terrain, and clear the shared hazard map. These wait for "
+    "the next uplink window: resolving or dismissing anomalies, autonomy, deviation-budget and resource-budget "
+    "changes, AEGIS decisions, ground targets, sample analyses and recalibrations. Generating or executing a plan, "
+    "editing the terrain and clearing the hazard map take effect at once. "
     "Coordinates are (x, y) cells: x grows to the east, y grows to the south (down the map). "
     "Battery figures are in battery units, not watts. "
     "A plan's battery figure is what its steps are estimated to use, not the rover's charge; use the "
@@ -157,7 +164,8 @@ class ExplainabilityService:
             a for a in await self._anomalies.get_for_mission(session, plan.mission_id)
             if a.rover_id == plan.rover_id and a.resolution.value == "pending"
         ]
-        context = self._build_llm_context(plan, mission, env, rover, pending)
+        marks = await HazardRepository().list_for_mission(session, plan.mission_id)
+        context = self._build_llm_context(plan, mission, env, rover, pending, marks)
         if deviations:
             context += "\nOpportunistic deviations made onboard without a ground command " \
                        "(explain why the rover left its planned route each time):\n" + "\n".join(
@@ -428,7 +436,7 @@ class ExplainabilityService:
 
     # ── Internal helpers ────────────────────────────────────────────────────
 
-    def _build_llm_context(self, plan, mission, env, rover=None, pending_anomalies=()) -> str:
+    def _build_llm_context(self, plan, mission, env, rover=None, pending_anomalies=(), hazard_marks=()) -> str:
         moves = sum(1 for s in plan.steps if s.command.type.value == "move")
         planned = plan.estimated_total_battery
         battery_line = f"Planned battery use (sum of this plan's step estimates, not the rover's charge): {planned:.1f} units"
@@ -498,6 +506,15 @@ class ExplainabilityService:
                     f"  vent ({f.x},{f.y}) {'erupting' if f.active else 'dormant'}, "
                     f"{'goes dormant' if f.active else 'erupts'} in {f.ticks_until} tick(s)"
                 )
+
+        if hazard_marks:
+            by_cell: dict[tuple[int, int], list[str]] = {}
+            for mk in hazard_marks:
+                by_cell.setdefault((mk.x, mk.y), []).append(f"{mk.anomaly_type.value} by {mk.rover_name or 'a rover'}")
+            lines.append(f"Shared hazard map: {len(by_cell)} marked cell(s): " + "; ".join(
+                f"({x},{y}) {', '.join(v)}" for (x, y), v in list(by_cell.items())[:20]))
+        else:
+            lines.append("Shared hazard map: no marked cells")
 
         # Step-type breakdown
         from collections import Counter
