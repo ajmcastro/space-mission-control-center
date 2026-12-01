@@ -1038,6 +1038,8 @@ class TestClaudeContext:
         plan = (await client.post("/api/v1/planning/auto", json={"mission_id": m["id"], "rover_id": rover["id"]})).json()
         context = (await client.get(f"/api/v1/explain/plan/{plan['id']}")).json()["llm_context"]
         assert f"Rover Ctx: state idle, at (0,0), battery 1000/1000 units (100.0%), RTG-powered" in context
+        assert "deviation budget 3 cell(s) off the route" in context
+        assert "... 3 MOVE step(s) from (1, 0) to (3, 0) ..." in context
         assert "Planned battery use (sum of this plan's step estimates, not the rover's charge): 30.0 units" in context
         assert "unknown, not zero" not in context
         assert "Wind: blowing toward the" in context and "°" not in context.split("Wind:")[1].split("\n")[0]
@@ -1073,6 +1075,8 @@ class TestClaudeContext:
         assert "Safe mode is not an anomaly of its own" in system and "An idle or safe-mode rover does not rest" in system
         assert "neither changes fallout" in system
         assert "does not drain while the rover is idle" in system and "battery % are unrelated" in system
+        assert "Dismissing and resolving an anomaly are the same ground action" in system
+        assert "no ground checkpoints" in system and "not a number of detours" in system
 
     async def test_instrument_brief_context_labels_units_and_lists_anomalies(self, client: AsyncClient):
         from core.database import AsyncSessionLocal
@@ -1092,3 +1096,4 @@ class TestClaudeContext:
         assert set(data["instrument_health_thresholds_pct"]) == {"degraded_below", "offline_at_or_below"}
         assert data["battery_units"] == 1000.0 and "requires" in data["recalibration"]
         assert "not battery" in data["field_notes"]["health"]
+        assert "one COLLECT_SAMPLE" in data["field_notes"]["use"] and "no reserve applies" in data["recalibration"]["requires"]

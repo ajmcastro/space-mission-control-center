@@ -44,6 +44,12 @@ _OPERATIONS_FACTS = (
     "Plume fallout follows the wind and the erupting vents and is recomputed automatically; editing the terrain "
     "changes terrain types and samples, and clearing the shared hazard map removes anomaly marks, so neither changes fallout. "
     "Recommend approving an AEGIS target only if the context lists a pending proposal. "
+    "Dismissing and resolving an anomaly are the same ground action with the same effect. "
+    "The autonomy level only decides what a rover does once its plan's objectives run out (supervised: "
+    "propose an AEGIS target and wait; semi or fully autonomous: pick one itself); every rover executes its "
+    "plan the same way, with no ground checkpoints. "
+    "The deviation budget is how many cells an onboard science detour may stray from the planned route, "
+    "not a number of detours. "
     "Ground cannot uplink MOVE, CHARGE or WAIT commands. The only ground actions are: resolve or dismiss "
     "anomalies (which returns a stuck, comm-lost or safe-mode rover to service), generate a new plan (A*, RL or "
     "multi-rover coordination) and execute it, send a rover to a target cell, approve or reject an AEGIS target, "
@@ -345,14 +351,17 @@ class ExplainabilityService:
                 "health": "instrument health %, not battery",
                 "uses_until_degraded": "typical uses before health drops below the degraded threshold; the instrument "
                                        "keeps working after that, but each use may raise a sensor fault",
+                "use": "one use is one command: a drive step for the camera, one sample bore (one COLLECT_SAMPLE) "
+                       "for the drill, one onboard analysis or feature survey for the spectrometer",
             },
             "instrument_health_thresholds_pct": {"degraded_below": settings.instrument_degraded_threshold,
                                                  "offline_at_or_below": settings.instrument_critical_threshold},
             "recalibration": {"battery_cost_units": settings.instrument_maintenance_cost,
                               "restores_health_pct": settings.instrument_maintenance_restore,
                               "ceiling_loss_pct": settings.instrument_ceiling_loss,
-                              "requires": "the rover parked (no plan running) and not in safe mode, stuck or "
-                                          "comm-lost, with enough battery; checked again when the uplink delivers it"},
+                              "requires": f"the rover parked (no plan running), not in safe mode, stuck or comm-lost, "
+                                          f"and at least {settings.instrument_maintenance_cost:.0f} battery units "
+                                          "(no reserve applies); checked again when the uplink delivers it"},
             "rule_based_recommendations": [r.model_dump() for r in recommend(rover)],
             "recent_sensor_faults": [
                 {"at": a.detected_at.isoformat(), "instrument": a.instrument, "description": a.description}
@@ -446,8 +455,9 @@ class ExplainabilityService:
                 f"Rover {rover.name}: state {rover.state.value}, at ({rover.x},{rover.y}), "
                 f"battery {rover.battery:.0f}/{rover.spec.max_battery:.0f} units ({rover.battery_pct:.1f}%), "
                 f"RTG-powered; sol {sol.sol}, {sol.steps_this_sol}/{budget.max_steps_per_sol} drive steps this sol, "
-                f"battery reserve {budget.battery_reserve_pct:.0f}%, autonomy {rover.autonomy_level.value}, "
-                f"deviation budget {rover.deviation_budget}"
+                f"battery reserve {budget.battery_reserve_pct:.0f}% (low-battery safe mode below "
+                f"{settings.fps_safe_mode_battery_pct:.0f}%), autonomy {rover.autonomy_level.value}, "
+                f"deviation budget {rover.deviation_budget} cell(s) off the route"
             )
             if rover.safe_mode_reason:
                 lines.append(f"  Safe-mode reason: {rover.safe_mode_reason} (ground resolves the anomaly to restore it)")
@@ -479,6 +489,10 @@ class ExplainabilityService:
                 f"{env.wind.speed:.2f} of 1; fallout lands downwind of erupting vents; "
                 f"{sum(c.fallout > 0 for row in env.grid.cells for c in row)} cell(s) under plume fallout"
             )
+            fallout = [c for row in env.grid.cells for c in row if c.fallout > 0]
+            if fallout:
+                lines.append("  Fallout cells (x,y:density): " + ", ".join(
+                    f"({c.x},{c.y}):{c.fallout:.2f}" for c in sorted(fallout, key=lambda c: -c.fallout)[:40]))
             for f in env.geyser_forecast:
                 lines.append(
                     f"  vent ({f.x},{f.y}) {'erupting' if f.active else 'dormant'}, "
@@ -497,18 +511,23 @@ class ExplainabilityService:
         MAX_STEPS = 120
         step_lines: list[str] = []
         move_run = 0  # consecutive MOVE steps being compressed
+        run_cells: list[tuple] = []
 
         def _flush_run() -> None:
             nonlocal move_run
             if move_run:
-                step_lines.append(f"    ... {move_run} MOVE step(s) ...")
+                where = f" from {run_cells[0]} to {run_cells[-1]}" if run_cells else ""
+                step_lines.append(f"    ... {move_run} MOVE step(s){where} ...")
                 move_run = 0
+                run_cells.clear()
 
         for step in plan.steps[:MAX_STEPS]:
             cmd = step.command
             t = cmd.type.value
             if t == "move":
                 move_run += 1
+                if cmd.target_x is not None:
+                    run_cells.append((cmd.target_x, cmd.target_y))
             else:
                 _flush_run()
                 target = (
