@@ -11,7 +11,7 @@ from core.models.environment import Environment, TerrainType
 from core.models.rover import Rover
 from core.models.sample import Sample, SampleAnalysis, CustodyEntry, SampleState
 
-_VENT_REACH = 6  # cells beyond which geyser chemistry no longer reaches a sample
+VENT_REACH_CELLS = 6  # cells beyond which geyser chemistry no longer reaches a sample
 
 _ICE_PCT: dict[TerrainType, tuple[float, float]] = {
     TerrainType.FLAT:     (80.0, 92.0),
@@ -62,7 +62,7 @@ def new_sample(rover: Rover, env: Environment, sequence: int, opportunistic: boo
 def analyse(sample: Sample) -> SampleAnalysis:
     rng = random.Random(sample.id)
     d = sample.geyser_distance
-    vent = 0.0 if d is None else max(0.0, 1.0 - d / _VENT_REACH)
+    vent = 0.0 if d is None else max(0.0, 1.0 - d / VENT_REACH_CELLS)
     crater = 1.0 if sample.terrain == TerrainType.CRATER else 0.0
 
     lo, hi = _ICE_PCT[sample.terrain]

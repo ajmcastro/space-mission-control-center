@@ -1153,6 +1153,53 @@ class TestExplainContexts:
         assert "all nominal" in anomaly["rover_now"] and "side of erupting vents (downwind)" in mission["environment"]
         assert anomaly["rover_samples"] == {"by_state": {}, "can_be_analysed_now": 0}
         assert mission["samples"]["can_be_analysed_now"] == 0
+        assert mission["pending_objectives_and_nearby_vents"][0].startswith("(2,1) reach_waypoint: ")
+        assert "do not infer causes from events far earlier" in anomaly["activity_note"] and "not pending now" in anomaly["activity_note"]
+
+    def test_objective_vent_risks_give_side_and_drift(self):
+        from types import SimpleNamespace
+        from core.models.environment import Cell, Environment, Grid, TerrainType
+        from services.explainability_service.service import objective_vent_risks
+        cells = [[Cell(x=x, y=y, terrain=TerrainType.FLAT, revealed=True) for x in range(10)] for y in range(10)]
+        cells[2][6] = Cell(x=6, y=2, terrain=TerrainType.GEYSER, revealed=True)
+        env = Environment(id="vents", grid=Grid(width=10, height=10, cells=cells))
+        env.wind.direction_deg = 270.0  # blowing toward the north
+        south = SimpleNamespace(type=SimpleNamespace(value="collect_sample"), target_x=6, target_y=6)
+        north = SimpleNamespace(type=SimpleNamespace(value="collect_sample"), target_x=6, target_y=0)
+        far = SimpleNamespace(type=SimpleNamespace(value="collect_sample"), target_x=0, target_y=9)
+        below, above, none = objective_vent_risks(env, [south, north, far])
+        assert "vent (6,2) 4 cell(s) to the north" in below and "drifts away from the objective" in below
+        assert "vent (6,2) 2 cell(s) to the south" in above and "drifts toward the objective" in above
+        assert none.endswith("no vent within 4 cells")
+
+    async def test_anomaly_context_shows_activity_and_untracked_samples(self, client: AsyncClient):
+        from datetime import timedelta
+        from core.database import AsyncSessionLocal
+        from core.models.anomaly import Anomaly, AnomalySeverity, AnomalyType
+        from core.models.telemetry import TelemetryEvent, TelemetryType
+        from core.repositories import AnomalyRepository, RoverRepository, TelemetryRepository
+        from services.explainability_service.service import ExplainabilityService
+        m = (await client.post("/api/v1/missions/", json={"name": "Trail", "objectives": []})).json()
+        rover = (await client.post("/api/v1/simulation/rovers", json={"mission_id": m["id"], "name": "Tr"})).json()
+        async with AsyncSessionLocal() as session:
+            low = Anomaly(type=AnomalyType.LOW_BATTERY, severity=AnomalySeverity.CRITICAL, mission_id=m["id"],
+                          rover_id=rover["id"], x=3, y=4, description="Battery critically low: 14.0%")
+            telemetry = TelemetryRepository()
+            for i, when in enumerate((-2, -1, 1)):
+                await telemetry.append(session, TelemetryEvent(
+                    type=TelemetryType.POSITION, mission_id=m["id"], rover_id=rover["id"], x=i, y=4,
+                    battery=150.0 - i, battery_pct=15.0, timestamp=low.detected_at + timedelta(seconds=when),
+                    payload={"command_type": "move"}))
+            await AnomalyRepository().append(session, low)
+            repo = RoverRepository()
+            r = await repo.get(session, rover["id"])
+            r.samples_collected = 2
+            await repo.save(session, r)
+            await session.commit()
+            data = await ExplainabilityService().explain_anomaly(session, low.id)
+        trail = data["rover_activity_around_detection"]
+        assert len(trail) == 3 and "position: move at (0,4), battery 150" in trail[0] and "at (2,4)" in trail[2]
+        assert data["rover_samples"]["not_in_registry"] == 2 and "cannot be analysed" in data["rover_samples"]["note"]
 
     async def test_mission_and_anomaly_use_their_own_prompts(self, client: AsyncClient, monkeypatch):
         import anthropic
@@ -1212,7 +1259,10 @@ class TestExplainContexts:
             await session.commit()
             data = await ExplainabilityService().explain_samples(session, m["id"])
         notes = data["field_notes"]
-        assert "An archived sample has already been analysed" in notes["state"]
+        assert "an analysed or archived sample cannot be analysed again" in notes["state"]
+        assert "Night, spectrometer health and collection time do not change the readings" in notes["readings"] and "Crevasse cells are impassable" in notes["readings"]
+        assert data["samples_by_terrain"] == {"rocky": 1} and data["grid"].endswith("north to south")
+        assert sum(data["terrain_types_on_the_map"].values()) > 0 and "provisional" in notes["spectrometer"]
         assert "null for analyses made before instrument health was tracked" in notes["analysis.spectrometer_health"]
         assert data["samples"][0]["state"] == "collected"
 

@@ -5,12 +5,14 @@ V1: rule-based structured explanations from plan steps and telemetry.
 V3: Claude API streaming explanations via explain_with_claude().
 """
 import json
+import math
 from typing import AsyncIterator, Literal
 import structlog
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.config import settings
 from core.models import physics
+from services.sample_service.analysis import VENT_REACH_CELLS
 from services.simulation_service.instruments import fault_probability, recommend, uses_until_degraded
 from core.repositories import (
     MissionRepository,
@@ -88,7 +90,8 @@ _OPERATIONS_FACTS = (
     "A plan's battery figure is what its steps are estimated to use, not the rover's charge; use the "
     "rover's own battery line for its state of charge. "
     "If a figure contradicts these facts (older missions were recorded before some rules existed), say it is "
-    "inconsistent with current rules and do not invent a cause or a mechanism for it."
+    "inconsistent with current rules and do not invent a cause or a mechanism for it; then reason from the current "
+    "rules about what the rover will do next (it is still safe to task)."
 )
 
 _SYSTEM_PROMPT = (
@@ -210,6 +213,43 @@ def rover_summary(rover, pending_anomalies=()) -> list[str]:
             f"{a.type.value} ({a.severity.value}) at ({a.x},{a.y}): {a.description}" for a in pending_anomalies
         ) if pending_anomalies else "  Pending anomalies: none"
     )
+    return lines
+
+
+def _event_line(e) -> str:
+    what = e.payload.get("event_type") or e.payload.get("command_type") or e.type.value
+    extra = ", ".join(f"{k} {e.payload[k]}" for k in ("kind", "anomaly_type", "action", "reason") if k in e.payload)
+    where = f" at ({e.x},{e.y})" if e.x is not None else ""
+    battery = f", battery {e.battery:.0f}" if e.battery is not None else ""
+    return f"{e.timestamp.isoformat()} {e.type.value}: {what}{where}{battery}" + (f" ({extra})" if extra else "")
+
+
+def _bearing(dx: int, dy: int) -> float:
+    return math.degrees(math.atan2(dy, dx)) % 360
+
+
+def objective_vent_risks(env, objectives, reach: int = 4) -> list[str]:
+    """For each pending objective, the vents within `reach` cells: where they lie from the
+    objective, their forecast, and whether the wind carries their fallout toward it."""
+    forecasts = {(f.x, f.y): f for f in env.geyser_forecast}
+    wind = env.wind.direction_deg
+    lines = []
+    for o in objectives:
+        cell = env.grid.get_cell(o.target_x, o.target_y)
+        parts = []
+        for (vx, vy), f in sorted(forecasts.items()):
+            d = max(abs(vx - o.target_x), abs(vy - o.target_y))
+            if d == 0 or d > reach:
+                continue
+            side = physics.compass_toward(_bearing(vx - o.target_x, vy - o.target_y))
+            toward = abs((_bearing(o.target_x - vx, o.target_y - vy) - wind + 180) % 360 - 180) <= 45
+            parts.append(
+                f"vent ({vx},{vy}) {d} cell(s) to the {side}, {'erupting, goes dormant' if f.active else 'erupts'} "
+                f"in {f.ticks_until} tick(s); its fallout drifts {'toward' if toward else 'away from'} the objective"
+            )
+        fallout = f"under fallout now ({cell.fallout:.2f})" if cell and cell.fallout > 0 else "no fallout now"
+        lines.append(f"({o.target_x},{o.target_y}) {o.type.value}: {fallout}; "
+                     + ("; ".join(parts) if parts else f"no vent within {reach} cells"))
     return lines
 
 
@@ -394,6 +434,7 @@ class ExplainabilityService:
             },
             "shared_hazard_map_marked_cells": len({(m.x, m.y) for m in marks}),
             "environment": "\n".join(environment_summary(env)) if env else None,
+            "pending_objectives_and_nearby_vents": objective_vent_risks(env, pending_objs) if env else [],
             "telemetry_events": len(telemetry),
             "rover_count": len(rovers),
             "decision_log": await self._build_decision_log(session, mission_id),
@@ -409,6 +450,8 @@ class ExplainabilityService:
         others = [o for o in history if o.resolution.value == "pending"]
         samples = [s for s in await self._samples.list_for_mission(session, a.mission_id)
                    if s.rover_id == a.rover_id] if rover else []
+        trail = await self._telemetry.around(session, a.rover_id, a.detected_at) if rover else []
+        untracked = max(0, rover.samples_collected - len(samples)) if rover else 0
         return {
             "anomaly_id": anomaly_id,
             "type": a.type.value,
@@ -429,7 +472,14 @@ class ExplainabilityService:
             "rover_samples": {
                 "by_state": self._count_by(samples, "state"),
                 "can_be_analysed_now": sum(s.state.value == "collected" for s in samples),
+                **({"not_in_registry": untracked,
+                    "note": "collected before the sample registry existed: not tracked and cannot be analysed"}
+                   if untracked else {}),
             },
+            "rover_activity_around_detection": [_event_line(e) for e in trail],
+            "activity_note": "the rover's telemetry just before and after detection (battery in units); use it for "
+                             "what the rover was doing, and do not infer causes from events far earlier. These are past events: "
+                             "a proposal or uplink in them is not pending now",
         }
 
     async def explain_samples(self, session: AsyncSession, mission_id: str) -> dict:
@@ -439,12 +489,34 @@ class ExplainabilityService:
         samples = await self._samples.list_for_mission(session, mission_id)
         if not samples:
             return {"error": "No samples have been collected on this mission yet."}
+        env = await self._environments.get(session, mission.environment_id)
+        terrain_cells: dict[str, int] = {}
+        for row in env.grid.cells if env else []:
+            for c in row:
+                terrain_cells[c.terrain.value] = terrain_cells.get(c.terrain.value, 0) + 1
         return {
             "mission": mission.name,
+            "grid": f"{env.grid.width}x{env.grid.height} cells, x 0-{env.grid.width - 1} west to east, "
+                    f"y 0-{env.grid.height - 1} north to south" if env else None,
+            "terrain_types_on_the_map": terrain_cells,
+            "samples_by_terrain": self._count_by(samples, "terrain"),
+            "samples_by_geyser_distance_cells": {
+                str(d): sum(s.geyser_distance == d for s in samples)
+                for d in sorted({s.geyser_distance for s in samples if s.geyser_distance is not None})
+            },
             "field_notes": {
-                "state": "lifecycle collected -> analysing -> analysed -> archived. An archived sample has already been "
-                         "analysed (its results are in 'analysis') and catalogued; it cannot be analysed again. Only "
-                         "'collected' samples can still be analysed, onboard, by the collecting rover's spectrometer",
+                "state": "lifecycle collected -> analysing -> analysed -> archived. Each sample is analysed once: an "
+                         "analysed or archived sample cannot be analysed again (archived means catalogued after "
+                         "analysis). Only 'collected' samples can still be analysed, onboard, by the collecting "
+                         "rover's spectrometer",
+                "readings": "in this simulation the readings depend only on the distance to the nearest vent (closer: "
+                            "more salts, silica, organics, phosphate, H2 and a higher pH; no vent signal at "
+                            f"{VENT_REACH_CELLS} cells or more), the terrain (water-ice fraction by terrain; crater adds "
+                            "organics) and per-sample natural variation. Night, spectrometer health and collection "
+                            "time do not change the readings; terrain types are only those listed in "
+                            "terrain_types_on_the_map. Crevasse cells are impassable and hold no samples",
+                "spectrometer": f"degraded below {settings.instrument_degraded_threshold:.0f}% health (results marked "
+                                f"provisional), offline at or below {settings.instrument_critical_threshold:.0f}%",
                 "analysis.spectrometer_health": "the spectrometer's health when the analysis ran; null for analyses made "
                                                 "before instrument health was tracked, which are not provisional",
                 "analysis.provisional": "true when the spectrometer was degraded or faulted during the run",

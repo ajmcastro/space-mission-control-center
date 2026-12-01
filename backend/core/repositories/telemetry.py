@@ -99,3 +99,22 @@ class TelemetryRepository:
             .limit(limit)
         )
         return [_to_domain(r) for r in result.scalars().all()]
+
+    async def around(
+        self, session: AsyncSession, rover_id: str, at: datetime, before: int = 8, after: int = 4
+    ) -> list[TelemetryEvent]:
+        """A rover's last `before` events up to `at` and its first `after` events after it, oldest first."""
+        earlier = await session.execute(
+            select(TelemetryEventRow)
+            .where(TelemetryEventRow.rover_id == rover_id, TelemetryEventRow.timestamp <= at)
+            .order_by(TelemetryEventRow.timestamp.desc())
+            .limit(before)
+        )
+        later = await session.execute(
+            select(TelemetryEventRow)
+            .where(TelemetryEventRow.rover_id == rover_id, TelemetryEventRow.timestamp > at)
+            .order_by(TelemetryEventRow.timestamp)
+            .limit(after)
+        )
+        return [_to_domain(r) for r in [*reversed(earlier.scalars().all()), *later.scalars().all()]]
+
