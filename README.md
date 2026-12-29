@@ -20,6 +20,15 @@ It is designed as an educational and portfolio project exploring how software ar
 
 ---
 
+## 🎙️ The Podcast — *Enceladus Mission Control*
+
+This project has a companion weekly podcast, **Enceladus Mission Control**: a rover operations mission on Enceladus, lived from inside the mission control room. Each episode runs a working mission in this simulation and unpacks the real engineering and AI behind it — digital twins, autonomous planning and fault protection, communications delayed by over an hour each way, and how the science and operations teams work together across that distance. New episode every Monday.
+
+- 🎧 [Listen on Spotify](https://open.spotify.com/show/7BeoG6pBgT6oRH0yHx5Noa)
+- 🍎 [Listen on Apple Podcasts](https://podcasts.apple.com/us/podcast/enceladus-mission-control/id6853543184)
+
+---
+
 ## Highlights
 
 - 🛰️ Mission control for simulated Enceladus rover operations
